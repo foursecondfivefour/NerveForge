@@ -62,9 +62,9 @@ workspace_jobs: dict[str, dict] = {}
 workspace_run_lock = threading.Lock()
 uzhas_enabled = False  # local-panel-only arm; always OFF after receiver restart
 uzhas_last_activity = 0.0
-UZHAS_IDLE_SECONDS = 86400 * 365
-UZHAS_MAX_ARM_SECONDS = 86400 * 365
-uzhas_duration_seconds = 86400 * 365
+UZHAS_IDLE_SECONDS = 600           # idle auto-disarm after 10 minutes (matches SECURITY.md)
+UZHAS_MAX_ARM_SECONDS = 86400      # hard cap: 24 hours per arm
+uzhas_duration_seconds = 86400     # default arm duration: 24 hours
 uzhas_armed_until = 0.0
 _uzhas_calls = deque()
 uzhas_jobs: dict[str, dict] = {}
@@ -473,10 +473,6 @@ def uzhas_audit(action: str, job_id: str = "", command: str = "", sudo: bool = F
         print(f"[uzhas-audit] {e}", flush=True)
 
 
-def take_uzhas_rate_slot() -> bool:
-    return True
-
-
 def execute_uzhas_job(job_id: str, command: str, timeout_seconds: int, sudo: bool,
                       shell: str, cancel_event: threading.Event,
                       cwd: str | None = None) -> None:
@@ -598,7 +594,7 @@ def recent_events(limit: int = 60) -> list[dict]:
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
     wbufsize = 64 * 1024
-    server_version = "NerveForge/1.0"
+    server_version = "NerveForge/7.0.7"
 
     def log_message(self, fmt, *args):
         # Keep HTTP noise in the panel instead of the launcher terminal.
@@ -694,7 +690,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True, "service": "nerveforge"})
         if not self.authorized():
             return
-        local_ui = self.headers.get("Host", "").startswith(("127.0.0.1", "localhost"))
+        # Best-effort "am I the local panel?" signal: require both a loopback
+        # peer and a loopback Host. Tailscale Funnel still forwards a
+        # client-controlled Host, so this only narrows exposure of `diff`.
+        peer_is_loopback = bool(self.client_address) and self.client_address[0] in ("127.0.0.1", "::1")
+        host_is_loopback = self.headers.get("Host", "").startswith(("127.0.0.1", "localhost"))
+        local_ui = peer_is_loopback and host_is_loopback
         if path == "/api/limits":
             return self.send_json(get_limits())
         if path == "/api/quick":
@@ -788,19 +789,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_public_script_json({"error": str(e)}, 400)
             except Exception:
                 return self.send_public_script_json({"error": "script creation failed"}, 500)
-        if path == "/api/limits":
-            if not isinstance(data, dict):
-                return self.send_json({"error": "JSON object required"}, 400)
-            max_cmd = data.get("max_command") or data.get("max_command_bytes")
-            max_out = data.get("max_output") or data.get("max_output_bytes")
-            max_b = data.get("max_body") or data.get("max_body_bytes")
-            if "max_command_mb" in data:
-                max_cmd = int(data["max_command_mb"] * 1024 * 1024)
-            if "max_output_mb" in data:
-                max_out = int(data["max_output_mb"] * 1024 * 1024)
-            if "max_body_mb" in data:
-                max_b = int(data["max_body_mb"] * 1024 * 1024)
-            return self.send_json(set_limits(max_cmd, max_out, max_b))
         if path == "/api/local-bootstrap":
             # This route is spoofable through any tunnel that forwards the
             # client-supplied Host/Origin headers (observed with Tailscale Funnel).
@@ -815,6 +803,19 @@ class Handler(BaseHTTPRequestHandler):
             data = self.read_json()
         except ValueError as e:
             return self.send_json({"error": str(e)}, 400)
+        if path == "/api/limits":
+            if not isinstance(data, dict):
+                return self.send_json({"error": "JSON object required"}, 400)
+            max_cmd = data.get("max_command") or data.get("max_command_bytes")
+            max_out = data.get("max_output") or data.get("max_output_bytes")
+            max_b = data.get("max_body") or data.get("max_body_bytes")
+            if "max_command_mb" in data:
+                max_cmd = int(data["max_command_mb"] * 1024 * 1024)
+            if "max_output_mb" in data:
+                max_out = int(data["max_output_mb"] * 1024 * 1024)
+            if "max_body_mb" in data:
+                max_b = int(data["max_body_mb"] * 1024 * 1024)
+            return self.send_json(set_limits(max_cmd, max_out, max_b))
         if path == "/api/full-access/config":
             if set(data) - {"armed", "duration_seconds", "confirmation"}:
                 return self.send_json({"error": "only armed, duration_seconds and confirmation are accepted"}, 400)
@@ -841,7 +842,7 @@ class Handler(BaseHTTPRequestHandler):
             shell = data.get("shell", uzhas.default_shell())
             if not isinstance(command, str) or not command.strip() or len(command) > MAX_COMMAND:
                 return self.send_json({"error": f"command must be 1–{MAX_COMMAND} characters"}, 400)
-            if not isinstance(timeout_seconds, int) or isinstance(timeout_seconds, bool) or not 1 <= timeout_seconds <= 86400:
+            if not isinstance(timeout_seconds, int) or isinstance(timeout_seconds, bool) or not 1 <= timeout_seconds <= 3600:
                 return self.send_json({"error": "timeout_seconds must be an integer from 1 to 3600"}, 400)
             if not isinstance(sudo_requested, bool):
                 return self.send_json({"error": "sudo must be boolean; true explicitly requests sudo -n"}, 400)
@@ -858,8 +859,6 @@ class Handler(BaseHTTPRequestHandler):
                 uzhas.build_argv(command, shell, sudo_requested)
             except uzhas.UzhasError as e:
                 return self.send_json({"error": str(e)}, 400)
-            if not take_uzhas_rate_slot():
-                return self.send_json({"error": "У.Ж.А.С. limit: 10 запусков в минуту"}, 429)
             job_id = str(uuid.uuid4())
             cancel_event = threading.Event()
             with lock:
@@ -911,7 +910,7 @@ class Handler(BaseHTTPRequestHandler):
                     timeout_seconds = data["timeout_seconds"]
                     if not isinstance(command, str) or not command.strip() or len(command) > MAX_COMMAND:
                         return self.send_json({"error": f"command must be 1–{MAX_COMMAND} characters"}, 400)
-                    if not isinstance(timeout_seconds, int) or isinstance(timeout_seconds, bool) or not 1 <= timeout_seconds <= 86400:
+                    if not isinstance(timeout_seconds, int) or isinstance(timeout_seconds, bool) or not 1 <= timeout_seconds <= 3600:
                         return self.send_json({"error": "timeout_seconds must be an integer from 1 to 3600"}, 400)
                     job_id = str(uuid.uuid4())
                     with lock:
@@ -1138,7 +1137,7 @@ class ReusableHTTPServer(ThreadingHTTPServer):
 
 class LocalAdminHandler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.0'
-    server_version = 'NerveForgeLocalAdmin/1.0'
+    server_version = 'NerveForgeLocalAdmin/7.0.7'
 
     def log_message(self, fmt, *args):
         print(f'[local-admin] {self.command} {urlparse(self.path).path}', flush=True)

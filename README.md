@@ -1,4 +1,4 @@
-# NerveForge 7.0.3 ⚡ Arena.ai ↔ PC & Android Bridge
+# NerveForge 7.0.7 ⚡ Arena.ai ↔ PC & Android Bridge
 
 ![NerveForge — Build boldly. Ship cleverly.](assets/nerveforge-lockup.png)
 
@@ -89,7 +89,7 @@ bash setup_termux.sh
 1. Откройте в браузере локальную панель: **`http://127.0.0.1:8766/`**.
 2. В верхней красной карточке **«Управление полным доступом»**:
    * Введите кодовую фразу: **`yesiknow`**
-   * Выберите желаемую длительность (по умолчанию от 1 часа до 24 часов).
+   * Выберите желаемую длительность (от 1 минуты до 24 часов; по умолчанию 24 часа, idle-таймаут 10 минут).
    * Нажмите кнопку **ВКЛЮЧИТЬ**.
 3. Статус сменится на **АКТИВЕН** (зелёный индикатор).
 
@@ -162,10 +162,10 @@ bash setup_termux.sh
 
 ## 🧪 Тестирование и качество кода
 
-Репозиторий покрыт полным набором из **65 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели):
+Репозиторий покрыт полным набором из **66 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели):
 
 ```bash
-# Запуск 65 unit-тестов
+# Запуск 66 unit-тестов
 python3 -m unittest discover -s tests -v
 
 # Проверка байткода Python
@@ -185,11 +185,10 @@ bash -n setup_termux.sh
 
 ```text
 nerveforge/
-├── .github/workflows/tests.yml   # GitHub Actions CI (Ubuntu + Windows)
 ├── assets/                       # Логотипы и брендинг
-├── docs/                         # Архитектурная документация
+├── docs/                         # Документация
 │   ├── ARCHITECTURE.md           # Описание архитектуры моста
-│   └── SECURITY.md               # Политика безопасности
+│   └── DEVELOPMENT.md            # Процесс разработки и проверки
 ├── scripts/                      # Скрипты инсталляции системных хелперов и ярлыков
 ├── src/nerveforge/               # Исходный код Python-пакета
 │   ├── bridge.py                 # HTTP-сервер, роутинг, асинхронный воркер-пул
@@ -200,7 +199,7 @@ nerveforge/
 │   ├── uzhas_manager.py          # Shell-раннер полного доступа и остановка процессов
 │   └── workspace_manager.py      # Файловые операции и песочница
 ├── static/                       # Ассеты веб-панели (HTML, CSS, JS)
-├── tests/                        # Набор unit-тестов (65 тестов)
+├── tests/                        # Набор unit-тестов (66 тестов)
 ├── pyproject.toml                # Стандарт сборки PEP 517/518
 ├── run.py                        # Точка входа для запуска на месте
 ├── setup.sh                      # Установщик для Linux Mint / Ubuntu
@@ -208,6 +207,7 @@ nerveforge/
 ├── setup_termux.sh               # Установщик для Android (Termux)
 ├── AGENTS.md                     # Инструкция для ИИ-агентов
 ├── CHANGELOG.md                  # История версий
+├── SECURITY.md                   # Политика безопасности
 ├── LICENSE                       # Лицензия MIT
 └── README.md                     # Главная документация моста
 ```

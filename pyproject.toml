@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nerveforge"
-version = "7.0.1"
+version = "7.0.7"
 description = "Fast, lightweight async bridge between Arena.ai Agent Mode and local PC (Linux, Windows, Unity)"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -28,9 +28,9 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/drcerg/nerveforge"
-Documentation = "https://github.com/drcerg/nerveforge#readme"
-Issues = "https://github.com/drcerg/nerveforge/issues"
+Homepage = "https://github.com/foursecondfivefour/NerveForge"
+Documentation = "https://github.com/foursecondfivefour/NerveForge#readme"
+Issues = "https://github.com/foursecondfivefour/NerveForge/issues"
 
 [project.scripts]
 nerveforge = "nerveforge.tunnel:main"

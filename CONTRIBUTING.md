@@ -11,5 +11,5 @@
   python3 -m unittest discover -s tests -v
   ```
 
-- Run the unit suite on Linux and Windows. The GitHub Actions matrix does this automatically; local Windows validation also requires a real PowerShell/CMD run because Linux mocks cannot verify Windows process behavior.
+- Run the unit suite on Linux and Windows before submitting. Local Windows validation also requires a real PowerShell/CMD run because Linux mocks cannot verify Windows process behavior.
 - Describe security-relevant behavior and any untested Mint/Bubblewrap/Windows process-tree assumptions in the pull request.

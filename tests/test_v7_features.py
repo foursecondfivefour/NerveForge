@@ -104,6 +104,28 @@ class V7BridgeTests(unittest.TestCase):
         self.assertIn("mode", body)
         self.assertIn("url", body)
 
+    def test_limits_endpoints_require_token_and_apply(self):
+        # Regression: POST /api/limits used to crash (data read before
+        # assignment) and sat before the Bearer check.
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=3)
+        conn.request("POST", "/api/limits", body=json.dumps({"max_command_mb": 41}),
+                     headers={"Content-Type": "application/json"})
+        response = conn.getresponse()
+        response.read()
+        conn.close()
+        self.assertEqual(response.status, 401)
+
+        saved = (bridge.MAX_COMMAND, bridge.MAX_OUTPUT, bridge.MAX_BODY)
+        try:
+            status, body = self.call("POST", "/api/limits", {"max_command_mb": 41})
+            self.assertEqual(status, 200)
+            self.assertEqual(body["max_command_mb"], 41.0)
+            status, body = self.call("GET", "/api/limits")
+            self.assertEqual(status, 200)
+            self.assertEqual(body["max_command_mb"], 41.0)
+        finally:
+            bridge.set_limits(*saved)
+
 
 class TunnelModeTests(unittest.TestCase):
     def test_ts_urls_are_extracted_from_funnel_status(self):

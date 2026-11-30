@@ -18,7 +18,7 @@ node --check static/app.js
 bash -n setup.sh
 ```
 
-On Windows, run the Python and Node checks from PowerShell. The workflow at `.github/workflows/tests.yml` runs unit tests and compile checks on both `ubuntu-latest` and `windows-latest`, and parses the PowerShell installer on Windows.
+On Windows, run the Python and Node checks from PowerShell. There is no hosted CI: run the full checklist locally on each platform you touch.
 
 ## Test organization
 
@@ -28,7 +28,7 @@ On Windows, run the Python and Node checks from PowerShell. The workflow at `.gi
 - `test_workspace_manager.py`: traversal, symlink/reparse protections, bounded files, public asset creation, and no unsandboxed Windows command fallback.
 - `test_windows_support.py`: shell dispatch, timer semantics, process cancellation, and Windows path handling.
 - `test_tunnel_url.py`: do not mistake the Cloudflare API error URL for a provisioned Quick Tunnel.
-- Tailscale: manually verify `tailscale funnel --bg --https=443 <port>` and `tailscale funnel status --json` on a real tailnet; CI has no tailnet.
+- Tailscale: manually verify `tailscale funnel --bg --https=443 <port>` and `tailscale funnel status --json` on a real tailnet (there is no CI tailnet).
 - `test_elevated_mode.py`: explicit confirmation before elevated launch.
 
 ## Change checklist
