@@ -15,7 +15,6 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from nerveforge import platform_support as host  # noqa: E402
 from nerveforge import workspace_manager as ws  # noqa: E402
 
 
@@ -43,7 +42,22 @@ class SandboxCase(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
 
-class EnsureRootTests(SandboxCase):
+class PosixCase(SandboxCase):
+    """Pinning `is_windows` also re-arms the POSIX ownership checks, so the uid
+    is faked too. Without this the behaviour under test depends on the runner."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = patch.object(ws.host, "is_windows", return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        uid = os.getuid() if hasattr(os, "getuid") else 0
+        uid_patcher = patch.object(ws.os, "getuid", return_value=uid, create=True)
+        uid_patcher.start()
+        self.addCleanup(uid_patcher.stop)
+
+
+class EnsureRootTests(PosixCase):
     def test_a_relative_root_is_refused(self):
         with patch.object(ws, "ROOT", Path("relative/dir")):
             with self.assertRaises(ws.WorkspaceError) as caught:
@@ -72,8 +86,6 @@ class EnsureRootTests(SandboxCase):
                 ws.ensure_root()
 
     def test_a_root_owned_by_someone_else_is_refused(self):
-        if host.is_windows():
-            self.skipTest("ownership is a POSIX check")
         real_uid = current_uid()
         with patch.object(ws.os, "getuid", return_value=real_uid + 1):
             with self.assertRaises(ws.WorkspaceError) as caught:
@@ -85,8 +97,7 @@ class EnsureRootTests(SandboxCase):
         with patch.object(ws, "ROOT", nested):
             created = ws.ensure_root()
         self.assertTrue(created.is_dir())
-        if not host.is_windows():
-            self.assertEqual(stat.S_IMODE(created.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(created.stat().st_mode), 0o700)
 
     def test_a_good_root_is_returned(self):
         self.assertEqual(ws.ensure_root(), self.root)
@@ -172,7 +183,7 @@ class WindowsNameTests(SandboxCase):
         self.assertFalse(ws._is_link_or_reparse(fake))
 
 
-class ListingTests(SandboxCase):
+class ListingTests(PosixCase):
     def test_a_missing_directory_is_reported(self):
         with self.assertRaises(ws.WorkspaceError) as caught:
             ws.list_files("nope")
@@ -225,7 +236,7 @@ class ListingTests(SandboxCase):
         self.assertEqual(entry["type"], "other")
 
 
-class ReadFileTests(SandboxCase):
+class ReadFileTests(PosixCase):
     def test_a_missing_file_says_so(self):
         with self.assertRaises(ws.WorkspaceError) as caught:
             ws.read_file("missing.txt")
@@ -261,7 +272,7 @@ class ReadFileTests(SandboxCase):
         self.assertEqual(body["bytes"], len("привет".encode()))
 
 
-class WriteFileTests(SandboxCase):
+class WriteFileTests(PosixCase):
     def test_a_non_string_content_is_refused(self):
         with self.assertRaises(ws.WorkspaceError) as caught:
             ws.write_file("a.txt", b"bytes")
@@ -326,8 +337,6 @@ class WriteFileTests(SandboxCase):
         self.assertIn("резервных копий", str(caught.exception))
 
     def test_a_backup_root_owned_by_someone_else_is_refused(self):
-        if host.is_windows():
-            self.skipTest("ownership is a POSIX check")
         ws.write_file("doc.txt", "first")
         # Only the backup-directory check is under test; ensure_root() would hit
         # the same fake uid and fail first, so scope the patch to that check.
@@ -364,7 +373,7 @@ class WriteFileTests(SandboxCase):
         self.assertIn("обычным файлом", str(caught.exception))
 
 
-class UploadTests(SandboxCase):
+class UploadTests(PosixCase):
     def test_the_suffix_list_is_sorted_and_extendable(self):
         listed = ws.public_upload_suffixes()
         self.assertEqual(listed, sorted(listed))
@@ -425,9 +434,7 @@ class UploadTests(SandboxCase):
         body = ws.create_public_asset("tool.py", "print('hi')")
         self.assertEqual(body["path"], "tool.py")
         self.assertEqual(body["bytes"], len("print('hi')"))
-        if not host.is_windows():
-            mode = stat.S_IMODE((self.root / "tool.py").stat().st_mode)
-            self.assertEqual(mode, 0o600)
+        self.assertEqual(stat.S_IMODE((self.root / "tool.py").stat().st_mode), 0o600)
 
     def test_a_write_failure_leaves_no_partial_file(self):
         with patch.object(ws.os, "fdopen", side_effect=OSError("disk full")):
@@ -442,15 +449,9 @@ class UploadTests(SandboxCase):
         self.assertEqual(ws.create_public_script("tool.cs", "//")["path"], "tool.cs")
 
 
-class RunCommandTests(SandboxCase):
+class RunCommandTests(PosixCase):
     """`run_command` refuses on Windows before it reaches bubblewrap, so the
-    platform is pinned here rather than assumed from the runner."""
-
-    def setUp(self):
-        super().setUp()
-        patcher = patch.object(ws.host, "is_windows", return_value=False)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+    platform is pinned rather than assumed from the runner."""
 
     def test_a_windows_host_is_refused_outright(self):
         with patch.object(ws.host, "is_windows", return_value=True):

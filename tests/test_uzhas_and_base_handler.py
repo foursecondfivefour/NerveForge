@@ -10,7 +10,7 @@ import subprocess
 import sys
 import types
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -45,20 +45,18 @@ class ResolveExecutableTests(unittest.TestCase):
 
     def test_a_termux_path_is_found_when_the_path_is_wrong(self):
         """Termux keeps its binaries outside PATH for a foreign process."""
+        termux = PurePosixPath("/data/data/com.termux/files/usr/bin/bash")
         with patch.object(uzhas.shutil, "which", return_value=None), \
              patch.object(Path, "is_file", autospec=True,
-                          side_effect=lambda self: str(self).startswith("/data/data/com.termux")):
+                          side_effect=lambda self: PurePosixPath(*self.parts) == termux):
             self.assertEqual(uzhas._resolve_executable("bash"),
                              "/data/data/com.termux/files/usr/bin/bash")
 
     def test_a_standard_bin_directory_is_searched_last(self):
-        real_is_file = Path.is_file
-
-        def is_file(self):
-            return True if str(self) == "/usr/bin/zsh" else real_is_file(self)
-
+        zsh = PurePosixPath("/usr/bin/zsh")
         with patch.object(uzhas.shutil, "which", return_value=None), \
-             patch.object(Path, "is_file", is_file):
+             patch.object(Path, "is_file", autospec=True,
+                          side_effect=lambda self: PurePosixPath(*self.parts) == zsh):
             self.assertEqual(uzhas._resolve_executable("zsh"), "/usr/bin/zsh")
 
     def test_an_absent_shell_is_named_in_the_error(self):

@@ -83,7 +83,10 @@ class SystemReportTests(ReportCase):
 
 class HardwareReportTests(ReportCase):
     def test_linux_report_uses_proc_and_lscpu(self):
-        with patch.object(cfg, "_run_report",
+        # `inxi` presence is a machine detail: pin it so the branch under test
+        # is the read-only fallback, not whatever the runner happens to have.
+        with patch.object(cfg.shutil, "which", return_value=None), \
+             patch.object(cfg, "_run_report",
                           return_value={"return_code": 0, "output": "x"}):
             report = cfg.hardware_report()
         self.assertIsInstance(report, dict)
@@ -295,6 +298,7 @@ class RootsTests(unittest.TestCase):
                     cfg.allowed_config_path(raw)
 
     def test_windows_editing_is_closed_with_an_explanation(self):
+        # This class has no shared platform mock; it is set per test.
         with patch.object(cfg.host, "is_windows", return_value=True):
             with self.assertRaises(cfg.ConfigError) as caught:
                 cfg.allowed_config_path("C:/x.conf")

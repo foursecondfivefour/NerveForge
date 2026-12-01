@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -154,9 +154,10 @@ class ReadConfigTests(unittest.TestCase):
 
     def test_a_system_read_goes_through_sudo_dash_n(self):
         real_exists = Path.exists
+        cat = PurePosixPath("/usr/bin/cat")  # survives a Windows drive mapping
 
         def exists(self):
-            return True if str(self) == "/usr/bin/cat" else real_exists(self)
+            return True if PurePosixPath(*self.parts) == cat else real_exists(self)
 
         with patch.object(Path, "read_bytes", side_effect=PermissionError), \
              patch.object(cm.shutil, "which", return_value="/usr/bin/sudo"), \
@@ -170,9 +171,10 @@ class ReadConfigTests(unittest.TestCase):
 
     def test_a_failed_sudo_read_carries_stderr(self):
         real_exists = Path.exists
+        cat = PurePosixPath("/usr/bin/cat")  # survives a Windows drive mapping
 
         def exists(self):
-            return True if str(self) == "/usr/bin/cat" else real_exists(self)
+            return True if PurePosixPath(*self.parts) == cat else real_exists(self)
 
         with patch.object(Path, "read_bytes", side_effect=PermissionError), \
              patch.object(cm.shutil, "which", return_value="/usr/bin/sudo"), \
