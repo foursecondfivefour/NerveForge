@@ -20,7 +20,7 @@ from pathlib import Path
 
 from .. import paths
 from .._version import __version__
-from ..core.console import configure_console
+from ..core.console import CHILD_IO, child_env, configure_console
 from ..core.process import process_options, terminate_all
 from .commands import read_request, record_error_file
 from .manager import MODES, TunnelManager, choose_mode
@@ -126,7 +126,9 @@ class Lifecycle:
 
     # -- children ----------------------------------------------------------
     def start_bridge(self, port: int, verbose_http: bool) -> subprocess.Popen:
-        env = os.environ.copy()
+        # child_env pins PYTHONIOENCODING: the bridge prints Russian, and the
+        # console cannot be trusted to be UTF-8 on Windows.
+        env = child_env()
         env["PYTHONPATH"] = os.pathsep.join(
             filter(None, (str(ROOT / "src"), env.get("PYTHONPATH", "")))
         )
@@ -134,8 +136,8 @@ class Lifecycle:
         env["NERVEFORGE_VERBOSE_HTTP"] = "1" if verbose_http else "0"
         self.bridge = subprocess.Popen(
             [sys.executable, "-u", "-m", "nerveforge.bridge"], cwd=ROOT, env=env,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
-            **process_options(),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1,
+            **CHILD_IO, **process_options(),
         )
         threading.Thread(target=_stream, args=(self.bridge, "приёмник", verbose_http),
                          daemon=True).start()

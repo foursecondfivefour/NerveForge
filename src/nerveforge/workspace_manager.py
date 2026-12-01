@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import paths
 from . import platform_support as host
+from .core.console import CHILD_IO
 from .core.process import terminate_process_tree
 from .core.safe_path import PathEscape, PathPolicy, resolve_within
 
@@ -300,8 +301,8 @@ def run_command(command: str, timeout_seconds: int) -> dict:
                   "--fsize=268435456:268435456", "--nofile=256:256", "--nproc=64:64",
                   "--as=2147483648:2147483648", "--", *argv]
         proc = subprocess.Popen(limits, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True, errors="replace",
-                                start_new_session=True)
+                                stderr=subprocess.STDOUT, start_new_session=True,
+                                **CHILD_IO)
         try:
             output, _ = proc.communicate(timeout=timeout_seconds)
             return {"status": "done" if proc.returncode == 0 else "error",

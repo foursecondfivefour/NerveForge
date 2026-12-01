@@ -4,6 +4,20 @@
 
 ## Unreleased
 
+### Fixed: first run on a non-UTF-8 Windows
+
+- **No more `UnicodeDecodeError` on startup.** The receiver prints Russian after
+  switching its own console to UTF-8, but the tunnel client read that output as
+  text without naming an encoding, so Windows decoded it with the system code
+  page (`cp1251`) and died on the first Cyrillic byte:
+  `'charmap' codec can't decode byte 0x98 in position 7`. The traceback appeared
+  in the output-mirroring thread even though the panel had already started, so
+  the first run looked broken. All child processes are now started through a
+  single contract in `core/console.py`: `CHILD_IO` decodes their output as UTF-8
+  with `errors="replace"`, and `child_env()` pins `PYTHONIOENCODING=utf-8` (plus
+  `PYTHONUTF8=1`) so the child writes UTF-8 in the first place. A stray byte now
+  costs one character, never the log thread.
+
 ### Panel rebuilt from scratch
 
 - **New interface.** A navigation rail replaces the tab row; the hero block, the

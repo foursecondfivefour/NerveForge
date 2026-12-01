@@ -14,6 +14,7 @@ import threading
 import time
 from pathlib import Path
 
+from ..core.console import CHILD_IO
 from ..core.process import process_options, terminate_process_tree
 
 # Cloudflare prints its API endpoint in request errors; that is not a public
@@ -31,7 +32,7 @@ class ProviderError(RuntimeError):
 
 
 def _run(argv: list[str], timeout: int = 20) -> subprocess.CompletedProcess:
-    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
+    return subprocess.run(argv, capture_output=True, timeout=timeout, check=False, **CHILD_IO)
 
 
 class CloudflaredProvider:
@@ -60,7 +61,7 @@ class CloudflaredProvider:
             [binary, "tunnel", "--url", f"http://127.0.0.1:{port}"],
             cwd=str(cwd) if cwd else None,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, bufsize=1, **process_options(),
+            bufsize=1, **CHILD_IO, **process_options(),
         )
         threading.Thread(target=self._stream, args=(self.proc,), daemon=True).start()
         deadline = time.monotonic() + CLOUDFLARED_TIMEOUT
