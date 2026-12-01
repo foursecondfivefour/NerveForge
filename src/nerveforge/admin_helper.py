@@ -40,7 +40,9 @@ def safe_system_path(raw: str) -> tuple[Path, Path]:
 
 
 def main() -> int:
-    if os.geteuid() != 0:
+    # Windows has no geteuid; the helper is a POSIX/sudo tool, so a missing
+    # geteuid means "not root" rather than an AttributeError.
+    if getattr(os, "geteuid", lambda: -1)() != 0:
         raise SystemExit('helper must be invoked through sudo')
     raw = sys.stdin.buffer.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
@@ -52,9 +54,10 @@ def main() -> int:
         content = req.get('content')
         if not isinstance(content, str):
             raise ValueError('content must be text')
+        # No size check here: the request is read with a MAX_BYTES ceiling
+        # above, and JSON cannot be shorter than the text it carries, so a
+        # larger payload can never get this far.
         data = content.encode('utf-8')
-        if len(data) > MAX_BYTES:
-            raise ValueError('content too large')
         # root-owned system file: same atomic sequence, different owner.
         atomic_write(path, data, uid=0, gid=0)
         print(json.dumps({'ok': True, 'path': str(path), 'bytes': len(data)}))
@@ -65,7 +68,10 @@ def main() -> int:
         return p.returncode
     if action == 'restart_service':
         unit = str(req.get('unit', ''))
-        if not re.fullmatch(r'[A-Za-z0-9_.@:-]+\.service', unit) or '/' in unit:
+        # A leading '-' would be read by systemctl as an option, not a unit, so
+        # the character class alone is not enough to keep this a unit name.
+        if (not re.fullmatch(r'[A-Za-z0-9_.@:-]+\.service', unit)
+                or '/' in unit or unit.startswith('-')):
             raise ValueError('invalid system service unit name')
         p = subprocess.run(['/usr/bin/systemctl', 'restart', unit], capture_output=True, **CHILD_IO, timeout=60)
         print(json.dumps({'ok': p.returncode == 0, 'unit': unit, 'output': (p.stdout + p.stderr)[-8000:]}))

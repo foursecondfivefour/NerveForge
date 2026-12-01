@@ -20,6 +20,9 @@ from .core.console import CHILD_IO
 from .core.safe_path import PathEscape, resolve_under_roots
 
 MAX_CONFIG_BYTES = 64 * 1024
+#: Installed by scripts/install_system_helper.py; the only runnable file
+#: this module asks sudo for.
+HELPER_PATH = Path('/usr/local/lib/nerveforge/admin_helper.py')
 UNIT_SUFFIXES = {'.service', '.timer', '.socket', '.path', '.target', '.mount', '.automount'}
 SYSTEMD_ROOT = Path('/etc/systemd/system')
 SYSTEM_AUTOSTART = Path('/etc/xdg/autostart')
@@ -107,8 +110,9 @@ def read_config(path: Path, system: bool = False) -> str:
             raise ConfigError('Нет доступа к системному файлу и не найден sudo/cat') from None
         p = subprocess.run([sudo, '-n', cat, '--', str(path)], capture_output=True, timeout=10)
         if p.returncode:
-            raise ConfigError('Не удалось прочитать системный файл без пароля: ' + (p.stderr.decode(errors='replace')[-1000:])) from None
-        data = p.stdout
+            raise ConfigError('Не удалось прочитать системный файл без пароля: ' + (p.stderr[-1000:])) from None
+        # Same decoding contract as every other child in this module: text out.
+        data = p.stdout.encode('utf-8')
     if len(data) > MAX_CONFIG_BYTES:
         raise ConfigError('Файл превышает лимит чтения 64 KiB')
     try:
@@ -198,7 +202,7 @@ def write_user_file(path: Path, content: str) -> None:
 
 
 def ensure_admin() -> None:
-    helper = Path('/usr/local/lib/nerveforge/admin_helper.py')
+    helper = HELPER_PATH
     sudo = shutil.which('sudo')
     if not helper.is_file() or not sudo:
         raise ConfigError('Не установлен ограниченный root-helper. Запустите python3 scripts/install_system_helper.py один раз.')
@@ -208,15 +212,17 @@ def ensure_admin() -> None:
 
 
 def _admin_helper(payload: dict) -> dict:
-    helper = Path('/usr/local/lib/nerveforge/admin_helper.py')
+    helper = HELPER_PATH
     sudo = shutil.which('sudo')
     if not helper.is_file() or not sudo:
         raise ConfigError('Не установлен ограниченный root-helper. Запустите python3 scripts/install_system_helper.py один раз.')
     raw = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+    # stdin carries bytes (the helper reads sys.stdin.buffer) while the pipes
+    # come back as text, like every other child process in this module.
     p = subprocess.run([sudo, '-n', '/usr/bin/python3', str(helper)], input=raw,
-                       capture_output=True, timeout=60)
-    out = p.stdout.decode('utf-8', errors='replace')
-    err = p.stderr.decode('utf-8', errors='replace')
+                       capture_output=True, timeout=60, **CHILD_IO)
+    out = p.stdout
+    err = p.stderr
     try:
         result = json.loads(out) if out.strip() else {}
     except json.JSONDecodeError:
@@ -252,7 +258,8 @@ def run_system_action(action: str, unit: str | None = None) -> dict:
         if action == 'user_daemon_reload':
             argv.append('daemon-reload')
         else:
-            if not unit or not re.fullmatch(r'[A-Za-z0-9_.@:-]+\.service', unit):
+            if (not unit or len(unit) > 256 or unit.startswith('-')
+                    or not re.fullmatch(r'[A-Za-z0-9_.@:-]+\.service', unit)):
                 raise ConfigError('invalid user service unit name')
             argv.extend(['restart', unit])
         p = subprocess.run(argv, capture_output=True, **CHILD_IO, timeout=60)
@@ -332,7 +339,10 @@ def service_status(unit: str, scope: str = 'system') -> dict:
         script = f"Get-Service -Name '{unit}' -ErrorAction Stop | Select-Object Name,DisplayName,Status,StartType | ConvertTo-Json -Compress"
         result = _run_report([powershell, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script])
         return {'scope': 'windows', 'unit': unit, **result}
-    if not re.fullmatch(r'[A-Za-z0-9_.@:-]+\.(service|timer|socket|path|target)', unit):
+    # A leading '-' would be parsed by systemctl as an option; the length bound
+    # keeps a unit name a name rather than a place to hide a payload.
+    if (len(unit) > 256 or unit.startswith('-')
+            or not re.fullmatch(r'[A-Za-z0-9_.@:-]+\.(service|timer|socket|path|target)', unit)):
         raise ConfigError('Некорректное имя systemd unit')
     if scope not in ('system', 'user'):
         raise ConfigError('scope должен быть system или user')

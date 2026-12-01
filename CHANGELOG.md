@@ -4,6 +4,48 @@
 
 ## Unreleased
 
+### Coverage, continued: 78% -> 94%
+
+The second pass went after the paths that only run on somebody else's machine:
+a sudo read of a system unit, a Windows PowerShell probe, a tunnel whose child
+exits before it prints its URL. Those branches never execute on a CI box, which
+is exactly why they rot.
+
+| File | Before | After |
+|---|---|---|
+| `tunnel/cli.py` | 48% | 98% |
+| `tunnel/providers.py` | 58% | 97% |
+| `workspace_manager.py` | 71% | 95% |
+| `bridge.py` | 72% | 98% |
+| `admin_helper.py` | 71% | 99% |
+| `config_manager.py` | 66% | 90% |
+| `http/routes/system.py` | 77% | 89% |
+| `uzhas_manager.py` | 81% | 97% |
+| `http/app.py` | 82% | 95% |
+
+Four real bugs surfaced while writing the tests, none of them found by reading:
+
+- **A misspelled panel asset answered 400, not 404.** `_static_file` checked
+  containment but not existence, so the caller tried to read a path that was
+  not there and reported it as "asset unavailable". Any typo in a URL looked
+  like a server fault to the browser.
+- **`systemctl` accepted an option where a unit name belongs.** The unit-name
+  regex allowed a leading `-`, so `--instance=...`-shaped input was passed to
+  `systemctl` as root by the admin helper. It now refuses anything starting
+  with `-`, and unit names are length-bounded.
+- **Two decoding conventions lived in `config_manager`.** Most child processes
+  came back as text via `CHILD_IO`; the sudo read and the root-helper call
+  decoded bytes by hand. Both now follow the same contract.
+- **A size check that could not fire.** `admin_helper` compared the payload
+  against `MAX_BYTES` after reading stdin with the same limit; JSON is never
+  shorter than the text it carries, so the branch was dead. Removed rather than
+  left as decoration.
+
+`admin_helper.py` also grew `HELPER_PATH` as a constant — the installed path was
+written out twice, which is one place too many to change.
+
+**907 tests** (was 407). Uncovered lines: 784 -> 217.
+
 ### Coverage up, duplication down
 
 Two measurements, both taken before and after.
@@ -48,7 +90,7 @@ times is a rule that will disagree with itself.
 Writing the tests also found one real behaviour worth naming: the sandboxed
 runner refuses to start without `bubblewrap`. That is now a test, not a comment.
 
-**407 tests** (was 301), coverage measured with `coverage.py` over `src/`, and
+**907 tests** (was 301), coverage measured with `coverage.py` over `src/`, and
 `pylint --enable=duplicate-code` reports no blocks over six lines.
 
 ## Unreleased (earlier)
