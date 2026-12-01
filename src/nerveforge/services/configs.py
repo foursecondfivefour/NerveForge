@@ -1,7 +1,6 @@
 """Configuration editing, systemd actions and read-only YOLO reports."""
 from __future__ import annotations
 
-import hashlib
 import re
 
 from .. import config_manager as cfg
@@ -53,7 +52,7 @@ class ConfigService:
             raise ValueError("path and content must be strings")
         path_obj, scope, system = cfg.allowed_config_path(raw_path, for_edit=True)
         old = cfg.read_config(path_obj, system=system) if path_obj.exists() else None
-        old_hash = hashlib.sha256(old.encode("utf-8")).hexdigest() if old is not None else None
+        old_hash = cfg.hash_text(old) if old is not None else None
         validation = cfg.validate_text(path_obj, content)
         if system:
             cfg.ensure_admin()

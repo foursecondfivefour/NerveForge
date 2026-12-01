@@ -78,6 +78,22 @@ class ApplyEditTests(unittest.TestCase):
         if cfg.os.name != "nt":
             self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
 
+    def test_apply_edit_accepts_a_crlf_file_hashed_from_its_text(self):
+        """The Windows edit path must agree on what "unchanged" means.
+
+        ``Path`` stores CRLF on Windows and translates it back on read, so the
+        same logical file reached the hash in two different shapes and every edit
+        was rejected with "changed after preview". Hashes now come from
+        ``hash_text``, which normalises newlines first.
+        """
+        target = self.root / "crlf.service"
+        target.write_bytes(VALID_UNIT.replace("\n", "\r\n").encode("utf-8"))
+        old_hash = cfg.hash_text(VALID_UNIT)
+        new_text = VALID_UNIT.replace("Demo", "New")
+        result = cfg.apply_edit(str(target), new_text, old_hash)
+        self.assertEqual(result["write"]["bytes"], len(new_text.encode("utf-8")))
+        self.assertEqual(Path(result["backup"]).read_text(encoding="utf-8"), VALID_UNIT)
+
     def test_apply_edit_detects_hash_conflict(self):
         self._write("race.service", VALID_UNIT)
         with self.assertRaisesRegex(cfg.ConfigError, "изменился"):

@@ -16,7 +16,7 @@
   counterpart, switcher links resolve, both versions have the same number of code blocks, version
   strings match, and the test count claimed in the README equals the number of tests in `tests/`.
   A silently broken check was found and fixed here: `unittest discover --dry-run` does not exist
-  before Python 3.13, so the count is now parsed statically and verified against a real run (232).
+  before Python 3.13, so the count is now parsed statically and verified against a real run (233).
 - **`bump_version.py` covers the Russian copies** as well and reports each artifact with `--check`.
 - **Fixed a Windows-only path bug found by CI:** `core/safe_path.py` ran the `reject_home` escape
   check before consulting the policy, and `contains_escape` treats a leading drive letter or a UNC
@@ -25,7 +25,11 @@
   `admin_helper` and `config_manager` no longer demand POSIX absoluteness themselves; containment
   decides. A regression test using `//server/share/...` (absolute and flagged by the same checker)
   now fails on Linux too if the ordering comes back.
-- **Tests:** 232 (was 219) — `BilingualDocsTests` in `tests/test_release_metrics.py`.
+- **Fixed CRLF handling in config edits:** hashes were taken from text whose newlines depended on how the
+  file was last written, so on Windows every edit of a CRLF unit file was rejected as "changed after
+  preview". Both the preview and the comparison now hash through `config_manager.hash_text`, which
+  normalises newlines first, and the config snapshot hashes the text form rather than raw bytes.
+- **Tests:** 233 (was 219) — `BilingualDocsTests` in `tests/test_release_metrics.py`.
 
 
 Рефакторинг завершён: монолитный `bridge.py` (1270 строк) разложен на слои, у каждого изменяемого состояния теперь один владелец.

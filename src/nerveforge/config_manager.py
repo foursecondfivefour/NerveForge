@@ -89,6 +89,18 @@ def allowed_config_path(raw: str, for_edit: bool = False) -> tuple[Path, str, bo
     return p, scope, is_system
 
 
+def hash_text(text: str) -> str:
+    """Hash a config body independently of platform newline translation.
+
+    ``Path.write_text`` stores CRLF on Windows and ``Path.read_text`` converts it
+    back on read, so the same logical file hashes differently depending on how it
+    was written and read. Both the snapshot and the edit preview go through this
+    helper, and the comparison must too, otherwise every edit of a CRLF file is
+    rejected as "changed after preview" on Windows.
+    """
+    return hashlib.sha256(text.replace('\r\n', '\n').replace('\r', '\n').encode('utf-8')).hexdigest()
+
+
 def read_config(path: Path, system: bool = False) -> str:
     try:
         data = path.read_bytes()
@@ -232,7 +244,7 @@ def apply_edit(raw_path: str, content: str, expected_old_hash: str | None = None
     if path.exists() and path.is_symlink():
         raise ConfigError('Файл стал symlink после постановки запроса; правка остановлена')
     old = read_config(path, system=system) if path.exists() else None
-    current_hash = hashlib.sha256(old.encode('utf-8')).hexdigest() if old is not None else None
+    current_hash = hash_text(old) if old is not None else None
     if current_hash != expected_old_hash:
         raise ConfigError('Файл изменился после предпросмотра; отменено. Создайте новый diff и подтвердите его заново.')
     validation = validate_text(path, content)
@@ -382,7 +394,7 @@ def scan_snapshot() -> dict:
                         val = 'oversize:' + str(path.stat().st_size)
                         kind = 'oversize'
                     else:
-                        val = hashlib.sha256(path.read_bytes()).hexdigest()
+                        val = hash_text(path.read_bytes().decode('utf-8', errors='replace'))
                         kind = 'file'
                     snapshot[rel] = {'hash': val, 'scope': scope, 'kind': kind}
                     visited += 1
