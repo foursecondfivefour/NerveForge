@@ -25,6 +25,15 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+try:
+    from nerveforge.core.console import configure_console
+except ImportError:  # pragma: no cover - src tree missing
+    pass
+else:
+    # This script prints Russian messages; a legacy Windows code page cannot
+    # encode them and would fail the check with UnicodeEncodeError.
+    configure_console()
 RU_DIR = ROOT / "docs" / "ru"
 
 # English document -> Russian counterpart. All are required.
