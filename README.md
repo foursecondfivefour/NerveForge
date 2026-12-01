@@ -161,11 +161,11 @@ Full allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; ad
 
 ## 🧪 Tests and code quality
 
-The repository ships **407 automated unit tests** (Linux, Windows, Android/Termux, API, security,
+The repository ships **907 automated unit tests** (Linux, Windows, Android/Termux, API, security,
 tunnels). CI runs them on Linux and Windows:
 
 ```bash
-python3 -m unittest discover -s tests -v      # 407 tests
+python3 -m unittest discover -s tests -v      # 907 tests
 python3 -m compileall -q src tests run.py     # Python bytecode
 find static -name '*.js' -print0 | xargs -0 -n1 node --check    # JavaScript syntax  # JS syntax
 bash -n setup.sh && bash -n setup_termux.sh   # shell installers
@@ -225,7 +225,7 @@ nerveforge/
 │   ├── uzhas_manager.py          # Shell runner with timeout and tree cancellation
 │   └── workspace_manager.py      # File operations, bwrap sandbox, public uploads
 ├── static/                       # Web panel assets (HTML, CSS, JS)
-├── tests/                        # Unit tests (407 tests)
+├── tests/                        # Unit tests (907 tests)
 ├── pyproject.toml                # PEP 517/518 build metadata
 ├── run.py                        # Run in place
 ├── setup.sh / setup_windows.ps1 / setup_termux.sh

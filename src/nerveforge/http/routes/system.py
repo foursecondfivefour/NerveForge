@@ -43,6 +43,11 @@ def _static_file(root: Path, relative: str):
     target = (root / relative).resolve()
     if target != root and root not in target.parents:
         return None
+    if not target.is_file():
+        # Containment is not existence. Without this the caller tries to read a
+        # path that is not there, fails, and reports 400 "asset unavailable" —
+        # the wrong answer for a typo in a URL, which is a 404.
+        return None
     return target, STATIC_TYPES[suffix]
 
 
