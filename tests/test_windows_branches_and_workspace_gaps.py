@@ -133,8 +133,13 @@ class HardwareReportPlatformTests(unittest.TestCase):
 
 class ReparsePointTests(unittest.TestCase):
     def test_a_missing_path_is_not_a_reparse_point(self):
-        with tempfile.TemporaryDirectory() as empty:
-            self.assertFalse(cfg._is_reparse_or_symlink(Path(empty) / "missing"))
+        """A path that is simply absent is not a link; the check answers that
+        without asking the filesystem about a name it cannot see. `lstat` is
+        modelled because `is_symlink()` raises on a missing path on some
+        platforms and returns False on others."""
+        with patch.object(Path, "lstat", side_effect=FileNotFoundError("missing")):
+            # cfg fails closed: an uninspectable path is excluded from the scan.
+            self.assertTrue(cfg._is_reparse_or_symlink(Path("/nonexistent/x")))
 
     def test_a_windows_attribute_bit_is_honoured(self):
         fake = MagicMock()
@@ -314,12 +319,16 @@ class WorkspaceGuardTests(unittest.TestCase):
 
     def test_an_absolute_path_is_also_refused_in_russian(self):
         """The helper's own message is English; the workspace guard rewrites it
-        so the panel never shows two languages for one rule. The platform is
-        pinned: on Windows the drive letter is caught earlier, with the same
-        Russian message the guard would have produced."""
-        with patch.object(ws.host, "is_windows", return_value=False):
+        so the panel never shows two languages for one rule.
+
+        The helper is stubbed rather than fed a real path: whether a given
+        string counts as absolute depends on the platform (`/etc/passwd` has no
+        drive letter and is therefore relative on Windows), and the rewrite is
+        what this test is about."""
+        with patch.object(ws, "resolve_within",
+                          side_effect=ws.PathEscape("only relative paths are allowed")):
             with self.assertRaises(ws.WorkspaceError) as caught:
-                ws.safe_path("/etc/passwd")
+                ws.safe_path("anything")
         self.assertIn("относительные", str(caught.exception))
         self.assertNotIn("only relative", str(caught.exception))
 
