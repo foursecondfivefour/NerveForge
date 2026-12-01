@@ -260,9 +260,12 @@ class ImportSideEffectTests(unittest.TestCase):
                                     capture_output=True, text=True, timeout=120)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("True True True", result.stdout)
-            token_file = Path(home) / ".config" / "nerveforge" / "token"
+            # Mirror nerveforge.paths.config_dir() instead of assuming POSIX
+            # layout: on Windows the token lives under %APPDATA%\NerveForge.
             if os.name == "nt":
                 token_file = Path(env["APPDATA"]) / "NerveForge" / "token"
+            else:
+                token_file = Path(home) / ".config" / "nerveforge" / "token"
             self.assertTrue(token_file.is_file(), token_file)
             if os.name == "nt":
                 return  # Windows ACLs are inherited; POSIX mode bits do not apply
