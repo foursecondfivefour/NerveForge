@@ -9,6 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from .core.console import CHILD_IO
 from .core.safe_path import PathEscape, PathPolicy, resolve_within
 
 ROOTS = (Path('/etc/systemd/system'), Path('/etc/xdg/autostart'))
@@ -74,14 +75,14 @@ def main() -> int:
         print(json.dumps({'ok': True, 'path': str(path), 'bytes': len(data)}))
         return 0
     if action == 'daemon_reload':
-        p = subprocess.run(['/usr/bin/systemctl', 'daemon-reload'], capture_output=True, text=True, timeout=30)
+        p = subprocess.run(['/usr/bin/systemctl', 'daemon-reload'], capture_output=True, **CHILD_IO, timeout=30)
         print(json.dumps({'ok': p.returncode == 0, 'output': (p.stdout + p.stderr)[-8000:]}))
         return p.returncode
     if action == 'restart_service':
         unit = str(req.get('unit', ''))
         if not re.fullmatch(r'[A-Za-z0-9_.@:-]+\.service', unit) or '/' in unit:
             raise ValueError('invalid system service unit name')
-        p = subprocess.run(['/usr/bin/systemctl', 'restart', unit], capture_output=True, text=True, timeout=60)
+        p = subprocess.run(['/usr/bin/systemctl', 'restart', unit], capture_output=True, **CHILD_IO, timeout=60)
         print(json.dumps({'ok': p.returncode == 0, 'unit': unit, 'output': (p.stdout + p.stderr)[-8000:]}))
         return p.returncode
     raise ValueError('unsupported action')

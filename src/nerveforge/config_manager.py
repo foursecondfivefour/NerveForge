@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import paths
 from . import platform_support as host
+from .core.console import CHILD_IO
 from .core.safe_path import PathEscape, PathPolicy, resolve_within
 
 MAX_CONFIG_BYTES = 64 * 1024
@@ -156,7 +157,7 @@ def validate_text(path: Path, content: str) -> str:
         try:
             with os.fdopen(fd, 'w', encoding='utf-8') as f:
                 f.write(content)
-            p = subprocess.run(['systemd-analyze', 'verify', tmp_name], capture_output=True, text=True, timeout=20)
+            p = subprocess.run(['systemd-analyze', 'verify', tmp_name], capture_output=True, **CHILD_IO, timeout=20)
             if p.returncode:
                 message = (p.stdout + p.stderr).strip()[-3000:]
                 raise ConfigError('systemd-analyze verify отклонил unit: ' + message)
@@ -270,7 +271,7 @@ def run_system_action(action: str, unit: str | None = None) -> dict:
             if not unit or not re.fullmatch(r'[A-Za-z0-9_.@:-]+\.service', unit):
                 raise ConfigError('invalid user service unit name')
             argv.extend(['restart', unit])
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+        p = subprocess.run(argv, capture_output=True, **CHILD_IO, timeout=60)
         if p.returncode:
             raise ConfigError((p.stdout + p.stderr)[-3000:] or f'user systemctl returned {p.returncode}')
         return {'ok': True, 'output': (p.stdout + p.stderr)[-3000:]}
@@ -281,7 +282,7 @@ def run_system_action(action: str, unit: str | None = None) -> dict:
 
 def _run_report(argv: list[str]) -> dict:
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=15)
+        p = subprocess.run(argv, capture_output=True, **CHILD_IO, timeout=15)
         return {'command': ' '.join(argv), 'return_code': p.returncode,
                 'output': (p.stdout + p.stderr)[-16000:]}
     except Exception as e:
@@ -323,7 +324,7 @@ def hardware_report() -> dict:
         result = _run_report([powershell, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script])
         return {'source': 'Get-CimInstance (read-only)', **result}
     if shutil.which('inxi'):
-        p = subprocess.run(['inxi', '-Fz', '-c', '0'], capture_output=True, text=True, timeout=20)
+        p = subprocess.run(['inxi', '-Fz', '-c', '0'], capture_output=True, **CHILD_IO, timeout=20)
         text = p.stdout + p.stderr
         text = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', text)
         text = re.sub(r'\x03\d{1,2}', '', text)
@@ -332,7 +333,7 @@ def hardware_report() -> dict:
     for argv in (["uname", "-a"], ["lscpu"], ["free", "-h"],
                  ["lsblk", "-d", "-o", "NAME,SIZE,ROTA,TYPE,MODEL"],
                  ["bash", "-lc", "lspci -nn 2>/dev/null | grep -Ei 'VGA|3D|Display|Network|Ethernet|Audio|Host bridge' || true"]):
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=15)
+        p = subprocess.run(argv, capture_output=True, **CHILD_IO, timeout=15)
         parts.append('$ ' + ' '.join(argv) + '\n' + (p.stdout + p.stderr))
     return {'source': 'read-only fallback', 'return_code': 0, 'output': '\n'.join(parts)[-40000:]}
 
@@ -356,7 +357,7 @@ def service_status(unit: str, scope: str = 'system') -> dict:
         argv.append('--user')
     argv.extend(['--no-pager', 'show', unit, '-p', 'Id', '-p', 'Description', '-p', 'LoadState',
                  '-p', 'ActiveState', '-p', 'SubState', '-p', 'UnitFileState', '-p', 'Result', '-p', 'ExecMainStatus'])
-    p = subprocess.run(argv, capture_output=True, text=True, timeout=12)
+    p = subprocess.run(argv, capture_output=True, **CHILD_IO, timeout=12)
     return {'scope': scope, 'unit': unit, 'return_code': p.returncode,
             'output': (p.stdout + p.stderr)[-6000:]}
 

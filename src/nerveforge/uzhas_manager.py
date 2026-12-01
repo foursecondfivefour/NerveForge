@@ -1,7 +1,6 @@
 """Explicit, locally armed shell runner with timeout and process-tree cancellation."""
 from __future__ import annotations
 
-import os
 import shlex
 import shutil
 import subprocess
@@ -10,6 +9,7 @@ from pathlib import Path
 from threading import Event
 
 from . import platform_support as host
+from .core.console import CHILD_IO, child_env
 from .core.process import process_options, terminate_process_tree
 
 MAX_TIMEOUT = 3600
@@ -106,7 +106,7 @@ def build_argv(command: str, shell: str | None = None, sudo: bool = False) -> li
 
 
 def _child_environment() -> dict[str, str]:
-    env = os.environ.copy()
+    env = child_env()
     for k in list(env.keys()):
         if k.startswith("NERVEFORGE_TEST_SECRET"):
             del env[k]
@@ -138,8 +138,7 @@ def run(command: str, timeout_seconds: int, sudo: bool = False,
         raise UzhasError(f"Рабочая папка не найдена или не является каталогом: {working_directory}")
     kwargs = {"cwd": str(working_directory), "env": _child_environment(),
               "stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE,
-              "stderr": subprocess.STDOUT, "text": True, "errors": "replace",
-              **process_options()}
+              "stderr": subprocess.STDOUT, **CHILD_IO, **process_options()}
     proc = None
     try:
         proc = subprocess.Popen(argv, **kwargs)
