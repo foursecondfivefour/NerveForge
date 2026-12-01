@@ -14,6 +14,7 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from nerveforge import platform_support as host  # noqa: E402
+from nerveforge import workspace_manager as ws  # noqa: E402
 from nerveforge.core.errors import Forbidden, TooManyRequests  # noqa: E402
 from nerveforge.service.state import ReceiverState  # noqa: E402
 from nerveforge.services.configs import SYSTEM_ACTIONS, ConfigService  # noqa: E402
@@ -211,6 +212,13 @@ class WorkspaceGateTests(Base):
         self.service = WorkspaceService(self.state)
         self.sandbox = self.root / "project"
         self.sandbox.mkdir()
+        # ws.ROOT is the real user's workspace; keep the tests out of it.
+        self.p_root = patch.object(ws, "ROOT", self.sandbox)
+        self.p_root.start()
+
+    def tearDown(self):
+        self.p_root.stop()
+        super().tearDown()
 
     def test_both_switches_off_forbids_everything(self):
         self.state.yolo_enabled = False
@@ -260,13 +268,18 @@ class WorkspaceJobTests(Base):
     def setUp(self):
         super().setUp()
         self.service = WorkspaceService(self.state)
+        self.sandbox = self.root / "project"
+        self.sandbox.mkdir()
 
     def run_job(self, **overrides):
         payload = {"command": "printf hi", "timeout_seconds": 5}
         payload.update(overrides)
         return self.service.handle("/api/workspace/run", payload)
 
-    def test_a_job_is_queued_and_settles(self):
+    def test_a_job_is_queued_then_settles_to_a_final_state(self):
+        """Only the lifecycle is asserted, never a platform's exit code: the
+        runner refuses on Windows before it reaches a shell, and that refusal
+        is still a settled job."""
         self.state.yolo_enabled = True
         result = self.run_job()
         self.assertEqual(result["status"], "queued")
@@ -274,6 +287,7 @@ class WorkspaceJobTests(Base):
         self.assertIsNotNone(job)
         self.assertIn(job["status"], ("done", "error"))
         self.assertIn("finished_at", job)
+        self.assertIsInstance(job["return_code"], int)
 
     def test_without_a_sandbox_the_run_is_refused(self):
         if host.is_windows():
