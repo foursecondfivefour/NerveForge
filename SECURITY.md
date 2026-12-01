@@ -1,4 +1,4 @@
-# Security policy — NerveForge 8.0.0
+# Security policy — NerveForge 8.1.0
 
 **English** · [Русский](docs/ru/SECURITY.md)
 
@@ -43,6 +43,33 @@ can create a new text file with an allowlisted extension (scripts, configs, unit
 build — never run one without reading it.** The allowlist can be extended with
 `NERVEFORGE_PUBLIC_UPLOAD_EXTRA`. Rate limits are not authentication. If you do not need the drop
 box, remove the routes in a separate revision.
+
+### Large streaming uploads (8.0.0)
+
+Three more token-free routes accept bodies up to **5 GiB** and stream them to disk:
+
+| Route | Accepts | Lands in |
+|---|---|---|
+| `POST /api/public/media` | audio, video, images | `inbox/media` |
+| `POST /api/public/docs` | pdf, office, epub | `inbox/docs` |
+| `POST /api/public/archive` | zip, 7z, tar, gz, xz | `inbox/archive` |
+
+What this changes about the risk model, stated plainly:
+
+- **Size no longer limits abuse.** A single request can now fill 5 GiB of disk. The hourly budget
+  (20 uploads) caps a sustained flood at roughly 100 GiB, which is a disk-exhaustion vector on a
+  small machine. If the machine is short on space, keep uploads on loopback or remove the routes.
+- **Content is not filtered.** Only the extension is checked. An archive is not unpacked during
+  upload, so nothing inside it is scanned; whatever you later extract is your call.
+- **Files land only in fixed subdirectories.** The name is validated against traversal, control
+  characters, Windows device names and a length cap before a byte is read, and the file is created
+  with `O_EXCL` so an upload can never overwrite an existing file.
+- **Rejected requests cost no bandwidth.** `Content-Length` is compared to the class ceiling before
+  the body is consumed; an oversized or badly named upload is refused immediately.
+- **A partial transfer leaves nothing behind**: interruption removes the half-written file.
+
+Rate limits (3/min, 20/hour for large uploads) are still not authentication. Treat every uploaded
+file as untrusted input.
 
 ## Path boundaries and headers (7.0.8)
 

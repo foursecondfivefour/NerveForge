@@ -111,8 +111,38 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
                         "Статус задачи полного доступа", "`GET /api/full-access/jobs/<id>` (алиас `/api/uzhas/jobs/<id>`)."),
     "workspace": ("File operations", "`list`, `read`, `write`, `run` under `/api/workspace/`.",
                   "Файловые операции", "`list`, `read`, `write`, `run` по префиксу `/api/workspace/`."),
-    "public_upload": ("Public upload", "No token, create-only: 64 KiB, extension allowlist, 5/min and 30/hour.",
-                      "Публичная загрузка", "Без токена, только создание: 64 КиБ, allowlist расширений, 5/мин и 30/час."),
+    "public_upload": ("Public upload", "No token, create-only: up to 5 GiB, extension allowlist, 5/min and "
+                      "30/hour. JSON body (legacy, 64 KiB text) or a raw body streamed to disk; the name comes "
+                      "from `X-Filename` or `?filename=`.",
+                      "Публичная загрузка", "Без токена, только создание: до 5 ГиБ, allowlist расширений, 5/мин и "
+                      "30/час. JSON-тело (совместимость, 64 КиБ текста) или raw-тело потоком на диск; имя "
+                      "берётся из `X-Filename` или `?filename=`."),
+    "public_asset": ("Asset upload", "No token, create-only: the legacy JSON drop box, 64 KiB of text, "
+                     "extension allowlist.",
+                     "Загрузка ассетов", "Без токена, только создание: прежний JSON-дропбокс, 64 КиБ текста, "
+                     "allowlist расширений."),
+    "public_asset_preflight": ("Asset preflight", "CORS preflight for the JSON drop box.",
+                               "Preflight ассетов", "CORS-preflight для JSON-дропбокса."),
+    "public_upload_preflight": ("Upload preflight", "CORS preflight; allows the `X-Filename` header.",
+                                "Preflight загрузки", "CORS-preflight; разрешает заголовок `X-Filename`."),
+    "public_media_preflight": ("Media preflight", "CORS preflight for media uploads.",
+                               "Preflight медиа", "CORS-preflight для загрузки медиа."),
+    "public_docs_preflight": ("Document preflight", "CORS preflight for document uploads.",
+                              "Preflight документов", "CORS-preflight для загрузки документов."),
+    "public_archive_preflight": ("Archive preflight", "CORS preflight for archive uploads.",
+                                 "Preflight архивов", "CORS-preflight для загрузки архивов."),
+    "public_media": ("Media upload", "No token, create-only, streamed: audio, video, images. Up to 5 GiB, "
+                     "lands in `inbox/media`, 3/min and 20/hour.",
+                     "Загрузка медиа", "Без токена, только создание, потоком: аудио, видео, изображения. До 5 ГиБ, "
+                     "попадает в `inbox/media`, 3/мин и 20/час."),
+    "public_docs": ("Document upload", "No token, create-only, streamed: pdf, office, epub. Up to 5 GiB, "
+                    "lands in `inbox/docs`, 3/min and 20/hour.",
+                    "Загрузка документов", "Без токена, только создание, потоком: pdf, office, epub. До 5 ГиБ, "
+                    "попадает в `inbox/docs`, 3/мин и 20/час."),
+    "public_archive": ("Archive upload", "No token, create-only, streamed: zip, 7z, tar, gz, xz. Up to 5 GiB, "
+                       "lands in `inbox/archive`, 3/min and 20/hour.",
+                       "Загрузка архивов", "Без токена, только создание, потоком: zip, 7z, tar, gz, xz. До 5 ГиБ, "
+                       "попадает в `inbox/archive`, 3/мин и 20/час."),
     "public_preflight": ("CORS preflight", "`OPTIONS` for public uploads (CORS lives here only).",
                          "CORS-предпроверка", "`OPTIONS` для публичных загрузок (CORS только здесь)."),
 }
@@ -131,7 +161,10 @@ SECTIONS = (
      ("full_access_state", "full_access_config", "full_access_run", "full_access_job", "full_access_stop")),
     ("Workspace and sandbox", "Workspace и песочница",
      ("workspace", "workspace_job", "yolo_run")),
-    ("Public upload", "Публичная загрузка", ("public_upload", "public_preflight")),
+    ("Public upload", "Публичная загрузка",
+     ("public_asset", "public_asset_preflight", "public_upload", "public_upload_preflight",
+      "public_media", "public_media_preflight", "public_docs", "public_docs_preflight",
+      "public_archive", "public_archive_preflight")),
 )
 
 HEADER_EN = """# NerveForge API (generated)

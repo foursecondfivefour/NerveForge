@@ -8,6 +8,7 @@ from .. import paths
 from .. import platform_support as host
 from .. import workspace_manager as ws
 from .._version import __version__
+from ..http.routes.public_upload import public_kinds
 from ..tunnel.commands import TunnelCommands
 
 AGENT_DOCS_MARKDOWN = """# NerveForge AI Agent Gateway
@@ -161,9 +162,12 @@ class SystemService:
                 "cloudflared": bool(shutil.which("cloudflared") or shutil.which("cloudflared.exe")),
                 "bubblewrap": bool(shutil.which("bwrap")),
                 "public_upload": {
+                    # The JSON drop box is unchanged; the streaming endpoints
+                    # carry large files and advertise their own classes below.
                     "max_bytes": ws.PUBLIC_UPLOAD_MAX_BYTES,
                     "extensions": ws.public_upload_suffixes(),
                     "env_extra": "NERVEFORGE_PUBLIC_UPLOAD_EXTRA",
+                    "streaming": public_kinds(),
                 },
             },
             "limits": self.limits(),

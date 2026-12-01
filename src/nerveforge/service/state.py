@@ -19,6 +19,10 @@ from ..core.ratelimit import FixedWindowRateLimiter
 
 PUBLIC_SCRIPT_MAX_PER_MINUTE = 5
 PUBLIC_SCRIPT_MAX_PER_HOUR = 30
+# Large uploads are rare by nature; a separate budget keeps one 5 GiB transfer
+# from starving the small-text drop box, and vice versa.
+UPLOAD_MAX_PER_MINUTE = 3
+UPLOAD_MAX_PER_HOUR = 20
 WORKSPACE_MAX_PER_MINUTE = 60
 YOLO_MAX_PER_MINUTE = 10
 REQUEST_LOG_SIZE = 1000
@@ -68,6 +72,8 @@ class ReceiverState:
         self.limiter_public_hour = FixedWindowRateLimiter(PUBLIC_SCRIPT_MAX_PER_HOUR, 3600)
         self.limiter_workspace = FixedWindowRateLimiter(WORKSPACE_MAX_PER_MINUTE, 60)
         self.limiter_yolo = FixedWindowRateLimiter(YOLO_MAX_PER_MINUTE, 60)
+        self.limiter_upload_minute = FixedWindowRateLimiter(UPLOAD_MAX_PER_MINUTE, 60)
+        self.limiter_upload_hour = FixedWindowRateLimiter(UPLOAD_MAX_PER_HOUR, 3600)
 
     # -- limits ----------------------------------------------------------
     def get_limits(self) -> dict:
@@ -92,6 +98,20 @@ class ReceiverState:
             return False
         if not self.limiter_public_hour.allow():
             self.limiter_public_minute.forget_last()
+            return False
+        return True
+
+    def take_upload_slot(self) -> bool:
+        """Budget for large streaming uploads (media, documents, archives).
+
+        Same shape as the text drop box: a per-minute and a per-hour window, and
+        the minute slot is returned when the hour window refuses, so a rejected
+        upload does not consume the short window either.
+        """
+        if not self.limiter_upload_minute.allow():
+            return False
+        if not self.limiter_upload_hour.allow():
+            self.limiter_upload_minute.forget_last()
             return False
         return True
 
