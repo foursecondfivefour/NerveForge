@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+### Coverage, fourth pass: 98% -> 99%
+
+**1287 tests** (was 1270). Uncovered lines: 56 -> 42.
+
+The last stretch was made of fallbacks rather than features: a JSON form of
+`tailscale funnel status` that carries no URL, a chmod the filesystem refuses, a
+symlink whose target cannot be read back. Those branches only run when the
+primary answer is missing, which is why they survived three passes.
+
 ### Coverage, third pass: 94% -> 98%
 
 **1270 tests** (was 907). Uncovered lines: 217 -> 56 over 3637 statements.
