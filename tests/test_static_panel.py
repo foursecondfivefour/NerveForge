@@ -122,12 +122,20 @@ class FrontendNoHardcodeTests(unittest.TestCase):
         self.assertEqual(fallbacks, [], "the panel must not carry a port fallback")
 
     def test_client_only_calls_the_api_through_the_transport(self):
-        # Exactly two fetch call sites: the transport and its bootstrap fallback.
-        calls = [line for line in self.js.splitlines() if "fetch(" in line]
-        self.assertEqual(len(calls), 1, calls)
-        self.assertIn("core/api.js", "\n".join(
-            str(p.relative_to(ROOT)) for p in js_files()
-            if "fetch(" in p.read_text(encoding="utf-8")))
+        """One call site, whatever the platform does to line endings.
+
+        Splitting on lines made this Windows-only failure: the transport passes
+        its options on continuation lines, so counting per-line matches depends
+        on how the checkout represents newlines. Count occurrences in each file
+        instead, which is what the rule actually means.
+        """
+        call_sites = {
+            str(path.relative_to(ROOT)): path.read_text(encoding="utf-8").count("fetch(")
+            for path in js_files()
+        }
+        call_sites = {name: count for name, count in call_sites.items() if count}
+        self.assertEqual(list(call_sites), ["static/ui/core/api.js"], call_sites)
+        self.assertEqual(call_sites["static/ui/core/api.js"], 1)
 
     def test_no_innerhtml_with_interpolated_values(self):
         offenders = []
