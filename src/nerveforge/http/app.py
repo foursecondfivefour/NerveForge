@@ -11,12 +11,14 @@ from ..http.router import RouteTable, dispatch
 from ..http.routes import commands as commands_routes
 from ..http.routes import configs as configs_routes
 from ..http.routes import full_access as full_access_routes
+from ..http.routes import public_upload as public_upload_routes
 from ..http.routes import system as system_routes
 from ..http.routes import workspace as workspace_routes
 from ..service.state import ReceiverState
 from ..services import ApprovalService, ConfigService, FullAccessService, SystemService, WorkspaceService
 
-PUBLIC_PATHS = ("/api/public/scripts", "/api/public/assets")
+PUBLIC_PATHS = ("/api/public/scripts", "/api/public/assets", "/api/public/media",
+                "/api/public/docs", "/api/public/archive")
 # GET routes that expose local details and therefore require the bearer token.
 GUARDED_GET_PREFIXES = ("/api/state", "/api/limits", "/api/quick", "/api/tunnel", "/api/events",
                         "/api/requests", "/api/full-access/", "/api/uzhas/", "/api/commands/",
@@ -26,6 +28,9 @@ PUBLIC_ALWAYS = (
     "/api/local-bootstrap",
     "/api/public/scripts",
     "/api/public/assets",
+    "/api/public/media",
+    "/api/public/docs",
+    "/api/public/archive",
 )
 
 
@@ -44,7 +49,7 @@ class AppContext:
 
     def build_routes(self) -> RouteTable:
         for module in (system_routes, commands_routes, full_access_routes,
-                       workspace_routes, configs_routes):
+                       workspace_routes, public_upload_routes, configs_routes):
             module.register(self.table, self)
         return self.table
 

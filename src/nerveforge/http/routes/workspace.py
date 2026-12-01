@@ -49,5 +49,3 @@ def options_public(handler, path):
 
 def register(table: RouteTable, ctx) -> None:
     table.add("workspace", post_workspace, methods=("POST",), prefixes=("/api/workspace/",))
-    table.add("public_upload", post_public, methods=("POST",), public=True, exact=PUBLIC_PATHS)
-    table.add("public_preflight", options_public, methods=("OPTIONS",), public=True, exact=PUBLIC_PATHS)

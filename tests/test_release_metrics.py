@@ -48,8 +48,12 @@ class ApiDocTests(unittest.TestCase):
         public = {route.name for route in build_routes_only().routes if route.public}
         # admin_hint is public on purpose: it discloses the loopback port, which
         # the docs already print, and never the token.
-        self.assertLessEqual(public, {"panel", "docs", "agent_prompt", "health",
-                                      "public_upload", "public_preflight", "admin_hint"})
+        self.assertLessEqual(public, {"panel", "docs", "agent_prompt", "health", "public_asset",
+                                      "public_upload", "public_media", "public_docs",
+                                      "public_archive", "public_asset_preflight",
+                                      "public_upload_preflight", "public_media_preflight",
+                                      "public_docs_preflight", "public_archive_preflight",
+                                      "admin_hint"})
         # The drop box is public, everything that can read or change state is not.
         self.assertNotIn("workspace", public)
         self.assertNotIn("full_access_run", public)

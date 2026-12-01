@@ -81,6 +81,14 @@
 
 | Метод | Путь | Токен | Назначение |
 |---|---|---|---|
-| `POST` | `/api/public/assets`, `/api/public/scripts` | нет | **Публичная загрузка.** Без токена, только создание: 64 КиБ, allowlist расширений, 5/мин и 30/час. |
-| `OPTIONS` | `/api/public/assets`, `/api/public/scripts` | нет | **CORS-предпроверка.** `OPTIONS` для публичных загрузок (CORS только здесь). |
+| `POST` | `/api/public/assets` | нет | **Загрузка ассетов.** Без токена, только создание: прежний JSON-дропбокс, 64 КиБ текста, allowlist расширений. |
+| `OPTIONS` | `/api/public/assets` | нет | **Preflight ассетов.** CORS-preflight для JSON-дропбокса. |
+| `POST` | `/api/public/scripts` | нет | **Публичная загрузка.** Без токена, только создание: до 5 ГиБ, allowlist расширений, 5/мин и 30/час. JSON-тело (совместимость, 64 КиБ текста) или raw-тело потоком на диск; имя берётся из `X-Filename` или `?filename=`. |
+| `OPTIONS` | `/api/public/scripts` | нет | **Preflight загрузки.** CORS-preflight; разрешает заголовок `X-Filename`. |
+| `POST` | `/api/public/media` | нет | **Загрузка медиа.** Без токена, только создание, потоком: аудио, видео, изображения. До 5 ГиБ, попадает в `inbox/media`, 3/мин и 20/час. |
+| `OPTIONS` | `/api/public/media` | нет | **Preflight медиа.** CORS-preflight для загрузки медиа. |
+| `POST` | `/api/public/docs` | нет | **Загрузка документов.** Без токена, только создание, потоком: pdf, office, epub. До 5 ГиБ, попадает в `inbox/docs`, 3/мин и 20/час. |
+| `OPTIONS` | `/api/public/docs` | нет | **Preflight документов.** CORS-preflight для загрузки документов. |
+| `POST` | `/api/public/archive` | нет | **Загрузка архивов.** Без токена, только создание, потоком: zip, 7z, tar, gz, xz. До 5 ГиБ, попадает в `inbox/archive`, 3/мин и 20/час. |
+| `OPTIONS` | `/api/public/archive` | нет | **Preflight архивов.** CORS-preflight для загрузки архивов. |
 

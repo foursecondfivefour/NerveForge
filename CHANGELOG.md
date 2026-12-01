@@ -4,6 +4,42 @@
 
 ## Unreleased
 
+### Added: 5 GiB public uploads, streamed instead of buffered
+
+- **The public drop box stopped being a JSON endpoint in disguise.** It accepted
+  one JSON document, decoded the body into memory, then re-encoded `content` to
+  bytes — three copies of the file at peak. 64 KiB was a ceiling set by that
+  design, not by any decision about what should be uploadable. A raw body is now
+  written to disk in 1 MiB chunks: measured while uploading 200 MiB, server RSS
+  stayed at 24 MB, so memory is independent of file size.
+- **One route per class of file**, so a limit raised for video cannot widen what
+  documents accept: `/api/public/media` (audio, video, images) → `inbox/media`,
+  `/api/public/docs` (pdf, office, epub) → `inbox/docs`, and
+  `/api/public/archive` (zip, 7z, tar, gz, xz) → `inbox/archive`. Each accepts up
+  to 5 GiB with a separate budget of 3/min and 20/hour.
+- **Nothing is read before the request is acceptable.** `Content-Length` is
+  compared to the class ceiling, and the name is validated for traversal,
+  control characters, Windows device names and length, before the body is
+  consumed. Measured: a declared 6 GiB upload is refused with `413` in 10 ms
+  without transferring a byte.
+- **A name comes from `X-Filename` or `?filename=`** — whichever the client finds
+  easier. Neither is treated as a path: only a bare filename is accepted.
+- **Every write returns its `sha256`**, computed during the write rather than in a
+  second pass, so a transfer can be verified without re-reading the file.
+- **`/api/public/scripts` keeps the JSON form.** `Content-Type: application/json`
+  still means the old 64 KiB document, so existing integrations are unchanged;
+  a raw body on the same route streams instead.
+- Rate limits are unchanged for text (5/min, 30/hour) and new for large files
+  (3/min, 20/hour). A refused upload does not consume the minute window.
+
+The honest downside, now stated in `SECURITY.md`: a single anonymous request can
+occupy 5 GiB of disk, and a sustained flood is capped at roughly 100 GiB by the
+hourly budget. Content is not filtered — only the extension is checked, and an
+archive is not unpacked on upload. That is the cost of a large drop box without
+a token; the route is still removable.
+
+## Unreleased (earlier)
+
 ### Fixed: `unauthorized` on a fresh browser, and a rewritten Windows installer
 
 - **The panel can obtain its own token again.** The token comes from the

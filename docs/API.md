@@ -81,6 +81,14 @@ the public uploads are reachable. Bodies are JSON objects; errors are
 
 | Method | Path | Token | Purpose |
 |---|---|---|---|
-| `POST` | `/api/public/assets`, `/api/public/scripts` | No | **Public upload.** No token, create-only: 64 KiB, extension allowlist, 5/min and 30/hour. |
-| `OPTIONS` | `/api/public/assets`, `/api/public/scripts` | No | **CORS preflight.** `OPTIONS` for public uploads (CORS lives here only). |
+| `POST` | `/api/public/assets` | No | **Asset upload.** No token, create-only: the legacy JSON drop box, 64 KiB of text, extension allowlist. |
+| `OPTIONS` | `/api/public/assets` | No | **Asset preflight.** CORS preflight for the JSON drop box. |
+| `POST` | `/api/public/scripts` | No | **Public upload.** No token, create-only: up to 5 GiB, extension allowlist, 5/min and 30/hour. JSON body (legacy, 64 KiB text) or a raw body streamed to disk; the name comes from `X-Filename` or `?filename=`. |
+| `OPTIONS` | `/api/public/scripts` | No | **Upload preflight.** CORS preflight; allows the `X-Filename` header. |
+| `POST` | `/api/public/media` | No | **Media upload.** No token, create-only, streamed: audio, video, images. Up to 5 GiB, lands in `inbox/media`, 3/min and 20/hour. |
+| `OPTIONS` | `/api/public/media` | No | **Media preflight.** CORS preflight for media uploads. |
+| `POST` | `/api/public/docs` | No | **Document upload.** No token, create-only, streamed: pdf, office, epub. Up to 5 GiB, lands in `inbox/docs`, 3/min and 20/hour. |
+| `OPTIONS` | `/api/public/docs` | No | **Document preflight.** CORS preflight for document uploads. |
+| `POST` | `/api/public/archive` | No | **Archive upload.** No token, create-only, streamed: zip, 7z, tar, gz, xz. Up to 5 GiB, lands in `inbox/archive`, 3/min and 20/hour. |
+| `OPTIONS` | `/api/public/archive` | No | **Archive preflight.** CORS preflight for archive uploads. |
 

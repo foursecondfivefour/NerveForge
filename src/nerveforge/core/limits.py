@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 MIN_LIMIT_BYTES = 1
+#: Ceiling for the operator-tunable limits (command text, output, JSON body).
+#: Large file transfer does not go through these: it streams through
+#: ``core.upload`` with a per-class check, so this stays where it was.
 MAX_LIMIT_BYTES = 64 * 1024 * 1024
 
 
