@@ -71,6 +71,8 @@ class TunnelManager:
         """Status as another process sees it (the bridge reads this file)."""
         try:
             payload = json.loads(self.status_path.read_text(encoding="utf-8"))
+            if not isinstance(payload, dict):
+                return {"mode": "none", "url": None, "updated_at": None}
             return {"mode": payload.get("mode", "none"), "url": payload.get("url"),
                     "updated_at": payload.get("updated_at")}
         except (OSError, ValueError):
