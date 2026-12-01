@@ -13,10 +13,10 @@ import uuid
 from pathlib import Path
 
 from .. import uzhas_manager as uzhas
+from ..core.command import check_command, check_timeout
 from ..core.errors import Forbidden, NotFound
 
 FULL_ACCESS_PHRASE = "yesiknow"
-MAX_TIMEOUT = 3600
 
 
 class FullAccessService:
@@ -65,12 +65,8 @@ class FullAccessService:
         timeout_seconds = data.get("timeout_seconds")
         sudo_requested = data.get("sudo", False)
         shell = data.get("shell", uzhas.default_shell())
-        max_command = self.state.limits.max_command
-        if not isinstance(command, str) or not command.strip() or len(command) > max_command:
-            raise ValueError(f"command must be 1–{max_command} characters")
-        if (not isinstance(timeout_seconds, int) or isinstance(timeout_seconds, bool)
-                or not 1 <= timeout_seconds <= MAX_TIMEOUT):
-            raise ValueError(f"timeout_seconds must be an integer from 1 to {MAX_TIMEOUT}")
+        check_command(command, self.state.limits.max_command)
+        check_timeout(timeout_seconds)
         if not isinstance(sudo_requested, bool):
             raise ValueError("sudo must be boolean; true explicitly requests sudo -n")
         if not isinstance(shell, str):

@@ -8,7 +8,6 @@ import json
 import os
 import re
 import shutil
-import stat
 import subprocess
 import tempfile
 import time
@@ -16,8 +15,9 @@ from pathlib import Path
 
 from . import paths
 from . import platform_support as host
+from .core.atomic import atomic_write_text
 from .core.console import CHILD_IO
-from .core.safe_path import PathEscape, PathPolicy, resolve_within
+from .core.safe_path import PathEscape, resolve_under_roots
 
 MAX_CONFIG_BYTES = 64 * 1024
 UNIT_SUFFIXES = {'.service', '.timer', '.socket', '.path', '.target', '.mount', '.automount'}
@@ -50,20 +50,13 @@ def allowed_config_path(raw: str, for_edit: bool = False) -> tuple[Path, str, bo
     if host.is_windows():
         raise ConfigError('Изменение системных конфигураций Windows этим режимом не поддерживается; '
                           'он только читает Startup-папки.')
-    if not isinstance(raw, str) or not raw or '\x00' in raw:
-        raise ConfigError('Путь должен быть непустой строкой')
-    p = Path(raw)
-    if '..' in p.parts:
-        raise ConfigError('Укажите абсолютный путь без сегментов ..')
-    matched = None
-    for root, scope in roots():
-        try:
-            target = resolve_within(raw, root, PathPolicy(relative_only=False,
-                                                          forbid_symlinks=True))
-        except PathEscape:
-            continue
-        matched = (root, scope, target)
-        break
+    try:
+        matched = resolve_under_roots(raw, roots())
+    except PathEscape as e:
+        message = str(e)
+        if "NUL" in message:
+            raise ConfigError('Путь должен быть непустой строкой') from e
+        raise ConfigError('Укажите абсолютный путь без сегментов ..') from e
     if not matched:
         raise ConfigError('Поддерживаются только systemd unit-файлы и autostart-конфиги '
                           'в разрешённых каталогах')
@@ -197,20 +190,7 @@ def backup_path(path: Path, content: str | None) -> str:
 
 def write_user_file(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    old_mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o644
-    fd, tmp = tempfile.mkstemp(prefix='.nerveforge-', dir=str(path.parent))
-    try:
-        with os.fdopen(fd, 'w', encoding='utf-8', newline='') as f:
-            f.write(content)
-            f.flush()
-            os.fsync(f.fileno())
-        paths.secure_chmod(Path(tmp), old_mode)
-        os.replace(tmp, path)
-    finally:
-        try:
-            os.unlink(tmp)
-        except FileNotFoundError:
-            pass
+    atomic_write_text(path, content)
 
 
 def ensure_admin() -> None:

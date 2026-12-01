@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import paths
 from . import platform_support as host
+from .core.command import CommandError, check_command, check_timeout
 from .core.console import CHILD_IO
 from .core.process import terminate_process_tree
 from .core.safe_path import PathEscape, PathPolicy, resolve_within
@@ -19,7 +20,9 @@ from .core.safe_path import PathEscape, PathPolicy, resolve_within
 ROOT = paths.workspace_dir()
 MAX_FILE_BYTES = 256 * 1024
 MAX_OUTPUT_BYTES = 100_000
-MAX_TIMEOUT = 3600
+#: Ceiling for a sandboxed project command. Deliberately lower than the
+#: full-access limit: this runs unattended, so the string it may carry is short.
+MAX_COMMAND_CHARS = 4000
 BACKUP_ROOT = paths.data_dir() / "workspace-backups"
 
 
@@ -268,10 +271,11 @@ def _truncate(text: str) -> str:
 
 
 def run_command(command: str, timeout_seconds: int) -> dict:
-    if not isinstance(command, str) or not command.strip() or len(command) > 4000:
-        raise WorkspaceError("command должен содержать 1–4000 символов")
-    if not isinstance(timeout_seconds, int) or isinstance(timeout_seconds, bool) or not 1 <= timeout_seconds <= MAX_TIMEOUT:
-        raise WorkspaceError("timeout_seconds должен быть от 1 до 3600; срок выбирает вызывающий по задаче")
+    try:
+        check_command(command, MAX_COMMAND_CHARS)
+        check_timeout(timeout_seconds)
+    except CommandError as e:
+        raise WorkspaceError(str(e)) from e
     if host.is_windows():
         raise WorkspaceError("Запуск из проектной зоны на Windows пока закрыт: нет проверенной изоляционной песочницы. Используйте только явно включаемый удалённый shell.")
     bwrap = shutil.which("bwrap")

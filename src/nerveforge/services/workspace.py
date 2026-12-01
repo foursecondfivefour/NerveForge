@@ -5,9 +5,8 @@ import time
 import uuid
 
 from .. import workspace_manager as ws
+from ..core.command import check_command, check_timeout
 from ..core.errors import Forbidden, TooManyRequests
-
-MAX_TIMEOUT = 3600
 
 
 class WorkspaceService:
@@ -56,12 +55,8 @@ class WorkspaceService:
             raise ValueError("command and timeout_seconds are required")
         command = data["command"]
         timeout_seconds = data["timeout_seconds"]
-        max_command = self.state.limits.max_command
-        if not isinstance(command, str) or not command.strip() or len(command) > max_command:
-            raise ValueError(f"command must be 1–{max_command} characters")
-        if (not isinstance(timeout_seconds, int) or isinstance(timeout_seconds, bool)
-                or not 1 <= timeout_seconds <= MAX_TIMEOUT):
-            raise ValueError(f"timeout_seconds must be an integer from 1 to {MAX_TIMEOUT}")
+        check_command(command, self.state.limits.max_command)
+        check_timeout(timeout_seconds)
         job_id = str(uuid.uuid4())
         with self.state.lock:
             self.state.workspace_jobs.evict_finished(keep=80)

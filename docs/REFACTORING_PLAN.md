@@ -9,7 +9,8 @@
 > **Status: all eight stages are done. The project ships as 8.1.0 with 301 tests.**
 > The "before" numbers below are kept as the record of what motivated each stage.
 >
-> A later pass (8.1.0) removed what the stages themselves left behind: dead
+> A later pass (8.1.0) measured coverage and duplication, and removed what the
+> stages themselves left behind: dead
 > module-level facades in `bridge.py`, three duplicate `PUBLIC_PATHS` constants,
 > eight unused CSS classes, six unused design tokens and two orphaned translation
 > keys. See "Leftovers" at the end.
@@ -247,3 +248,33 @@ to search for the bare name.
 One advertised endpoint was wrong rather than dead: `/api/quick` promised
 `public_unity_script`, an artefact of the Unity bridge that was removed in 8.0.0.
 It now lists `public_script`, `public_media`, `public_docs` and `public_archive`.
+
+---
+
+## 7. Coverage and duplication (8.1.0)
+
+Measured, not estimated: `coverage.py` over `src/`, `pylint --enable=duplicate-code`
+over the same tree.
+
+| Metric | Before | After |
+|---|---|---|
+| Statements covered | 71% | 78% |
+| Uncovered lines | 1048 | 784 |
+| Duplicate blocks over 6 lines | 4 | 0 |
+| Tests | 301 | 404 |
+
+The three weakest files were all on the path from a request to a shell —
+`approval.py` at 25%, `configs.py` at 23%, `workspace.py` at 37%. They are now
+87%, 97% and 94%. The queue tests assert ordering (only one request in flight),
+refusal (nothing runs unapproved), and recovery (a failed execution clears the
+active slot instead of wedging the queue).
+
+Four behaviours had been written more than once, and two copies had already
+drifted: the mode-preserving write, and the scope label the config editor needs
+but the root helper never produced. `MAX_TIMEOUT` existed four times. All four
+are now single implementations in `core/command.py`, `core/atomic.py` and
+`safe_path.resolve_under_roots`.
+
+One hypothesis was wrong and the tests said so: the sandboxed runner does not
+fall back to running without `bubblewrap`, it refuses. That is the better
+behaviour and it is now pinned.
