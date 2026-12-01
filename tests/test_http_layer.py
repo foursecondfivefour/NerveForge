@@ -228,7 +228,8 @@ class ImportSideEffectTests(unittest.TestCase):
                 [sys.executable, "-c",
                  f"import sys; sys.path.insert(0, {src!r}); import nerveforge.bridge as b; "
                  "print(b.app.token == '')"],
-                env=env, capture_output=True, text=True, timeout=120)
+                env=env, capture_output=True, text=True, timeout=120,
+                encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("True", result.stdout)
             created = [name for name in Path(home).rglob("*")]
@@ -257,7 +258,8 @@ class ImportSideEffectTests(unittest.TestCase):
                 "print(len(first) >= 32, first == second, b.app.token == first)\n"
             )
             result = subprocess.run([sys.executable, "-c", script], env=env,
-                                    capture_output=True, text=True, timeout=120)
+                                    capture_output=True, text=True, timeout=120,
+                                    encoding="utf-8", errors="replace")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("True True True", result.stdout)
             # Mirror nerveforge.paths.config_dir() instead of assuming POSIX
