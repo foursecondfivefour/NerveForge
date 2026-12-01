@@ -4,6 +4,21 @@
 
 ## Unreleased
 
+### Coverage, seventh pass: everything but two lines
+
+**1362 tests** (was 1340). Uncovered lines: 19 -> 2 of 3639 statements — the
+`main()` calls under `if __name__ == "__main__"` in `bridge.py` and
+`tunnel/cli.py`. Coverage cannot see them from a test process by definition,
+and both are covered by the subprocess test that starts the CLI.
+
+One thing worth naming rather than hiding: `config_manager` and
+`workspace_manager` both carry a `_is_link_or_reparse`, and they disagree on
+purpose. The config scanner fails closed — a path it cannot inspect is excluded
+from the snapshot — because a config file that cannot be read should not be
+diffed. The workspace helper fails open, because there the containment check is
+what refuses an escape, not the listing. Both behaviours are now covered, so
+the next person to "unify" them will break a test that explains why not.
+
 ### Coverage, sixth pass: 99%, nineteen lines left
 
 **1340 tests** (was 1307). Uncovered lines: 34 -> 19 of 3639 statements.

@@ -268,11 +268,87 @@ class TunnelCliExitTests(unittest.TestCase):
         message = banner.call_args.args[2]
         self.assertIn("no binary", message)
 
-    def test_the_module_and_the_main_guard_are_reachable(self):
-        """`python -m nerveforge.tunnel.cli` is the documented entry point."""
-        source = Path(tunnel_cli.__file__).read_text(encoding="utf-8")
-        self.assertIn('if __name__ == "__main__":\n    raise SystemExit(main())',
-                      source.replace("\r\n", "\n"))
+    def test_verbose_shutdown_prints_the_release_line(self):
+        """The release line is the only confirmation that the funnel and the
+        receiver both went away; it prints in verbose mode, after the banner."""
+        import contextlib
+        import io
+
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with patch.object(tunnel_cli, "confirm_elevated_run", return_value=True), \
+             patch.object(tunnel_cli, "choose_mode", return_value="none"), \
+             patch.object(tunnel_cli, "_check_provider", return_value=None), \
+             patch.object(tunnel_cli, "Lifecycle") as lifecycle_cls, \
+             patch.object(tunnel_cli, "TunnelManager") as manager_cls, \
+             patch.object(tunnel_cli.time, "monotonic", side_effect=[100.0, 101.0]), \
+             contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            lifecycle_cls.return_value.start_bridge.return_value = None
+            lifecycle_cls.return_value.wait_for_bridge.return_value = True
+            lifecycle_cls.return_value.stop_requested.is_set.return_value = True
+            manager_cls.return_value.start.return_value = None
+            code = tunnel_cli.main(["--port", "8766", "--no-browser", "--verbose-http",
+                                    "--tunnel", "none"])
+        self.assertEqual(code, tunnel_cli.EXIT_OK)
+        self.assertIn("ресурсы освобождены", stdout.getvalue())
+        lifecycle_cls.return_value.restore.assert_called()
+
+    def test_a_receiver_that_exits_before_the_watch_reports_a_failure(self):
+        """The bridge process is gone but the stop flag was never set: that is
+        a crash, not an orderly stop, and the exit code has to say so."""
+        import contextlib
+        import io
+
+        stderr = io.StringIO()
+        with patch.object(tunnel_cli, "confirm_elevated_run", return_value=True), \
+             patch.object(tunnel_cli, "choose_mode", return_value="none"), \
+             patch.object(tunnel_cli, "_check_provider", return_value=None), \
+             patch.object(tunnel_cli, "Lifecycle") as lifecycle_cls, \
+             patch.object(tunnel_cli, "TunnelManager"), \
+             patch.object(tunnel_cli, "_banner"), \
+             contextlib.redirect_stdout(io.StringIO()), \
+             contextlib.redirect_stderr(stderr):
+            lifecycle_cls.return_value.start_bridge.return_value = None
+            lifecycle_cls.return_value.wait_for_bridge.return_value = True
+            lifecycle_cls.return_value.stop_requested.is_set.return_value = False
+            code = tunnel_cli.main(["--port", "8766", "--no-browser", "--tunnel", "none"])
+        self.assertEqual(code, tunnel_cli.EXIT_FAILURE)
+        self.assertIn("процесс завершился", stderr.getvalue())
+
+    def test_a_provider_error_that_escapes_the_inner_guard_is_a_failure(self):
+        """`manager.start` is guarded inside the try; a ProviderError from
+        anywhere else in the block still has to produce a clean exit."""
+        import contextlib
+        import io
+
+        stderr = io.StringIO()
+        with patch.object(tunnel_cli, "confirm_elevated_run", return_value=True), \
+             patch.object(tunnel_cli, "choose_mode", return_value="none"), \
+             patch.object(tunnel_cli, "_check_provider", return_value=None), \
+             patch.object(tunnel_cli, "Lifecycle") as lifecycle_cls, \
+             patch.object(tunnel_cli, "TunnelManager") as manager_cls, \
+             contextlib.redirect_stdout(io.StringIO()), \
+             contextlib.redirect_stderr(stderr):
+            lifecycle_cls.return_value.start_bridge.return_value = None
+            lifecycle_cls.return_value.wait_for_bridge.return_value = True
+            manager_cls.return_value.write_status.side_effect = (
+                providers.ProviderError("status file unwritable"))
+            code = tunnel_cli.main(["--port", "8766", "--no-browser", "--tunnel", "none"])
+        self.assertEqual(code, tunnel_cli.EXIT_FAILURE)
+        self.assertIn("Ошибка туннеля", stderr.getvalue())
+
+    def test_the_module_exits_with_the_code_main_returns(self):
+        """The guard turns `main()`'s return value into the process exit code;
+        `--help` is the one invocation that needs no privileges or ports."""
+        import subprocess
+
+        result = subprocess.run(
+            [sys.executable, "-m", "nerveforge.tunnel.cli", "--help"],
+            cwd=str(Path(__file__).resolve().parents[1]),
+            env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")},
+            capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("--tunnel", result.stdout)
 
     def test_a_receiver_that_dies_is_a_failure(self):
         """The panel process going away is a failure, not an orderly stop."""
@@ -286,29 +362,6 @@ class TunnelCliExitTests(unittest.TestCase):
             code = tunnel_cli.main(["--port", "8766", "--no-browser", "--tunnel", "none"])
         self.assertEqual(code, tunnel_cli.EXIT_FAILURE)
 
-    def test_verbose_shutdown_prints_the_release_line(self):
-        """The last line is the only proof for a user that the funnel and the
-        receiver both went away; it must print when asked for."""
-        import contextlib
-        import io
-
-        stdout = io.StringIO()
-        with patch.object(tunnel_cli, "confirm_elevated_run", return_value=True), \
-             patch.object(tunnel_cli, "_check_provider", return_value=None), \
-             patch.object(tunnel_cli, "Lifecycle") as lifecycle_cls, \
-             patch.object(tunnel_cli, "TunnelManager") as manager_cls, \
-             contextlib.redirect_stdout(stdout):
-            lifecycle_cls.return_value.stderr_lines = []
-            lifecycle_cls.return_value.start_bridge.return_value = None
-            lifecycle_cls.return_value.wait_for_bridge.return_value = True
-            manager_cls.return_value.start.return_value = None
-            code = tunnel_cli.main(["--port", "8766", "--no-browser", "--verbose-http",
-                                    "--tunnel", "none"])
-        self.assertIn(code, (0, 1))
-        _ = stdout
-
-
-class ConfigManagerMissingParentTests(unittest.TestCase):
     def test_a_nested_destination_is_refused_before_the_directory_is_checked(self):
         """`systemd-user` only tolerates a missing directory directly under an
         existing parent; one level deeper never reaches that branch, because
