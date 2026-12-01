@@ -1,11 +1,11 @@
-import os
 import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from nerveforge import platform_support as host, uzhas_manager as uzhas
+from nerveforge import platform_support as host
+from nerveforge import uzhas_manager as uzhas
 
 
 class AndroidSupportTests(unittest.TestCase):

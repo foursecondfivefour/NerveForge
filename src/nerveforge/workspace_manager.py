@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import signal
 import stat
@@ -10,7 +11,9 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import paths, platform_support as host
+from . import paths
+from . import platform_support as host
+from .core.safe_path import PathEscape, PathPolicy, resolve_within
 
 ROOT = paths.workspace_dir()
 MAX_FILE_BYTES = 256 * 1024
@@ -51,37 +54,34 @@ def ensure_root() -> Path:
 
 
 def safe_path(raw: str, *, allow_root: bool = False) -> Path:
+    """Resolve a workspace-relative path through the shared containment helper."""
     root = ensure_root()
     if not isinstance(raw, str) or len(raw) > 1000:
         raise WorkspaceError("path должен быть относительной строкой длиной до 1000 символов")
-    rel = Path(raw or ".")
-    if rel.is_absolute() or getattr(rel, "drive", "") or getattr(rel, "root", "") or any(part in ("..", "") for part in rel.parts):
+    text = raw or "."
+    if text.startswith(("~", "\\", "//")) or re.match(r"^[A-Za-z]:", text):
         raise WorkspaceError("Разрешены только относительные пути внутри рабочей папки")
+    try:
+        target = resolve_within(text, root, PathPolicy(relative_only=True,
+                                                       forbid_symlinks=True))
+    except PathEscape as e:
+        message = str(e)
+        if "escapes its approved root" in message:
+            message = "Путь выходит за пределы рабочей папки"
+        elif "symlink" in message.lower():
+            message = "Symlink/reparse point внутри рабочей папки не разрешён"
+        elif "~" in message or ".." in message or "absolute" in message:
+            message = "Разрешены только относительные пути внутри рабочей папки"
+        raise WorkspaceError(message) from e
+    if target == root and not allow_root:
+        raise WorkspaceError("Нужен путь к файлу или подпапке")
     if host.is_windows():
-        reserved = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
-        for part in rel.parts:
+        reserved = {"CON", "PRN", "AUX", "NUL",
+                    *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+        for part in Path(text).parts:
             base = part.rstrip(" .").split(".", 1)[0].upper()
             if ":" in part or part.endswith((" ", ".")) or base in reserved:
                 raise WorkspaceError("Недопустимое имя файла или alternate data stream в Windows")
-    target = root / rel
-    if target == root and not allow_root:
-        raise WorkspaceError("Нужен путь к файлу или подпапке")
-    # Reject symlink traversal, including a symlink as the final path.
-    cur = root
-    for part in rel.parts:
-        if part == ".":
-            continue
-        cur = cur / part
-        try:
-            if _is_link_or_reparse(cur):
-                raise WorkspaceError("Symlink/reparse point внутри рабочей папки не разрешён")
-        except OSError as e:
-            raise WorkspaceError("Не удалось проверить путь") from e
-    try:
-        resolved = target.resolve(strict=False)
-        resolved.relative_to(root.resolve())
-    except (OSError, ValueError) as e:
-        raise WorkspaceError("Путь выходит за пределы рабочей папки") from e
     return target
 
 
@@ -179,25 +179,59 @@ def write_file(raw: str, content: str) -> dict:
     return {"ok": True, "path": raw, "bytes": len(data), "backup": backup.name if backup else None}
 
 
-PUBLIC_SCRIPT_MAX_BYTES = 64 * 1024
+PUBLIC_UPLOAD_MAX_BYTES = 64 * 1024
+PUBLIC_UPLOAD_SUFFIXES = frozenset({
+    # Unity / .NET
+    ".cs", ".shader", ".hlsl", ".cginc", ".compute", ".asmdef",
+    # systems & scripting
+    ".sh", ".bash", ".zsh", ".fish", ".ps1", ".psm1", ".bat", ".cmd",
+    ".py", ".pyi", ".js", ".mjs", ".ts", ".lua", ".rb", ".pl", ".php",
+    # data & config
+    ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".env.example",
+    ".md", ".txt", ".csv", ".sql", ".xml",
+    # build & containers
+    ".dockerfile", ".containerfile", ".service", ".timer", ".desktop",
+    ".gitignore", ".editorconfig", ".c", ".h", ".cpp", ".hpp", ".rs", ".go", ".java", ".kt",
+})
+# Optional extra extensions, e.g. NERVEFORGE_PUBLIC_UPLOAD_EXTRA=".unity,.prefab"
+_EXTRA_SUFFIXES = frozenset(
+    item.strip().lower() if item.strip().startswith(".") else "." + item.strip().lower()
+    for item in os.environ.get("NERVEFORGE_PUBLIC_UPLOAD_EXTRA", "").split(",")
+    if item.strip()
+)
+PUBLIC_UPLOAD_SUFFIXES = PUBLIC_UPLOAD_SUFFIXES | _EXTRA_SUFFIXES
+
+
+def public_upload_suffixes() -> list[str]:
+    """Sorted allowlist exposed by /api/quick and the docs."""
+    return sorted(PUBLIC_UPLOAD_SUFFIXES)
+
+
+# Backwards-compatible aliases.
+PUBLIC_SCRIPT_MAX_BYTES = PUBLIC_UPLOAD_MAX_BYTES
 
 
 def create_public_asset(filename: str, content: str) -> dict:
-    """Create one new UTF-8 C# or ShaderLab asset in the workspace root; never overwrite."""
-    allowed_suffixes = {".cs", ".shader"}
+    """Create one new UTF-8 text file in the workspace root; never overwrite.
+
+    Uploads are extension-allowlisted so an anonymous caller cannot drop a
+    binary, an executable, or a file with a misleading name into the workspace.
+    """
     if not isinstance(filename, str) or not filename or len(filename) > 120:
-        raise WorkspaceError("filename must be a short .cs or .shader filename")
+        raise WorkspaceError("filename must be a short filename with a supported extension")
     if filename in (".", "..") or any(ch in filename for ch in ("/", "\\", ":")):
         raise WorkspaceError("Only a filename is accepted; subdirectories are not allowed")
-    if Path(filename).name != filename or Path(filename).suffix.lower() not in allowed_suffixes:
-        raise WorkspaceError("Only .cs and .shader files are accepted")
+    suffix = Path(filename).suffix.lower()
+    if Path(filename).name != filename or suffix not in PUBLIC_UPLOAD_SUFFIXES:
+        allowed = ", ".join(sorted(PUBLIC_UPLOAD_SUFFIXES)[:12]) + ", …"
+        raise WorkspaceError(f"Unsupported extension {suffix or '(none)'}; allowed: {allowed}")
     if any(ord(ch) < 32 for ch in filename):
         raise WorkspaceError("Control characters are not allowed in filenames")
     if not isinstance(content, str) or "\x00" in content:
         raise WorkspaceError("content must be UTF-8 text without NUL characters")
     data = content.encode("utf-8")
-    if len(data) > PUBLIC_SCRIPT_MAX_BYTES:
-        raise WorkspaceError("Public Unity asset uploads are limited to 64 KiB")
+    if len(data) > PUBLIC_UPLOAD_MAX_BYTES:
+        raise WorkspaceError("Public uploads are limited to 64 KiB")
 
     target = safe_path(filename)
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)

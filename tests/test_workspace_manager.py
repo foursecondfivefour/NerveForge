@@ -1,9 +1,9 @@
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from nerveforge import platform_support as host
@@ -93,8 +93,11 @@ class WorkspaceManagerTests(unittest.TestCase):
         shader = 'Shader "NerveForge/Hud" { SubShader { Pass {} } }'
         ws.create_public_asset("Hud.shader", shader)
         self.assertEqual((self.root / "Hud.shader").read_text(encoding="utf-8"), shader)
-        with self.assertRaisesRegex(ws.WorkspaceError, "Only .cs and .shader"):
-            ws.create_public_asset("notes.txt", "no")
+        ws.create_public_asset("deploy.sh", "#!/bin/sh\n")
+        ws.create_public_asset("settings.json", "{}")
+        for name in ("payload.exe", "lib.so", "archive.zip", "no-extension"):
+            with self.subTest(name=name), self.assertRaisesRegex(ws.WorkspaceError, "Unsupported extension"):
+                ws.create_public_asset(name, "no")
 
     def test_public_script_size_and_nul_are_rejected(self):
         with self.assertRaisesRegex(ws.WorkspaceError, "64 KiB"):
