@@ -4,6 +4,16 @@
 
 ## Unreleased
 
+### Coverage, sixth pass: 99%, nineteen lines left
+
+**1340 tests** (was 1307). Uncovered lines: 34 -> 19 of 3639 statements.
+
+Two tests in this pass found something rather than covering something:
+`TunnelManager.read_status` raised `AttributeError` on a status file holding a
+JSON list — valid JSON, not a status — where every other corrupt case returns
+"none". The tunnel process and the bridge disagree about that file's shape
+across versions, so the shape is now checked.
+
 ### Coverage, fifth pass: 99%
 
 **1307 tests** (was 1287). Uncovered lines: 42 -> 34.

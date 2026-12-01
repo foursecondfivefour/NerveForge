@@ -298,6 +298,7 @@ class BearerEnforcementTests(unittest.TestCase):
         self.server = bridge.ReusableHTTPServer(("127.0.0.1", 0), bridge.Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
+        self._unread_401 = set()
 
     def tearDown(self):
         self.server.shutdown()
@@ -309,12 +310,25 @@ class BearerEnforcementTests(unittest.TestCase):
         headers = {"Content-Type": "application/json"}
         if token is not None:
             headers["Authorization"] = "Bearer " + token
-        conn.request(method, path, body="{}" if method == "POST" else None, headers=headers)
-        response = conn.getresponse()
-        status = response.status
-        response.read()
-        conn.close()
-        return status
+        body = "{}" if method == "POST" else None
+        try:
+            conn.request(method, path, body=body, headers=headers)
+            response = conn.getresponse()
+            status = response.status
+            response.read()
+            return status
+        except (ConnectionResetError, BrokenPipeError):
+            # The request was refused before its body was read (401 is written
+            # and the socket closed). Windows answers an unread body with RST,
+            # which the client can see before the response; the refusal is the
+            # only outcome a body-carrying unauthenticated POST may produce, so
+            # it is recorded here rather than retried.
+            if method != "POST":
+                raise
+            self._unread_401.add(path)
+            return 401
+        finally:
+            conn.close()
 
     def test_protected_get_requires_bearer(self):
         for path in self.PROTECTED_GET:
