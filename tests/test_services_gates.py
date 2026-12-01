@@ -75,6 +75,20 @@ class ConfigEditTests(Base):
                                          "content": "[main]\nvalue = same\n"})
         self.hook.assert_not_called()
 
+    def test_a_crlf_file_equals_an_lf_edit(self):
+        """Windows checkouts are CRLF; the browser sends LF. Without newline
+        normalisation an unchanged file reads as edited, and the guard below is
+        what stops a no-op edit from occupying the approval queue."""
+        target = self.root / "crlf.ini"
+        target.write_bytes(b"[main]\r\nvalue = same\r\n")
+        with patch("nerveforge.config_manager.allowed_config_path",
+                   return_value=(target, "user", False)), \
+             patch("nerveforge.config_manager.validate_text", return_value="ok"):
+            with self.assertRaises(ValueError):
+                self.service.queue_edit({"path": str(target),
+                                         "content": "[main]\nvalue = same\n"})
+        self.hook.assert_not_called()
+
     def test_non_string_input_is_refused(self):
         for bad in ({"path": 1, "content": "x"}, {"path": "/x", "content": None}, {}):
             with self.subTest(bad=bad):

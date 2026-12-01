@@ -261,7 +261,7 @@ over the same tree.
 | Statements covered | 71% | 78% |
 | Uncovered lines | 1048 | 784 |
 | Duplicate blocks over 6 lines | 4 | 0 |
-| Tests | 301 | 406 |
+| Tests | 301 | 407 |
 
 The three weakest files were all on the path from a request to a shell —
 `approval.py` at 25%, `configs.py` at 23%, `workspace.py` at 37%. They are now

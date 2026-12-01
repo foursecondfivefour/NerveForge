@@ -48,7 +48,7 @@ times is a rule that will disagree with itself.
 Writing the tests also found one real behaviour worth naming: the sandboxed
 runner refuses to start without `bubblewrap`. That is now a test, not a comment.
 
-**406 tests** (was 301), coverage measured with `coverage.py` over `src/`, and
+**407 tests** (was 301), coverage measured with `coverage.py` over `src/`, and
 `pylint --enable=duplicate-code` reports no blocks over six lines.
 
 ## Unreleased (earlier)

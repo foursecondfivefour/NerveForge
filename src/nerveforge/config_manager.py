@@ -112,9 +112,13 @@ def read_config(path: Path, system: bool = False) -> str:
     if len(data) > MAX_CONFIG_BYTES:
         raise ConfigError('Файл превышает лимит чтения 64 KiB')
     try:
-        return data.decode('utf-8')
+        text = data.decode('utf-8')
     except UnicodeDecodeError as e:
         raise ConfigError('Поддерживаются только текстовые UTF-8 файлы') from e
+    # Compare in one newline convention. A file checked out on Windows has CRLF,
+    # and the editor's proposed text comes from a browser with LF, so without
+    # this an unchanged file looks edited and an identical edit is accepted.
+    return text.replace('\r\n', '\n')
 
 
 def validate_text(path: Path, content: str) -> str:
