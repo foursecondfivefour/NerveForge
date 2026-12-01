@@ -44,18 +44,24 @@ class LifecycleTests(unittest.TestCase):
         self.lifecycle = cli.Lifecycle(self.manager)
 
     def test_sigterm_sets_the_stop_flag_instead_of_raising(self):
+        sigterm = getattr(cli.signal, "SIGTERM", None)
+        if sigterm is None:
+            self.skipTest("SIGTERM does not exist on this platform")
         self.lifecycle.install()
         try:
-            self.lifecycle._on_signal(cli.signal.SIGTERM, None)
+            self.lifecycle._on_signal(sigterm, None)
             self.assertTrue(self.lifecycle.stop_requested.is_set())
         finally:
             self.lifecycle.restore()
 
     def test_second_signal_does_not_raise(self):
+        sigint = getattr(cli.signal, "SIGINT", None)
+        if sigint is None:
+            self.skipTest("SIGINT does not exist on this platform")
         self.lifecycle.install()
         try:
-            self.lifecycle._on_signal(cli.signal.SIGINT, None)
-            self.lifecycle._on_signal(cli.signal.SIGINT, None)
+            self.lifecycle._on_signal(sigint, None)
+            self.lifecycle._on_signal(sigint, None)
         finally:
             self.lifecycle.restore()
         self.assertTrue(self.lifecycle.stop_requested.is_set())
@@ -246,6 +252,10 @@ class ProcessHelperTests(unittest.TestCase):
             self.assertEqual(process.process_options(), {"creationflags": 512})
 
     def test_terminate_all_escalates_for_a_stubborn_child(self):
+        sigterm = getattr(cli.signal, "SIGTERM", None)
+        sigkill = getattr(cli.signal, "SIGKILL", None)
+        if sigterm is None or sigkill is None:
+            self.skipTest("POSIX signals are not available on this platform")
         proc = Mock()
         proc.poll.return_value = None
         proc.wait.side_effect = subprocess.TimeoutExpired("x", 0.1)
@@ -253,8 +263,8 @@ class ProcessHelperTests(unittest.TestCase):
              patch.object(process, "_posix_signal") as sig:
             process.terminate_all([proc], grace=0.01)
         sent = [call.args[1] for call in sig.call_args_list]
-        self.assertIn(cli.signal.SIGTERM, sent)
-        self.assertIn(cli.signal.SIGKILL, sent)
+        self.assertIn(sigterm, sent)
+        self.assertIn(sigkill, sent)
 
     def test_dead_children_are_not_signalled(self):
         proc = Mock()
