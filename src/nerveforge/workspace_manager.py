@@ -74,7 +74,7 @@ def safe_path(raw: str, *, allow_root: bool = False) -> Path:
             message = "Путь выходит за пределы рабочей папки"
         elif "symlink" in message.lower():
             message = "Symlink/reparse point внутри рабочей папки не разрешён"
-        elif "~" in message or ".." in message or "absolute" in message:
+        elif "~" in message or ".." in message or "absolute" in message or "relative" in message:
             message = "Разрешены только относительные пути внутри рабочей папки"
         raise WorkspaceError(message) from e
     if target == root and not allow_root:

@@ -12,7 +12,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -185,6 +185,206 @@ class PanelServingTests(unittest.TestCase):
         self.assertIn(status, (400, 404))
 
 
+class VanishingAssetTests(PanelServingTests):
+    """The panel directory can change under a running bridge: a deploy swaps
+    the asset folder, or a file is removed between the check and the read."""
+
+    def test_an_asset_that_disappears_between_check_and_read_is_a_400(self):
+        real_read_bytes = Path.read_bytes
+
+        def read_bytes(self):
+            if self.name == "app.js":
+                raise FileNotFoundError("removed by a deploy")
+            return real_read_bytes(self)
+
+        with patch.object(Path, "read_bytes", read_bytes):
+            status, body = self.get("/static/ui/app.js", token=False)
+        self.assertEqual(status, 400)
+        self.assertIn("asset unavailable", json.dumps(body))
+
+    def test_a_brand_asset_that_disappears_is_a_400(self):
+        real_read_bytes = Path.read_bytes
+
+        def read_bytes(self):
+            if self.name == "mark.png":
+                raise PermissionError("chmod happened")
+            return real_read_bytes(self)
+
+        with patch.object(Path, "read_bytes", read_bytes):
+            status, body = self.get("/assets/mark.png", token=False)
+        self.assertEqual(status, 400)
+        self.assertIn("brand asset unavailable", json.dumps(body))
+
+    def test_a_mode_change_on_the_index_is_a_400(self):
+        real_read_bytes = Path.read_bytes
+
+        def read_bytes(self):
+            if self.name == "index.html":
+                raise PermissionError("chmod happened")
+            return real_read_bytes(self)
+
+        with patch.object(Path, "read_bytes", read_bytes):
+            status, body = self.get("/", token=False)
+        self.assertEqual(status, 400)
+        self.assertIn("panel unavailable", json.dumps(body))
+
+    def test_a_path_outside_the_two_prefixes_is_not_a_panel_request(self):
+        status, body = self.get("/api/health", token=False)
+        self.assertEqual(status, 200)
+
+
+class RequestViewsTests(unittest.TestCase):
+    class Handler:
+        def __init__(self, path="/api/requests"):
+            self.app = MagicMock()
+            self.path = path
+            self.sent = None
+
+        def send_json(self, obj, status=200):
+            self.sent = (obj, status)
+            return status
+
+    def get(self, view, path="/api/requests"):
+        handler = self.Handler(path)
+        view(handler, path)
+        return handler.sent
+
+    def test_requests_default_to_two_hundred(self):
+        handler = self.Handler()
+        system_routes.get_requests(handler, "/api/requests")
+        handler.app.system.requests_view.assert_called_once_with(200)
+
+    def test_a_limit_is_passed_through(self):
+        handler = self.Handler("/api/requests?limit=5")
+        system_routes.get_requests(handler, "/api/requests?limit=5")
+        handler.app.system.requests_view.assert_called_once_with(5)
+
+    def test_a_bad_limit_falls_back_to_the_default(self):
+        for query in ("?limit=abc", "?limit=", "?limit=%20"):
+            with self.subTest(query=query):
+                handler = self.Handler("/api/requests" + query)
+                system_routes.get_requests(handler, "/api/requests" + query)
+                handler.app.system.requests_view.assert_called_once_with(200)
+
+    def test_events_are_returned_in_a_wrapper(self):
+        handler = self.Handler()
+        system_routes.get_events(handler, "/api/events")
+        self.assertIn("events", handler.sent[0])
+
+    def test_the_health_endpoint_is_public_and_cheap(self):
+        handler = self.Handler()
+        system_routes.get_health(handler, "/api/health")
+        self.assertEqual(handler.sent[0], {"ok": True, "service": "nerveforge"})
+
+    def test_the_admin_hint_names_the_loopback_port(self):
+        handler = self.Handler()
+        system_routes.get_admin_hint(handler, "/api/admin-hint")
+        url = handler.sent[0]["local_admin_url"]
+        self.assertTrue(url.startswith("http://127.0.0.1:"))
+        self.assertNotIn("token", json.dumps(handler.sent[0]).lower())
+
+
+class DirectRouteTests(unittest.TestCase):
+    """The handlers are plain functions; calling them directly covers the
+    branches a socket test would need a live tunnel to reach."""
+
+    class Handler:
+        def __init__(self, path="/x", headers=None, client=("127.0.0.1", 1), payload=None):
+            self.app = MagicMock()
+            self.path = path
+            self.headers = headers if headers is not None else {"Host": "127.0.0.1:8766"}
+            self.client_address = client
+            self.sent = []
+            self.bytes = None
+            self.payload = payload or {}
+
+        def read_json(self):
+            return self.payload
+
+        def send_json(self, obj, status=200):
+            self.sent.append((obj, status))
+            return status
+
+        def send_bytes(self, data, content_type, status=200):
+            self.bytes = (data, content_type)
+            return status
+
+    def test_docs_are_served_as_markdown(self):
+        handler = self.Handler()
+        handler.app.system.docs.return_value = "# Docs"
+        system_routes.get_docs(handler, "/docs")
+        self.assertEqual(handler.bytes[0], b"# Docs")
+        self.assertIn("markdown", handler.bytes[1])
+
+    def test_the_agent_prompt_is_json(self):
+        handler = self.Handler()
+        with patch.object(system_routes, "get_agent_prompt", return_value={"prompt": "x"}):
+            system_routes.get_agent_prompt_view(handler, "/api/agent-prompt")
+        self.assertEqual(handler.sent[0][0], {"prompt": "x"})
+
+    def test_quick_tunnel_and_state_views_are_passed_through(self):
+        for view, method in ((system_routes.get_quick, "quick"),
+                             (system_routes.get_tunnel, "tunnel"),
+                             (system_routes.get_system_report, "system_report"),
+                             (system_routes.get_configs, "configs")):
+            with self.subTest(view=view.__name__):
+                handler = self.Handler()
+                getattr(handler.app.system, method).return_value = {"k": method}
+                view(handler, "/x")
+                self.assertEqual(handler.sent[0][0], {"k": method})
+
+    def test_the_state_view_is_local_ui_aware(self):
+        handler = self.Handler()
+        system_routes.get_state(handler, "/api/state")
+        handler.app.system.state_view.assert_called_once_with(local_ui=True)
+
+    def test_the_state_view_is_not_local_ui_for_a_remote_peer(self):
+        handler = self.Handler(client=("203.0.113.9", 1))
+        system_routes.get_state(handler, "/api/state")
+        handler.app.system.state_view.assert_called_once_with(local_ui=False)
+
+    def test_a_missing_peer_address_is_not_local_ui(self):
+        handler = self.Handler(client=None)
+        system_routes.get_state(handler, "/api/state")
+        handler.app.system.state_view.assert_called_once_with(local_ui=False)
+
+    def test_a_remote_host_header_is_not_local_ui(self):
+        handler = self.Handler(headers={"Host": "example.com"})
+        system_routes.get_state(handler, "/api/state")
+        handler.app.system.state_view.assert_called_once_with(local_ui=False)
+
+    def test_a_config_scan_is_returned(self):
+        handler = self.Handler()
+        handler.app.configs.scan.return_value = {"files": 1}
+        system_routes.configs_scan(handler, "/api/configs/scan")
+        self.assertEqual(handler.sent[0][0], {"files": 1})
+
+    def test_a_valid_tunnel_switch_is_queued_with_202(self):
+        handler = self.Handler(payload={"mode": "none"})
+        handler.app.system.provider_problem.return_value = None
+        handler.app.system.switch_tunnel.return_value = {"requested": "none"}
+        system_routes.post_tunnel_config(handler, "/api/tunnel/config")
+        self.assertEqual(handler.sent[0][1], 202)
+
+    def test_an_unknown_tunnel_mode_is_a_bad_request(self):
+        from nerveforge.core.errors import BadRequest
+        handler = self.Handler(payload={"mode": "socat"})
+        with self.assertRaises(BadRequest) as caught:
+            system_routes.post_tunnel_config(handler, "/api/tunnel/config")
+        self.assertIn("cloudflared", str(caught.exception))
+
+    def test_a_provider_problem_is_refused_here_not_queued(self):
+        """Queueing a switch the tunnel process can only refuse would leave the
+        panel waiting for a timeout with nothing to show."""
+        from nerveforge.core.errors import Conflict
+        handler = self.Handler(payload={"mode": "cloudflared"})
+        handler.app.system.provider_problem.return_value = "cloudflared не найден"
+        with self.assertRaises(Conflict) as caught:
+            system_routes.post_tunnel_config(handler, "/api/tunnel/config")
+        self.assertIn("не найден", str(caught.exception))
+        handler.app.system.switch_tunnel.assert_not_called()
+
+
 class LimitsRouteTests(unittest.TestCase):
     class Handler:
         def __init__(self, payload=None):
@@ -232,6 +432,18 @@ class LimitsRouteTests(unittest.TestCase):
         handler = self.Handler({})
         system_routes.post_limits(handler, "/api/limits")
         self.assertEqual(state.get_limits(), before)
+
+    def test_a_bad_limit_value_is_a_400_not_a_traceback(self):
+        from nerveforge.core.errors import BadRequest
+        handler = self.Handler({"max_command_mb": "lots"})
+        with self.assertRaises(BadRequest):
+            system_routes.post_limits(handler, "/api/limits")
+
+    def test_a_limit_that_the_state_rejects_is_a_400(self):
+        from nerveforge.core.errors import BadRequest
+        handler = self.Handler({"max_output_bytes": -5})
+        with self.assertRaises(BadRequest):
+            system_routes.post_limits(handler, "/api/limits")
 
     def test_a_zero_is_a_value_not_an_absence(self):
         """`0` is falsy; the helper must still pass it through so the caller

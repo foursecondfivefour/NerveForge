@@ -402,5 +402,7 @@ def scan_snapshot() -> dict:
     return snapshot
 
 
-# Backwards-compatible re-export: ConfigMonitor now lives in nerveforge.config.monitor.
+# Backwards-compatible re-export: ConfigMonitor now lives in
+# nerveforge/config/monitor.py, which imports this module lazily inside its
+# default scan — so this direction of the import has to stay here, at the end.
 from .config.monitor import ConfigMonitor  # noqa: E402,F401
