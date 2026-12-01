@@ -96,11 +96,19 @@ class ChildProcessEncodingTests(unittest.TestCase):
         # The failure as the operator saw it, reproduced without Windows: a
         # parent decoding UTF-8 as cp1251 hits a byte it cannot map. This is the
         # regression the fix exists for.
+        #
+        # The child writes UTF-8 bytes to the raw buffer on purpose, and the
+        # parent's environment is cleared of PYTHONUTF8/PYTHONIOENCODING: a
+        # Windows runner sets them, and inheriting them would let the parent
+        # decode correctly and hide the very bug this test pins.
         child = ("import sys; sys.stdout.buffer.write("
                  "'\\u0412\\u041d\\u0418\\u041c\\u0410\\u041d\\u0418\\u0415'"
                  ".encode('utf-8')); sys.stdout.flush()")
+        legacy = {k: v for k, v in os.environ.items()
+                  if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
         with self.assertRaises(UnicodeDecodeError):
-            subprocess.run([sys.executable, "-c", child], capture_output=True,
+            subprocess.run([sys.executable, "-X", "utf8=0", "-c", child],
+                           capture_output=True, env=legacy,
                            text=True, encoding="cp1251", errors="strict", check=True)
 
     def test_reading_a_child_utf8_stream_with_child_io_keeps_cyrillic(self):
