@@ -134,7 +134,10 @@ class FrontendNoHardcodeTests(unittest.TestCase):
             for path in js_files()
         }
         call_sites = {name: count for name, count in call_sites.items() if count}
-        self.assertEqual(list(call_sites), ["static/ui/core/api.js"], call_sites)
+        self.assertEqual(
+            list(call_sites), ["static/ui/core/api.js"],
+            f"unexpected call sites {call_sites}; files={[str(p.relative_to(ROOT)) for p in js_files()]}",
+        )
         self.assertEqual(call_sites["static/ui/core/api.js"], 1)
 
     def test_no_innerhtml_with_interpolated_values(self):
