@@ -26,6 +26,7 @@ from . import paths
 from . import platform_support as host
 from . import workspace_manager as ws
 from ._version import __version__
+from .core.console import configure_console
 from .core.errors import Conflict
 from .core.logging_setup import get_logger
 from .http.app import AppContext, LocalBridgeHandler, build_context
@@ -36,6 +37,8 @@ from .services.configs import ConfigService
 from .services.full_access import FULL_ACCESS_PHRASE, FullAccessService
 from .services.system import SystemService
 from .services.workspace import WorkspaceService
+
+configure_console()
 
 HOST = os.environ.get("NERVEFORGE_BIND", "127.0.0.1")
 PORT = int(os.environ.get("MINT_BRIDGE_PORT", "8766"))
@@ -268,6 +271,7 @@ __import__("sys").modules[__name__].__class__ = _StateModule
 
 
 def main() -> None:
+    configure_console()
     bootstrap()
     server = ReusableHTTPServer((HOST, PORT), make_handler())
     local_admin = ReusableHTTPServer(("127.0.0.1", LOCAL_ADMIN_PORT), make_admin_handler())

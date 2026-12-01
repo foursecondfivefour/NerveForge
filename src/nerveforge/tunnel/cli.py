@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .. import paths
 from .._version import __version__
+from ..core.console import configure_console
 from ..core.process import process_options, terminate_all
 from .commands import read_request, record_error_file
 from .manager import MODES, TunnelManager, choose_mode
@@ -216,6 +217,7 @@ def _banner(local_url: str, tunnel_url: str | None, error: str | None) -> None:
 
 
 def main(argv=None) -> int:
+    configure_console()
     args = parse_args(argv)
     if not confirm_elevated_run():
         print("Запуск с правами администратора отменён.", file=sys.stderr)

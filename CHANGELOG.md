@@ -16,7 +16,7 @@
   counterpart, switcher links resolve, both versions have the same number of code blocks, version
   strings match, and the test count claimed in the README equals the number of tests in `tests/`.
   A silently broken check was found and fixed here: `unittest discover --dry-run` does not exist
-  before Python 3.13, so the count is now parsed statically and verified against a real run (233).
+  before Python 3.13, so the count is now parsed statically and verified against a real run (236).
 - **`bump_version.py` covers the Russian copies** as well and reports each artifact with `--check`.
 - **Fixed a Windows-only path bug found by CI:** `core/safe_path.py` ran the `reject_home` escape
   check before consulting the policy, and `contains_escape` treats a leading drive letter or a UNC
@@ -29,7 +29,12 @@
   file was last written, so on Windows every edit of a CRLF unit file was rejected as "changed after
   preview". Both the preview and the comparison now hash through `config_manager.hash_text`, which
   normalises newlines first, and the config snapshot hashes the text form rather than raw bytes.
-- **Tests:** 233 (was 219) — `BilingualDocsTests` in `tests/test_release_metrics.py`.
+- **Fixed Cyrillic console output on Windows:** progress lines are printed in Russian while a Windows
+  console or pipe defaults to a legacy code page that cannot encode them, so the `print` inside a request
+  handler raised `UnicodeEncodeError` and took the request down with it — this is what failed the data-limit
+  endpoints on the Windows runner. `core/console.py` reconfigures stdout/stderr to UTF-8 (with a
+  `errors="replace"` fallback) at the entry points and on importing `bridge`.
+- **Tests:** 236 (was 219) — `BilingualDocsTests` in `tests/test_release_metrics.py`.
 
 
 Рефакторинг завершён: монолитный `bridge.py` (1270 строк) разложен на слои, у каждого изменяемого состояния теперь один владелец.
