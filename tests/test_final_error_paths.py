@@ -245,6 +245,7 @@ class WorkspacePreciseTests(unittest.TestCase):
         from nerveforge import workspace_manager as wsm
         fake = MagicMock(st_mode=0o100644)  # a regular file, not a directory
         with patch.object(wsm, "ROOT", self.root), \
+             patch.object(wsm.host, "is_windows", return_value=False), \
              patch.object(Path, "mkdir", return_value=None), \
              patch.object(Path, "stat", return_value=fake):
             with self.assertRaises(wsm.WorkspaceError) as caught:
@@ -322,6 +323,7 @@ class WorkspacePreciseTests(unittest.TestCase):
                 return 0
 
         with patch.object(wsm, "ensure_root", return_value=self.root), \
+             patch.object(wsm.host, "is_windows", return_value=False), \
              patch.object(wsm.os, "fdopen", return_value=Failing()), \
              patch.object(Path, "unlink", side_effect=OSError("busy")):
             with self.assertRaises(OSError) as caught:

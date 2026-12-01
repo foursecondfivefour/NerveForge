@@ -281,6 +281,7 @@ class TunnelCliExitTests(unittest.TestCase):
              patch.object(tunnel_cli, "_check_provider", return_value=None), \
              patch.object(tunnel_cli, "Lifecycle") as lifecycle_cls, \
              patch.object(tunnel_cli, "TunnelManager") as manager_cls, \
+             patch.object(tunnel_cli.time, "monotonic", side_effect=[100.0, 101.0]), \
              contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             lifecycle_cls.return_value.start_bridge.return_value = None
             lifecycle_cls.return_value.wait_for_bridge.return_value = True
