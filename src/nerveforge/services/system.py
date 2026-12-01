@@ -106,13 +106,38 @@ class SystemService:
         return self.state.get_limits()
 
     def tunnel(self) -> dict:
-        return self.tunnel_commands.status()
+        """Current provider, plus the reason the last switch failed, if any.
+
+        The switch itself happens in the tunnel process, so its only channel
+        back to the panel is this payload. Without ``error`` the panel can see
+        that ``mode`` stayed ``none`` but not why — which reads as "the button
+        does nothing".
+        """
+        data = self.tunnel_commands.status()
+        error = self.tunnel_commands.errors().get("last")
+        data["error"] = error.get("message") if error else None
+        return data
 
     def switch_tunnel(self, mode: str) -> dict:
         """Queue a provider switch for the tunnel process and report status."""
         status = self.tunnel_commands.request(mode)
-        status["status"] = self.tunnel_commands.status()
+        status["status"] = self.tunnel()
         return status
+
+    def provider_problem(self, mode: str) -> str | None:
+        """Why ``mode`` cannot run on this machine, or ``None`` if it can.
+
+        Checked before queueing: the tunnel process reports the same thing, but
+        only after the panel has already waited on it. The binaries are looked
+        up exactly as the providers do, so the two cannot disagree.
+        """
+        if mode == "cloudflared" and not (shutil.which("cloudflared")
+                                          or shutil.which("cloudflared.exe")):
+            return "cloudflared не найден в PATH"
+        if mode == "tailscale" and not (shutil.which("tailscale")
+                                        or shutil.which("tailscale.exe")):
+            return "tailscale не найден в PATH"
+        return None
 
     def events(self) -> list[dict]:
         return self.state.recent_events()

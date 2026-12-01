@@ -6,6 +6,7 @@ import { el, fill, field, byId, setText, setAttr } from '../core/dom.js';
 export function createOverview({ store, i18n, controller, toast }) {
   const t = (key, vars) => i18n.t(key, vars);
   let tokenRevealed = false;
+  let phraseRevealed = false;
   let tunnelBound = false;
 
   /* ------------------------------------------------------------ access */
@@ -41,6 +42,38 @@ export function createOverview({ store, i18n, controller, toast }) {
       } catch (error) { toast(error.message, 'error'); }
     });
 
+    /* The passphrase is not a secret to hide from the operator — it is printed
+       in the terminal banner and shipped by /api/quick. It used to appear only
+       as the placeholder of a password field, which is invisible, so the panel
+       looked as if it had no phrase at all. Show it as text, with a toggle. */
+    const phraseValue = el('code', {
+      cls: 'phrase-value', attrs: { id: 'faPhraseValue' },
+    });
+    const phraseToggle = el('button', {
+      cls: 'btn', attrs: { id: 'faPhraseToggle', type: 'button' },
+      dataset: { size: 'sm', variant: 'ghost' },
+    });
+    phraseToggle.addEventListener('click', () => {
+      phraseRevealed = !phraseRevealed;
+      paint();
+    });
+    const phraseRow = el('div', {
+      cls: 'phrase-row', attrs: { id: 'faPhraseRow' },
+      children: [
+        el('span', { cls: 'k', text: t('access.phrase') }),
+        phraseValue,
+        phraseToggle,
+      ],
+    });
+    function paintPhrase() {
+      const now = store.get();
+      const phrase = now.phrase || '';
+      setText(phraseValue, phraseRevealed ? (phrase || '—') : '•'.repeat(phrase.length || 8));
+      setAttr(phraseValue, 'title', phraseRevealed ? '' : t('access.phraseHint'));
+      setText(phraseToggle, phraseRevealed ? t('access.phraseHide') : t('access.phraseShow', { phrase: '•••' }));
+      phraseToggle.disabled = !phrase;
+    }
+
     const timer = el('span', { cls: 'timer', attrs: { id: 'faTimer' } });
     const pill = el('span', { cls: 'pill', attrs: { id: 'faState' } });
 
@@ -61,6 +94,7 @@ export function createOverview({ store, i18n, controller, toast }) {
             pill,
           ],
         }),
+        phraseRow,
         el('div', {
           cls: 'access-form',
           children: [
@@ -92,6 +126,7 @@ export function createOverview({ store, i18n, controller, toast }) {
         : t('access.timerIdle'));
       if (!sentence.value) sentence.placeholder = now.phrase || '';
       if (now.armed && now.minutes) minutes.value = now.minutes;
+      paintPhrase();
     }
     paint();
     return { node, paint };
@@ -111,13 +146,36 @@ export function createOverview({ store, i18n, controller, toast }) {
     });
     applyBtn.addEventListener('click', async () => {
       const mode = tunnelSelect.value;
+      const caps = store.get().capabilities || {};
+      // Say "not installed" before queuing anything: the server would refuse
+      // anyway, and the operator needs the reason, not a spinner.
+      if (mode !== 'none' && caps[mode] === false) {
+        const message = t('tunnel.missing', { mode: t(`tunnel.mode.${mode}`) });
+        toast(message, 'error');
+        paintError(message);
+        return;
+      }
       toast(t('tunnel.requested', { mode: t(`tunnel.mode.${mode}`) }));
       try {
         const result = await controller.switchTunnel(mode);
         toast(result.url ? t('tunnel.active', { mode: t(`tunnel.mode.${mode}`), url: result.url })
           : t('tunnel.off'));
-      } catch (error) { toast(error.message, 'error'); }
+      } catch (error) {
+        toast(error.message, 'error');
+        paintError(error.message);
+      }
     });
+
+    /* Persistent line under the tunnel control: a toast disappears, but the
+       operator needs to know why the switch did not happen after it is gone. */
+    const tunnelError = el('p', {
+      cls: 'tunnel-error', attrs: { id: 'tunnelError', role: 'status' },
+    });
+    function paintError(message) {
+      const text = message || '';
+      setText(tunnelError, text);
+      setAttr(tunnelError, 'hidden', text ? null : '');
+    }
 
     const tunnelUrl = el('span', { cls: 'v truncate', attrs: { id: 'tunnelUrl' } });
     const copyUrl = el('button', {
@@ -160,6 +218,7 @@ export function createOverview({ store, i18n, controller, toast }) {
               children: [tunnelSelect, applyBtn],
             }),
             el('div', { cls: 'row', children: [tunnelUrl, copyUrl] }),
+            tunnelError,
           ],
         }),
         el('article', {
@@ -191,6 +250,7 @@ export function createOverview({ store, i18n, controller, toast }) {
         tunnelSelect.value = tunnel.mode || 'none';
       }
       setText(tunnelUrl, tunnel.url || t('stat.none'));
+      paintError(tunnel.error || '');
       setAttr(tunnelUrl, 'title', tunnel.url || '');
       copyUrl.disabled = !tunnel.url;
 

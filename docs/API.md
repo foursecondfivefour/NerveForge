@@ -36,8 +36,8 @@ the public uploads are reachable. Bodies are JSON objects; errors are
 
 | Method | Path | Token | Purpose |
 |---|---|---|---|
-| `GET` | `/api/tunnel` | Bearer | **Tunnel state.** `mode`, `url`, `updated_at`, `pending` (a request is queued), `last_error`. |
-| `POST` | `/api/tunnel/config` | Bearer | **Switch tunnel.** `{"mode": "cloudflared"|"tailscale"|"none"}`. Answers `202`: the process that owns the tunnel applies the request. |
+| `GET` | `/api/tunnel` | Bearer | **Tunnel state.** `mode`, `url`, `updated_at`, `pending` (a request is queued), `error` (why the last switch failed, or `null`). |
+| `POST` | `/api/tunnel/config` | Bearer | **Switch tunnel.** `{"mode": "cloudflared"|"tailscale"|"none"}`. Answers `202`: the process that owns the tunnel applies the request. Answers `409` when that provider is not installed, so a missing binary never waits for a timeout. |
 
 ## Configurations and system actions
 

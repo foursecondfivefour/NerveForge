@@ -42,6 +42,30 @@
 .tunnel-row { display: flex; align-items: center; gap: var(--s-1); min-width: 0; }
 .tunnel-row .input { height: 26px; padding: 0 var(--s-2); font-size: 11px; }
 
+.tunnel-error {
+  margin: 0; font: 500 11px / 1.4 var(--f-mono);
+  color: var(--c-danger); overflow-wrap: anywhere;
+}
+
+/* The passphrase row of the access card. It is deliberately plain text: the
+   operator has to be able to read and retype it. */
+.phrase-row {
+  display: flex; align-items: center; gap: var(--s-2);
+  padding: 0 var(--s-4) var(--s-3); min-width: 0;
+}
+.phrase-row .k {
+  font: 700 var(--f-label) / 1.3 var(--f-ui); letter-spacing: .1em;
+  text-transform: uppercase; color: var(--c-text-faint); flex: 0 0 auto;
+}
+.phrase-value {
+  font: 600 12px / 1.4 var(--f-mono); color: var(--c-text);
+  background: var(--c-bg-inset); border: 1px solid var(--c-line);
+  border-radius: var(--r-sm); padding: 2px var(--s-2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 0 1 auto; min-width: 0;
+}
+.phrase-row .btn { flex: 0 0 auto; }
+
 /* ================= console ================= */
 .console { display: grid; }
 .console-bar {

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ...core.errors import BadRequest
+from ...core.errors import BadRequest, Conflict
 from ...core.limits import mb_to_bytes
 from ...services.system import get_agent_prompt
 from ..router import RouteTable
@@ -148,6 +148,11 @@ def post_tunnel_config(handler, path):
     mode = data.get("mode")
     if mode not in SWITCHABLE:
         raise BadRequest("mode должен быть 'cloudflared', 'tailscale' или 'none'")
+    # Reject here rather than queue a request that the tunnel process can only
+    # refuse: the panel would wait its full timeout and then report nothing.
+    problem = handler.app.system.provider_problem(mode)
+    if problem:
+        raise Conflict(problem)
     return handler.send_json(handler.app.system.switch_tunnel(mode), 202)
 
 
