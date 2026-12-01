@@ -260,6 +260,9 @@ class ShellDiscoveryTests(unittest.TestCase):
             self.assertEqual(host._find_shell("zsh"), "/usr/bin/zsh")
 
     def test_a_posix_shell_falls_back_to_a_termux_path(self):
+        """Termux has no PATH entry usable from a system python, so the binary
+        is looked up at its fixed prefix. The comparison is by `as_posix()` so
+        the modelled path means the same thing on both runners."""
         real_is_file = Path.is_file
 
         def is_file(self):
@@ -268,9 +271,11 @@ class ShellDiscoveryTests(unittest.TestCase):
 
         with patch.object(host, "is_windows", return_value=False), \
              patch.object(host.shutil, "which", return_value=None), \
+             patch.object(host, "POSIX_PATHS", ("/usr/bin", "/bin")), \
              patch.object(Path, "is_file", is_file):
-            self.assertEqual(host._find_shell("fish"),
-                             "/data/data/com.termux/files/usr/bin/fish")
+            found = host._find_shell("fish")
+        self.assertEqual(Path(found).as_posix(),
+                         "/data/data/com.termux/files/usr/bin/fish")
 
     def test_wsl_is_only_available_on_windows(self):
         with patch.object(host, "is_windows", return_value=False):
@@ -281,7 +286,10 @@ class ShellDiscoveryTests(unittest.TestCase):
             self.assertTrue(host._wsl_available())
 
     def test_cmd_is_not_offered_on_posix(self):
-        shells = host.discover_shells()
+        with patch.object(host, "is_windows", return_value=False), \
+             patch.object(host, "_find_shell", return_value=None), \
+             patch.object(host, "_wsl_available", return_value=False):
+            shells = host.discover_shells()
         self.assertFalse(any(shell["id"] == "cmd" for shell in shells))
 
     def test_the_first_existing_candidate_wins(self):

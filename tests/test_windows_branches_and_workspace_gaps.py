@@ -133,7 +133,8 @@ class HardwareReportPlatformTests(unittest.TestCase):
 
 class ReparsePointTests(unittest.TestCase):
     def test_a_missing_path_is_not_a_reparse_point(self):
-        self.assertFalse(cfg._is_reparse_or_symlink(Path("/nonexistent/x")))
+        with tempfile.TemporaryDirectory() as empty:
+            self.assertFalse(cfg._is_reparse_or_symlink(Path(empty) / "missing"))
 
     def test_a_windows_attribute_bit_is_honoured(self):
         fake = MagicMock()
@@ -313,9 +314,12 @@ class WorkspaceGuardTests(unittest.TestCase):
 
     def test_an_absolute_path_is_also_refused_in_russian(self):
         """The helper's own message is English; the workspace guard rewrites it
-        so the panel never shows two languages for one rule."""
-        with self.assertRaises(ws.WorkspaceError) as caught:
-            ws.safe_path("/etc/passwd")
+        so the panel never shows two languages for one rule. The platform is
+        pinned: on Windows the drive letter is caught earlier, with the same
+        Russian message the guard would have produced."""
+        with patch.object(ws.host, "is_windows", return_value=False):
+            with self.assertRaises(ws.WorkspaceError) as caught:
+                ws.safe_path("/etc/passwd")
         self.assertIn("относительные", str(caught.exception))
         self.assertNotIn("only relative", str(caught.exception))
 
@@ -396,7 +400,9 @@ class WorkspaceGuardTests(unittest.TestCase):
         import subprocess
         proc = MagicMock()
         proc.communicate.side_effect = [subprocess.TimeoutExpired("cmd", 5), ("partial", None)]
-        with patch.object(ws.shutil, "which", return_value="/usr/bin/bwrap"), \
+        with patch.object(ws.host, "is_windows", return_value=False), \
+             patch.object(ws, "ensure_root", return_value=self.root), \
+             patch.object(ws.shutil, "which", return_value="/usr/bin/bwrap"), \
              patch.object(ws.subprocess, "Popen", return_value=proc), \
              patch.object(ws, "terminate_process_tree") as killer:
             result = ws.run_command("sleep 99", 5)
@@ -406,7 +412,9 @@ class WorkspaceGuardTests(unittest.TestCase):
         killer.assert_called_once()
 
     def test_a_failure_before_popen_does_not_try_to_kill_anything(self):
-        with patch.object(ws.shutil, "which", return_value="/usr/bin/bwrap"), \
+        with patch.object(ws.host, "is_windows", return_value=False), \
+             patch.object(ws, "ensure_root", return_value=self.root), \
+             patch.object(ws.shutil, "which", return_value="/usr/bin/bwrap"), \
              patch.object(ws.subprocess, "Popen", side_effect=FileNotFoundError("bwrap")), \
              patch.object(ws, "terminate_process_tree") as killer:
             with self.assertRaises(ws.WorkspaceError):
@@ -416,7 +424,8 @@ class WorkspaceGuardTests(unittest.TestCase):
     def test_a_sandbox_that_cannot_start_is_a_workspace_error(self):
         """A missing bubblewrap is a refusal, not a fallback: there is no
         unsandboxed path, and the message has to say which package is absent."""
-        with patch.object(ws.shutil, "which", return_value=None):
+        with patch.object(ws.host, "is_windows", return_value=False), \
+             patch.object(ws.shutil, "which", return_value=None):
             with self.assertRaises(ws.WorkspaceError) as caught:
                 ws.run_command("id", 5)
         self.assertIn("bubblewrap", str(caught.exception))
