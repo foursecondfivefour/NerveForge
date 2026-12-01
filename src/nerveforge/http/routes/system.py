@@ -89,6 +89,19 @@ def get_agent_prompt_view(handler, path):
     return handler.send_json(get_agent_prompt())
 
 
+def get_admin_hint(handler, path):
+    """Where the loopback admin listener is, for the panel's first bootstrap.
+
+    Public by design: it discloses only a port on the same host, which the docs
+    already print, and says nothing about the token. Without it the panel cannot
+    bootstrap on a fresh browser — the URL normally arrives with ``/api/quick``,
+    which itself needs the token this endpoint exists to deliver.
+    """
+    from ...services.system import LOCAL_ADMIN_PORT
+
+    return handler.send_json({"local_admin_url": f"http://127.0.0.1:{LOCAL_ADMIN_PORT}"})
+
+
 def get_health(handler, path):
     return handler.send_json({"ok": True, "service": "nerveforge"})
 
@@ -192,6 +205,8 @@ def register(table: RouteTable, ctx) -> None:
     table.add("agent_prompt", get_agent_prompt_view, methods=("GET",), public=True,
               exact=("/api/agent-prompt",))
     table.add("health", get_health, methods=("GET",), public=True, exact=("/api/health",))
+    table.add("admin_hint", get_admin_hint, methods=("GET",), public=True,
+              exact=("/api/admin-hint",))
     table.add("limits_get", get_limits, methods=("GET",), exact=("/api/limits",))
     table.add("limits_set", post_limits, methods=("POST",), exact=("/api/limits",))
     table.add("quick", get_quick, methods=("GET",), exact=("/api/quick",))

@@ -71,6 +71,8 @@ const STRINGS = {
     'tunnel.missing': 'Не установлено: {mode}. Установите программу и повторите.',
     'tunnel.error': 'Туннель не переключился: {error}',
     'tunnel.timeout': 'истекло время ожидания',
+    'auth.unauthorized': 'Токен не принят. Возьмите его из баннера в терминале или из Настроек.',
+    'auth.tokenMissing': 'Панель не получила токен автоматически. Вставьте его на экране «Настройки».',
 
     'console.title': 'Терминал',
     'console.subtitle': 'Команды выполняются на этой машине в выбранной оболочке.',
@@ -218,6 +220,8 @@ const STRINGS = {
     'tunnel.missing': 'Not installed: {mode}. Install it and try again.',
     'tunnel.error': 'The tunnel did not switch: {error}',
     'tunnel.timeout': 'timed out',
+    'auth.unauthorized': 'The token was rejected. Copy it from the terminal banner or enter it in Settings.',
+    'auth.tokenMissing': 'The panel could not fetch a token on its own. Paste it on the Settings screen.',
 
     'console.title': 'Terminal',
     'console.subtitle': 'Commands run on this machine in the selected shell.',

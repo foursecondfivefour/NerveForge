@@ -45,6 +45,12 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
                      "Промпт для агента", "Готовый системный промпт и список эндпоинтов."),
     "health": ("Liveness probe", "`{\"ok\": true}`; used by the tunnel at startup.",
                "Проверка живости", "`{\"ok\": true}`; используется туннелем при старте."),
+    "admin_hint": ("Admin listener address",
+                   "`local_admin_url` of the loopback listener. Public, and says nothing about "
+                   "the token: the panel needs the address before it can ask for one.",
+                   "Адрес админ-слушателя",
+                   "`local_admin_url` loopback-слушателя. Публичный, токена не раскрывает: "
+                   "панели нужен адрес до того, как она попросит токен."),
     "limits_get": ("Read limits", "Current command/output/body limits.",
                    "Читать лимиты", "Текущие лимиты команд/вывода/тела."),
     "limits_set": ("Set limits", "`max_command_mb`, `max_output_mb`, `max_body_mb`; 0 and `false` are rejected.",
@@ -113,7 +119,7 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
 
 SECTIONS = (
     ("Panel and self-documentation", "Панель и самодокументирование",
-     ("panel", "docs", "agent_prompt", "health")),
+     ("panel", "docs", "agent_prompt", "health", "admin_hint")),
     ("State and limits", "Состояние и лимиты",
      ("quick", "limits_get", "limits_set", "state", "events", "requests", "system_report")),
     ("Tunnel", "Туннель", ("tunnel", "tunnel_config")),

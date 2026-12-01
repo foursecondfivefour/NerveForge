@@ -48,7 +48,7 @@ export function mount({ store, i18n }) {
   i18n.setLocale(prefs.locale);
 
   /* ------------------------------------------------------------ services */
-  const api = createApi(store);
+  const api = createApi(store, i18n);
   const controller = createController({ store, api, i18n, toast });
 
   function setPreferences(next) {
@@ -293,6 +293,11 @@ export function mount({ store, i18n }) {
     const saved = localStorage.getItem(TOKEN_KEY) || '';
     if (saved) store.update({ token: saved });
     await controller.startSession();
+    if (!store.get().token) {
+      // Without a token every request is 401 and the panel looks broken. Say so
+      // and point at Settings instead of rendering empty screens.
+      toast(i18n.t('auth.tokenMissing'), 'error');
+    }
     await controller.refreshAll();
     controller.startPolling();
     controller.refreshEvents().catch(() => {});

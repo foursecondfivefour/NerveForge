@@ -69,7 +69,18 @@ git clone https://github.com/foursecondfivefour/NerveForge.git
 cd NerveForge
 Set-ExecutionPolicy -Scope Process Bypass
 .\setup_windows.ps1
+
+# Optional switches
+.\setup_windows.ps1 -InstallTunnel              # offer cloudflared/Tailscale via winget
+.\setup_windows.ps1 -TunnelMode cloudflared     # auto (default), cloudflared, tailscale, none
+.\setup_windows.ps1 -NoStart                    # prepare only, do not run
 ```
+
+The installer checks Python, picks a tunnel, asks for the working folder and
+runs. Every step says what it found or why it stopped; nothing is installed
+without an explicit `Y`. The token and the full-access passphrase are printed in
+the startup banner. If the panel says **unauthorized**, the token is missing —
+copy it from the banner or paste it on the Settings screen.
 
 ```bash
 # Android (Termux)
@@ -150,11 +161,11 @@ Full allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; ad
 
 ## 🧪 Tests and code quality
 
-The repository ships **266 automated unit tests** (Linux, Windows, Android/Termux, API, security,
+The repository ships **276 automated unit tests** (Linux, Windows, Android/Termux, API, security,
 tunnels). CI runs them on Linux and Windows:
 
 ```bash
-python3 -m unittest discover -s tests -v      # 266 tests
+python3 -m unittest discover -s tests -v      # 276 tests
 python3 -m compileall -q src tests run.py     # Python bytecode
 find static -name '*.js' -print0 | xargs -0 -n1 node --check    # JavaScript syntax  # JS syntax
 bash -n setup.sh && bash -n setup_termux.sh   # shell installers
@@ -214,7 +225,7 @@ nerveforge/
 │   ├── uzhas_manager.py          # Shell runner with timeout and tree cancellation
 │   └── workspace_manager.py      # File operations, bwrap sandbox, public uploads
 ├── static/                       # Web panel assets (HTML, CSS, JS)
-├── tests/                        # Unit tests (266 tests)
+├── tests/                        # Unit tests (276 tests)
 ├── pyproject.toml                # PEP 517/518 build metadata
 ├── run.py                        # Run in place
 ├── setup.sh / setup_windows.ps1 / setup_termux.sh
