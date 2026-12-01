@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+### Coverage, fifth pass: 99%
+
+**1307 tests** (was 1287). Uncovered lines: 42 -> 34.
+
+What is left is refusal code: a root-owned helper that finds its approved root
+gone, a socket that will not take `SO_REUSEADDR`, an unknown approval kind, a
+tunnel provider whose binary is missing. Thirty-four lines across fifteen files,
+most of them `except OSError: pass` around cleanup.
+
 ### Coverage, fourth pass: 98% -> 99%
 
 **1287 tests** (was 1270). Uncovered lines: 56 -> 42.
