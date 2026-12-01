@@ -57,7 +57,6 @@ const STRINGS = {
     'stat.copy': 'Копировать',
     'stat.reveal': 'Показать',
     'stat.hide': 'Скрыть',
-    'stat.capabilities': 'возможности',
     'stat.capsLine': 'tailscale {tailscale} · cloudflared {cloudflared} · bwrap {bwrap}',
 
     'tunnel.apply': 'Применить',
@@ -86,7 +85,6 @@ const STRINGS = {
     'console.idle': 'Включите полный доступ, чтобы выполнять команды',
     'console.running': 'Команда выполняется…',
     'console.ready': 'Полный доступ активен — подтверждения не требуются',
-    'console.waiting': 'Ожидание команды',
     'console.badTimeout': 'Таймаут должен быть от 1 до 3600 секунд',
     'console.done': 'Команда завершена',
     'console.stopped': 'Полный доступ выключен, дерево процессов остановлено',
@@ -206,7 +204,6 @@ const STRINGS = {
     'stat.copy': 'Copy',
     'stat.reveal': 'Reveal',
     'stat.hide': 'Hide',
-    'stat.capabilities': 'capabilities',
     'stat.capsLine': 'tailscale {tailscale} · cloudflared {cloudflared} · bwrap {bwrap}',
 
     'tunnel.apply': 'Apply',
@@ -235,7 +232,6 @@ const STRINGS = {
     'console.idle': 'Enable full access to run commands',
     'console.running': 'Command running…',
     'console.ready': 'Full access active — no confirmations required',
-    'console.waiting': 'Waiting for a command',
     'console.badTimeout': 'Timeout must be between 1 and 3600 seconds',
     'console.done': 'Command finished',
     'console.stopped': 'Full access disabled, process tree stopped',

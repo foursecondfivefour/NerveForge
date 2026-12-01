@@ -21,8 +21,6 @@ ERROR_NAME = "tunnel-error.json"
 STATUS_NAME = "tunnel.json"
 REQUEST_TTL = 120.0
 
-EXIT_CODES = {0: "clean shutdown", 1: "runtime failure", 2: "bad invocation", 3: "interrupted during startup"}
-
 
 def request_path(data_dir: Path) -> Path:
     return Path(data_dir) / REQUEST_NAME

@@ -78,14 +78,6 @@ def post_reject(handler, path):
     return handler.send_json(handler.app.approval.reject(cid))
 
 
-def post_screenshot(handler, path):
-    """Queue a screenshot request through the same approval flow."""
-    item = handler.app.approval.register({"kind": "screenshot", "command": "",
-                                          "shell": None, "cwd": str(Path.home()),
-                                          "screenshot_path": None})
-    return handler.send_json({"id": item["id"], "status": item["status"], "kind": "screenshot"}, 202)
-
-
 def register(table: RouteTable, ctx) -> None:
     table.add("commands_queue", post_commands, methods=("POST",), exact=("/api/commands",))
     table.add("plans_queue", post_plans, methods=("POST",), exact=("/api/plans",))

@@ -96,19 +96,6 @@ class BaseJsonHandler(BaseHTTPRequestHandler):
             return False
         return True
 
-    #: Endpoints that stream their body instead of buffering it. The handler
-    #: below must not be re-read by read_json and must not be bounded by
-    #: ``request_limit``: the upload layer validates Content-Length against the
-    #: per-class ceiling before a byte is consumed.
-    STREAM_SUFFIXES = ("/api/public/",)
-
-    def is_stream(self) -> bool:
-        from urllib.parse import urlparse
-
-        path = urlparse(self.path).path
-        return path in ("/api/public/scripts", "/api/public/media",
-                        "/api/public/docs", "/api/public/archive")
-
     def read_json(self) -> dict:
         try:
             length = int(self.headers.get("Content-Length", "0"))
