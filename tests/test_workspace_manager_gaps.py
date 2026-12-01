@@ -437,7 +437,11 @@ class UploadTests(PosixCase):
         self.assertEqual(stat.S_IMODE((self.root / "tool.py").stat().st_mode), 0o600)
 
     def test_a_write_failure_leaves_no_partial_file(self):
-        with patch.object(ws.os, "fdopen", side_effect=OSError("disk full")):
+        """`os.fdopen` is patched, so the invalid Windows handle never reaches
+        the OS; the platform is pinned because Windows otherwise refuses the
+        name before the write is attempted at all."""
+        with patch.object(ws.host, "is_windows", return_value=False), \
+             patch.object(ws.os, "fdopen", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 ws.create_public_asset("partial.py", "x")
         self.assertFalse((self.root / "partial.py").exists())

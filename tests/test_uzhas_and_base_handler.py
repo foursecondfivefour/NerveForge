@@ -48,7 +48,7 @@ class ResolveExecutableTests(unittest.TestCase):
         termux = PurePosixPath("/data/data/com.termux/files/usr/bin/bash")
         with patch.object(uzhas.shutil, "which", return_value=None), \
              patch.object(Path, "is_file", autospec=True,
-                          side_effect=lambda self: PurePosixPath(*self.parts) == termux):
+                          side_effect=lambda self: self.as_posix() == termux.as_posix()):
             self.assertEqual(uzhas._resolve_executable("bash"),
                              "/data/data/com.termux/files/usr/bin/bash")
 
@@ -56,7 +56,7 @@ class ResolveExecutableTests(unittest.TestCase):
         zsh = PurePosixPath("/usr/bin/zsh")
         with patch.object(uzhas.shutil, "which", return_value=None), \
              patch.object(Path, "is_file", autospec=True,
-                          side_effect=lambda self: PurePosixPath(*self.parts) == zsh):
+                          side_effect=lambda self: self.as_posix() == zsh.as_posix()):
             self.assertEqual(uzhas._resolve_executable("zsh"), "/usr/bin/zsh")
 
     def test_an_absent_shell_is_named_in_the_error(self):

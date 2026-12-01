@@ -157,7 +157,7 @@ class ReadConfigTests(unittest.TestCase):
         cat = PurePosixPath("/usr/bin/cat")  # survives a Windows drive mapping
 
         def exists(self):
-            return True if PurePosixPath(*self.parts) == cat else real_exists(self)
+            return True if self.as_posix() == cat.as_posix() else real_exists(self)
 
         with patch.object(Path, "read_bytes", side_effect=PermissionError), \
              patch.object(cm.shutil, "which", return_value="/usr/bin/sudo"), \
@@ -174,7 +174,7 @@ class ReadConfigTests(unittest.TestCase):
         cat = PurePosixPath("/usr/bin/cat")  # survives a Windows drive mapping
 
         def exists(self):
-            return True if PurePosixPath(*self.parts) == cat else real_exists(self)
+            return True if self.as_posix() == cat.as_posix() else real_exists(self)
 
         with patch.object(Path, "read_bytes", side_effect=PermissionError), \
              patch.object(cm.shutil, "which", return_value="/usr/bin/sudo"), \

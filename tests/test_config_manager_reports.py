@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -241,8 +241,9 @@ class BackupTests(unittest.TestCase):
         self.addCleanup(self.p.stop)
 
     def test_a_backup_keeps_the_previous_content(self):
-        target = Path(self.tmp.name) / "x.conf"
-        target.write_text("old", encoding="utf-8")
+        # PurePosixPath: the backup name embeds the stamped path, and "C:" is
+        # not a legal character in a Windows filename.
+        target = PurePosixPath("/etc/x.conf")
         backup = cfg.backup_path(target, "old content\n")
         self.assertTrue(Path(backup).exists())
         self.assertEqual(Path(backup).read_text(encoding="utf-8"), "old content\n")
@@ -250,13 +251,15 @@ class BackupTests(unittest.TestCase):
     def test_a_new_file_gets_a_marked_backup(self):
         """A new file still gets a file, but its content says there was nothing
         before — otherwise a restore would put an empty file where none existed."""
-        backup = cfg.backup_path(Path(self.tmp.name) / "new.conf", None)
+        backup = cfg.backup_path(PurePosixPath("/etc/new.conf"), None)
         self.assertTrue(Path(backup).exists())
         self.assertEqual(Path(backup).read_text(encoding="utf-8"),
                          "MINT_BRIDGE_NEW_FILE\n")
 
     def test_two_backups_do_not_collide(self):
-        target = Path(self.tmp.name) / "x.conf"
+        # A POSIX-shaped name: the backup filename embeds the stamped path, and
+        # "C:" is not a legal character in a Windows filename.
+        target = PurePosixPath("/etc/x.conf")
         one = cfg.backup_path(target, "a")
         two = cfg.backup_path(target, "b")
         self.assertNotEqual(one, two)
