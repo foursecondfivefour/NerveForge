@@ -44,11 +44,12 @@ class StaticPanelTests(unittest.TestCase):
         self.assertIn("RUN AS ADMIN", installer)
         self.assertIn("chr(46)", installer, "Avoid PowerShell native-argument quote stripping in the Python -c probe")
 
-    def test_panel_warns_about_always_on_anonymous_script_upload(self):
+    def test_panel_warns_about_always_on_anonymous_upload(self):
         markup = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("Публичная загрузка Unity-файлов включена без токена", markup)
-        self.assertIn("Unity компилирует C#-файлы", markup)
+        self.assertIn("Публичная загрузка текстовых файлов включена без токена", markup)
+        self.assertIn("см. GET /api/quick", markup)
         self.assertIn("/api/public/scripts", markup)
+        self.assertNotIn("Unity", markup)
 
     def test_panel_assets_are_local(self):
         parser = PanelMarkup()
@@ -61,3 +62,53 @@ class StaticPanelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class FrontendNoHardcodeTests(unittest.TestCase):
+    """The panel must learn the admin port and phrase from /api/quick."""
+
+    def setUp(self):
+        self.js = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
+        self.html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+
+    def test_phrase_is_not_hardcoded_in_the_client(self):
+        self.assertNotIn("yesiknow", self.js)
+        self.assertNotIn("yesiknow", self.html)
+
+    def test_admin_port_comes_from_the_server(self):
+        self.assertIn("quick.local_admin_url", self.js)
+        self.assertEqual(self.js.count(":8767"), 1, "only the documented fallback may mention the port")
+
+    def test_client_uses_only_same_origin_and_admin_loopback(self):
+        for line in self.js.splitlines():
+            if "fetch(" in line and "http" in line:
+                self.assertIn("ADMIN_URL", line, line)
+
+    def test_javascript_passes_node_check(self):
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        result = subprocess.run([node, "--check", str(ROOT / "static" / "app.js")],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_every_dollar_id_exists_in_markup(self):
+        import re
+        ids = set(re.findall(r'id="([^"]+)"', self.html))
+        used = set(re.findall(r"\$\('([^']+)'\)", self.js))
+        missing = sorted(used - ids)
+        self.assertEqual(missing, [], f"app.js references missing ids: {missing}")
+
+
+class QuickShapeTests(unittest.TestCase):
+    def test_quick_exposes_frontend_contract(self):
+        import sys
+        sys.path.insert(0, str(ROOT / "src"))
+        from nerveforge import bridge
+        quick = bridge.quick_state()
+        for key in ("version", "platform", "tunnel", "full_access", "limits",
+                    "local_admin_port", "local_admin_url", "phrase", "capabilities"):
+            self.assertIn(key, quick)
+        self.assertTrue(quick["local_admin_url"].startswith("http://127.0.0.1:"))
+        self.assertEqual(quick["local_admin_url"].rsplit(":", 1)[-1], str(quick["local_admin_port"]))

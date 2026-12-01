@@ -51,7 +51,7 @@
         <div class="access-body">
           <label class="field">
             <span>Кодовая фраза</span>
-            <input id="faPhrase" type="password" autocomplete="off" spellcheck="false" placeholder="yesiknow">
+            <input id="faPhrase" type="password" autocomplete="off" spellcheck="false" placeholder="кодовая фраза">
           </label>
           <label class="field small">
             <span>Длительность, мин</span>
@@ -77,7 +77,7 @@
           </select>
           <button id="switchTunnelBtn" class="mini-btn primary" type="button">Применить</button>
         </div>
-        <strong id="tunnelMode" style="display:none">—</strong>
+        <strong id="tunnelMode" class="visually-hidden">—</strong>
         <div class="stat-sub"><span id="tunnelUrl">нет</span> <button id="copyUrl" class="mini-btn" type="button">копировать</button></div>
       </article>
       <article class="stat">
@@ -189,8 +189,8 @@
     </section>
 
     <aside class="public-warning" role="alert">
-      <b>Публичная загрузка Unity-файлов включена без токена.</b>
-      <span>Любой, кто знает адрес, может создать новый .cs или .shader в корне рабочей папки. Unity компилирует C#-файлы и может выполнять editor-скрипты. Endpoints: POST /api/public/scripts и /api/public/assets.</span>
+      <b>Публичная загрузка текстовых файлов включена без токена.</b>
+      <span>Любой, кто знает адрес, может создать новый файл с разрешённым расширением (.sh, .py, .json, .cs, .md и др., см. GET /api/quick) в корне рабочей папки. Файлы только создаются, не перезаписываются. Endpoints: POST /api/public/assets и POST /api/public/scripts.</span>
     </aside>
 
     <footer class="footer"><span>NerveForge · Build boldly. Ship cleverly.</span><span>Локальные ассеты · без внешних зависимостей</span></footer>
