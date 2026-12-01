@@ -1,10 +1,49 @@
 """Static panel, docs, health, limits, state, tunnel, requests and events."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from ...core.errors import BadRequest
 from ...core.limits import mb_to_bytes
 from ...services.system import get_agent_prompt
 from ..router import RouteTable
+
+# Every content type the panel is allowed to serve. The panel is a local, static
+# application: if an extension is not listed here it is not served at all.
+STATIC_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+}
+
+
+def _static_file(root: Path, relative: str):
+    """Resolve ``relative`` inside ``root``; ``None`` if it escapes or is unknown.
+
+    The panel is served from a directory rather than a hand-maintained list of
+    two filenames: that list made every new asset a server change. Containment
+    is still enforced here — the resolved path must stay inside the root, so
+    ``..`` and absolute paths cannot reach the rest of the filesystem.
+    """
+    relative = relative.lstrip("/")
+    if not relative or "\\" in relative or "\x00" in relative:
+        return None
+    if any(part in ("", ".", "..") for part in relative.split("/")):
+        return None
+    suffix = Path(relative).suffix.lower()
+    if suffix not in STATIC_TYPES:
+        return None
+    root = Path(root).resolve()
+    target = (root / relative).resolve()
+    if target != root and root not in target.parents:
+        return None
+    return target, STATIC_TYPES[suffix]
 
 
 def _read_static(path: str, handler, ctx):
@@ -14,17 +53,22 @@ def _read_static(path: str, handler, ctx):
                                       "text/html; charset=utf-8")
         except OSError:
             raise BadRequest("panel unavailable") from None
-    if path in ("/static/app.css", "/static/app.js"):
-        name = path.rsplit("/", 1)[-1]
-        content_type = ("text/css; charset=utf-8" if name.endswith(".css")
-                        else "text/javascript; charset=utf-8")
+    if path.startswith("/static/"):
+        found = _static_file(ctx.static_dir, path[len("/static/"):])
+        if found is None:
+            return None
+        target, content_type = found
         try:
-            return handler.send_bytes((ctx.static_dir / name).read_bytes(), content_type)
+            return handler.send_bytes(target.read_bytes(), content_type)
         except OSError:
             raise BadRequest("panel asset unavailable") from None
-    if path == "/assets/nerveforge-mark.png":
+    if path.startswith("/assets/"):
+        found = _static_file(ctx.asset_dir, path[len("/assets/"):])
+        if found is None:
+            return None
+        target, content_type = found
         try:
-            return handler.send_bytes((ctx.asset_dir / "nerveforge-mark.png").read_bytes(), "image/png")
+            return handler.send_bytes(target.read_bytes(), content_type)
         except OSError:
             raise BadRequest("brand asset unavailable") from None
     return None
@@ -138,7 +182,7 @@ def configs_scan(handler, path):
 
 def register(table: RouteTable, ctx) -> None:
     table.add("panel", get_panel, methods=("GET",), public=True,
-              exact=("/", "/index.html", "/static/app.css", "/static/app.js", "/assets/nerveforge-mark.png"))
+              exact=("/", "/index.html"), prefixes=("/static/", "/assets/"))
     table.add("docs", get_docs, methods=("GET",), public=True, exact=("/llms.txt", "/api/docs", "/docs"))
     table.add("agent_prompt", get_agent_prompt_view, methods=("GET",), public=True,
               exact=("/api/agent-prompt",))

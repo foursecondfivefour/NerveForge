@@ -16,7 +16,7 @@ Run from the repository root:
 ```bash
 python3 -m unittest discover -s tests -v
 python3 -m compileall -q src tests run.py
-node --check static/app.js
+find static -name '*.js' -print0 | xargs -0 -n1 node --check
 bash -n setup.sh
 ```
 

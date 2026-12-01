@@ -380,11 +380,14 @@ class ContentSecurityPolicyCompatibilityTests(unittest.TestCase):
         self.assertNotIn("<style", markup.lower())
         self.assertNotIn('style="', markup.lower())
 
-    def test_app_js_avoids_dynamic_code_evaluation(self):
-        script = (self.root / "static" / "app.js").read_text(encoding="utf-8")
-        self.assertNotIn("eval(", script)
-        self.assertNotIn("new Function", script)
-        self.assertNotIn("setTimeout('", script)
+    def test_panel_modules_avoid_dynamic_code_evaluation(self):
+        """CSP forbids eval; check every module, not only the entry point."""
+        for path in sorted((self.root / "static").rglob("*.js")):
+            script = path.read_text(encoding="utf-8")
+            with self.subTest(module=str(path.relative_to(self.root))):
+                self.assertNotIn("eval(", script)
+                self.assertNotIn("new Function", script)
+                self.assertNotIn("setTimeout('", script)
 
 
 class SafePathBoundaryTests(unittest.TestCase):

@@ -4,6 +4,30 @@
 
 ## Unreleased
 
+### Panel rebuilt from scratch
+
+- **New interface.** A navigation rail replaces the tab row; the hero block, the
+  status strip and the connect bar are gone, so the work area starts at the top
+  of the window. Six screens — overview, terminal, files, queue, journal,
+  settings — share one component vocabulary instead of ad-hoc classes per
+  section.
+- **`app.js` split into ES modules.** `static/ui/` holds the shell, one store,
+  the i18n catalogue, a DOM builder, the transport, a controller and one file per
+  screen; `app.js` is a 15-line entry point. The server now serves `/static/*`
+  and `/assets/*` as contained prefixes instead of two hardcoded filenames, which
+  is what made the split possible at all.
+- **Bilingual.** English is the default, matching the documentation; Russian is a
+  full mirror. A test fails when a locale misses a key.
+- **Rendering is structural.** No view builds markup from strings, so a request
+  path or a queued command can never become HTML; `innerHTML` with interpolation
+  fails the suite.
+- **Design tokens.** `tokens.css` owns every colour for both themes, and a test
+  compares the two colour sets so a light-theme control cannot go invisible.
+- **Two real defects found while rebuilding:** the panel called the loopback
+  admin listener without the bearer token that listener requires, and the
+  terminal never cleared its placeholder line.
+- Panel documentation: `docs/PANEL.md` and `docs/ru/PANEL.md`.
+
 ## 8.0.0
 
 - **Bilingual documentation (English is now the default):** every document exists in English at its

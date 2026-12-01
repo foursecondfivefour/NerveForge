@@ -109,12 +109,28 @@ and CSP compatibility.
 resilience to corrupt JSON). `core/safe_path.py` became the single path-containment primitive;
 `workspace_manager`, `config_manager` and `admin_helper` were moved onto it.
 
-### Stage 6 — Frontend ✅ (2026-12-01, except ES modules)
+### Stage 6 — Frontend ✅ (2026-12-01)
 
 The panel no longer hardcodes the admin port or the passphrase: both come from `GET /api/quick`
-(`local_admin_url`, `local_admin_port`, `phrase`). Tests: no `yesiknow` in the client, the port
-appears once as a fallback, every `$('id')` exists in the markup, `node --check` on `app.js`.
-Splitting `app.js` into ES modules remains in the backlog.
+(`local_admin_url`, `local_admin_port`, `phrase`). Tests: no `yesiknow` in the client, no port
+fallback at all, every element reference resolves, `node --check` over every module.
+
+### Stage 6b — Panel ✅ (2026-12-01)
+
+The panel is a new application, not a patched one; see `docs/PANEL.md`.
+
+- The 614-line `app.js` became 17 ES modules under `static/ui/`: a shell, one
+  observable store, the i18n catalogue, a DOM builder, a single `fetch` call
+  site, a controller and one file per screen.
+- Serving that required the server change the backlog had been blocked on:
+  `/static/*` and `/assets/*` are now contained prefixes instead of two
+  hardcoded filenames (traversal, absolute paths, escaping symlinks and unknown
+  extensions rejected, with tests).
+- Interface rebuilt: navigation rail, six screens, one component vocabulary,
+  design tokens for both themes, compact density, responsive down to a phone.
+- Bilingual: English by default, Russian mirrored, a test for missing keys.
+- Rendering became structural (`textContent`, never interpolated markup), so the
+  queue and the request log stopped being an injection surface by construction.
 
 ### Stage 7 — Tunnels and lifecycle ✅ (2026-12-01)
 
@@ -157,7 +173,7 @@ layer table and the no-globals rule; `bump_version.py --check` and `gen_api_doc.
 | NF-18 ✅ | Shared safe-path primitive | `core/safe_path.py` | P1 | M |
 | NF-19 ✅ | Split `config_manager.py` | `config/` | P2 | M |
 | NF-20 ✅ | Path/symlink/race tests for configs | `tests/` | P2 | M |
-| NF-21 | Frontend on ES modules | `static/` | P2 | M |
+| NF-21 ✅ | Frontend on ES modules | `static/ui/` | P2 | M |
 | NF-22 ✅ | Use `local_admin_port` in the panel | `static/app.js` | P2 | S |
 | NF-23 ✅ | Tunnel lifecycle and signals | `tunnel/` | P2 | M |
 | NF-24 ✅ | Single version source + `bump_version.py` | root | P2 | S |

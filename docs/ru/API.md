@@ -15,7 +15,7 @@
 
 | Метод | Путь | Токен | Назначение |
 |---|---|---|---|
-| `GET` | `/`, `/index.html`, `/static/app.css`, `/static/app.js`, `/assets/nerveforge-mark.png` | нет | **Панель.** `index.html`, `app.css`, `app.js`, логотип. Без токена. |
+| `GET` | `/`, `/index.html`, `/static/*`, `/assets/*` | нет | **Панель.** `index.html` и все ассеты в `/static/` и `/assets/`; только `.html`, `.css`, `.js`, `.json`, `.svg`, `.png`, `.webp`, `.ico`, `.woff2`. Без токена. |
 | `GET` | `/llms.txt`, `/api/docs`, `/docs` | нет | **Документация для агентов.** Markdown-справка по API (тот же текст в `/api/docs`). |
 | `GET` | `/api/agent-prompt` | нет | **Промпт для агента.** Готовый системный промпт и список эндпоинтов. |
 | `GET` | `/api/health` | нет | **Проверка живости.** `{"ok": true}`; используется туннелем при старте. |

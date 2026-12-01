@@ -8,7 +8,7 @@
 python3 -m compileall -q src tests run.py
 python3 -m ruff check src tests scripts
 python3 -m unittest discover -s tests -v
-node --check static/app.js
+find static -name '*.js' -print0 | xargs -0 -n1 node --check
 python3 scripts/gen_api_doc.py --check      # docs/API.md соответствует маршрутам
 python3 scripts/bump_version.py "$(cat VERSION)" --check
 ```

@@ -35,8 +35,10 @@ SWITCHER_RU = "[English](../API.md) · **Русский**"
 
 # route name -> (English title, English description, Russian title, Russian description)
 DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
-    "panel": ("Panel", "`index.html`, `app.css`, `app.js`, logo. No token.", "Панель",
-              "`index.html`, `app.css`, `app.js`, логотип. Без токена."),
+    "panel": ("Panel", "`index.html` plus every asset under `/static/` and `/assets/`; "
+              "only `.html`, `.css`, `.js`, `.json`, `.svg`, `.png`, `.webp`, `.ico`, `.woff2`. No token.",
+              "Панель", "`index.html` и все ассеты в `/static/` и `/assets/`; только `.html`, `.css`, "
+              "`.js`, `.json`, `.svg`, `.png`, `.webp`, `.ico`, `.woff2`. Без токена."),
     "docs": ("Agent documentation", "Markdown API manual (same text as `/api/docs`).",
              "Документация для агентов", "Markdown-справка по API (тот же текст в `/api/docs`)."),
     "agent_prompt": ("Agent prompt", "Ready-made system prompt and endpoint list.",

@@ -1,0 +1,291 @@
+/* All server interaction in one place.
+ *
+ * Views never call the API: they call a controller method and re-render from
+ * the store. That keeps the previous mixing of "fetch, then patch the DOM
+ * directly" out of the UI layer, and it makes every operation testable by
+ * reading one file.
+ */
+
+const POLL_MS = 6000;
+const EVENTS_MS = 12000;
+const REQUESTS_MS = 5000;
+
+const FULL_ACCESS_POLL_MS = 700;
+const WORKSPACE_POLL_MS = 900;
+
+export function createController({ store, api, i18n, toast }) {
+  let timers = [];
+
+  const t = (key, vars) => i18n.t(key, vars);
+  const state = () => store.get();
+
+  /* ------------------------------------------------------------ helpers */
+  function setConnection(connected, connectionError = '') {
+    store.update({ connected, connectionError });
+  }
+
+  function applyFullAccess(fullAccess) {
+    const armed = Boolean(fullAccess && fullAccess.armed);
+    store.update({
+      armed,
+      secondsRemaining: Number((fullAccess && fullAccess.seconds_remaining) || 0),
+      unlocked: armed || state().unlocked,
+    });
+  }
+
+  function applyPlatform(platform) {
+    if (!platform) return;
+    store.update({ platform });
+  }
+
+  /* ------------------------------------------------------------- pulling */
+  async function refreshQuick() {
+    const quick = await api.request('/api/quick');
+    if (quick.local_admin_url) api.setAdminUrl(quick.local_admin_url);
+    applyPlatform(quick.platform);
+    applyFullAccess(quick.full_access);
+    store.update({
+      capabilities: quick.capabilities || {},
+      tunnel: quick.tunnel || { mode: 'none', url: null },
+      phrase: quick.phrase || '',
+      version: quick.version || '',
+      limits: quick.limits || null,
+    });
+    setConnection(true);
+    return quick;
+  }
+
+  async function refreshQueue() {
+    const data = await api.request('/api/state');
+    const pending = (data.commands || []).filter(
+      (item) => item.status === 'pending' || item.status === 'executing',
+    );
+    store.update({ pending });
+    return pending;
+  }
+
+  async function refreshEvents() {
+    const data = await api.request('/api/events');
+    store.update({ events: data.events || [] });
+    return data.events || [];
+  }
+
+  async function refreshRequests() {
+    const data = await api.request('/api/requests?limit=300');
+    store.update({ requests: data.requests || [] });
+    return data.requests || [];
+  }
+
+  /** One full refresh; used at startup and by the polling loop. */
+  async function refreshAll() {
+    try {
+      await refreshQuick();
+      await refreshQueue();
+      return true;
+    } catch (error) {
+      setConnection(false, error.message);
+      return false;
+    }
+  }
+
+  function startPolling() {
+    timers.forEach((id) => clearInterval(id));
+    timers = [
+      setInterval(() => { refreshAll().catch(() => {}); }, POLL_MS),
+      setInterval(() => {
+        if (!state().connected) return;
+        refreshRequests().catch(() => {});
+      }, REQUESTS_MS),
+      setInterval(() => {
+        if (!state().connected) return;
+        refreshEvents().catch(() => {});
+      }, EVENTS_MS),
+    ];
+  }
+
+  function stopPolling() {
+    timers.forEach((id) => clearInterval(id));
+    timers = [];
+  }
+
+  /* ------------------------------------------------------------- session */
+  async function startSession() {
+    let token = state().token;
+    if (!token) {
+      const minted = await api.bootstrapToken();
+      if (minted) {
+        token = minted;
+        localStorage.setItem('nerveForgeToken', token);
+        store.update({ token });
+      }
+    }
+    return token;
+  }
+
+  function setToken(token) {
+    localStorage.setItem('nerveForgeToken', token);
+    store.update({ token });
+  }
+
+  async function forgetSession() {
+    store.update({ token: '' });
+    localStorage.removeItem('nerveForgeToken');
+    try { await api.request('/api/full-access/stop', { method: 'POST', body: {} }); } catch (_) { /* already off */ }
+    try { await api.admin('/yolo/config', { method: 'POST', body: { enabled: false } }); } catch (_) { /* old server */ }
+    toast(t('settings.forgot'));
+    await refreshAll();
+  }
+
+  /* -------------------------------------------------------------- access */
+  async function armFullAccess({ phrase, minutes }) {
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+      throw new Error(t('access.badMinutes'));
+    }
+    const expected = state().phrase;
+    if (expected && phrase !== expected) throw new Error(t('access.badPhrase'));
+    const result = await api.request('/api/full-access/config', {
+      method: 'POST',
+      body: { armed: true, duration_seconds: minutes * 60, confirmation: phrase },
+    });
+    applyFullAccess(result);
+    return result;
+  }
+
+  async function disarmFullAccess() {
+    const result = await api.request('/api/full-access/stop', { method: 'POST', body: {} });
+    applyFullAccess(result);
+    store.update({ jobRunning: false, unlocked: false });
+    return result;
+  }
+
+  /* ------------------------------------------------------------- console */
+  async function runCommand({ command, shell, cwd, timeout }) {
+    if (!state().armed) throw new Error(t('console.idle'));
+    if (!Number.isInteger(timeout) || timeout < 1 || timeout > 3600) {
+      throw new Error(t('console.badTimeout'));
+    }
+    const body = { command, timeout_seconds: timeout, shell };
+    if (cwd) body.cwd = cwd;
+    store.update({ jobRunning: true });
+    try {
+      const job = await api.request('/api/full-access/run', { method: 'POST', body });
+      return await waitForJob(job.id, (status) => {
+        store.update({ jobStatus: status });
+      });
+    } finally {
+      store.update({ jobRunning: false });
+    }
+  }
+
+  async function waitForJob(id, onStatus) {
+    let last = '';
+    for (;;) {
+      const job = await api.request('/api/full-access/jobs/' + encodeURIComponent(id));
+      if (job.status !== last) {
+        last = job.status;
+        onStatus(job);
+      }
+      if (!['queued', 'running'].includes(job.status)) return job;
+      await new Promise((resolve) => setTimeout(resolve, FULL_ACCESS_POLL_MS));
+    }
+  }
+
+  async function stopEverything() {
+    const result = await api.request('/api/full-access/stop', { method: 'POST', body: {} });
+    applyFullAccess(result);
+    store.update({ jobRunning: false });
+    return result;
+  }
+
+  /* --------------------------------------------------------------- tunnel */
+  async function switchTunnel(mode) {
+    await api.request('/api/tunnel/config', { method: 'POST', body: { mode } });
+    store.update({ tunnel: { ...state().tunnel, pending: true } });
+    // The tunnel process owns the provider, so the switch is queued there and
+    // applied by the process that can actually replace it; poll until it lands.
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const quick = await api.request('/api/quick');
+      const current = quick.tunnel || {};
+      if ((current.mode || 'none') === mode) {
+        store.update({ tunnel: current });
+        return current;
+      }
+    }
+    throw new Error(t('tunnel.failed', { error: 'timeout' }));
+  }
+
+  /* -------------------------------------------------------------- files */
+  function setUnlocked(unlocked) {
+    store.update({ unlocked });
+  }
+
+  async function toggleSandbox(enabled) {
+    const result = await api.admin('/yolo/config', { method: 'POST', body: { enabled } });
+    store.update({ unlocked: Boolean(result.enabled) });
+    return Boolean(result.enabled);
+  }
+
+  async function listFiles(path) {
+    const target = path || '.';
+    const data = await api.request('/api/workspace/list', { method: 'POST', body: { path: target } });
+    const entries = (data.result && data.result.entries) || [];
+    store.update({ cwd: target, entries });
+    return entries;
+  }
+
+  async function readFile(path) {
+    const data = await api.request('/api/workspace/read', { method: 'POST', body: { path } });
+    store.update({
+      openFile: path,
+      fileDirty: false,
+      fileStatus: `${data.result.bytes} B`,
+      fileContent: data.result.content,
+    });
+    return data.result;
+  }
+
+  function markDirty(dirty) {
+    store.update({ fileDirty: dirty, fileStatus: dirty ? t('files.dirty') : state().fileStatus });
+  }
+
+  async function writeFile(path, content) {
+    const data = await api.request('/api/workspace/write', {
+      method: 'POST', body: { path, content },
+    });
+    const backup = data.result && data.result.backup;
+    store.update({
+      fileDirty: false,
+      fileStatus: backup ? t('files.backup', { path: backup }) : t('files.saved'),
+    });
+    return data.result;
+  }
+
+  async function runSandbox(command) {
+    const job = await api.request('/api/workspace/run', {
+      method: 'POST', body: { command, timeout_seconds: 120 },
+    });
+    for (;;) {
+      const status = await api.request('/api/workspace/jobs/' + job.id);
+      if (!['queued', 'running'].includes(status.status)) return status;
+      await new Promise((resolve) => setTimeout(resolve, WORKSPACE_POLL_MS));
+    }
+  }
+
+  /* -------------------------------------------------------------- queue */
+  async function decide(id, action) {
+    await api.request(`/api/commands/${encodeURIComponent(id)}/${action}`, { method: 'POST', body: {} });
+    return refreshQueue();
+  }
+
+  return {
+    refreshQuick, refreshQueue, refreshEvents, refreshRequests, refreshAll,
+    startPolling, stopPolling,
+    startSession, setToken, forgetSession,
+    armFullAccess, disarmFullAccess,
+    runCommand, stopEverything,
+    switchTunnel,
+    setUnlocked, toggleSandbox, listFiles, readFile, markDirty, writeFile, runSandbox,
+    decide,
+  };
+}
