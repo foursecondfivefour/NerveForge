@@ -1,0 +1,129 @@
+"""One containment primitive shared by every path-accepting subsystem.
+
+Three modules used to re-implement "is this path inside an approved root?"
+with slightly different rules (``config_manager.allowed_config_path``,
+``admin_helper.safe_system_path``, ``workspace_manager.safe_path``). This module
+holds the single, strict implementation:
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+
+
+class PathEscape(ValueError):
+    """Raised when a path leaves its approved root or is malformed."""
+
+
+@dataclass(frozen=True)
+class PathPolicy:
+    """Declarative containment rules for one subsystem."""
+
+    relative_only: bool = False      # workspace-style: paths must be relative
+    forbid_symlinks: bool = True     # reject symlinked targets and parents
+    require_exists: bool = False     # target must already exist
+    must_be_file: bool = False       # target must be a regular file
+    reject_home: bool = True         # ``~`` never expands
+
+
+def _reject_unsafe_string(raw: object) -> str:
+    if not isinstance(raw, str) or not raw or "\x00" in raw:
+        raise PathEscape("path must be a non-empty string without NUL bytes")
+    if len(raw) > 4096:
+        raise PathEscape("path is too long")
+    return raw
+
+
+def contains_escape(raw: str) -> bool:
+    """Cheap syntactic check: ``~``, UNC, drive letters and ``..`` segments."""
+    text = raw.strip()
+    if text.startswith(("~", "\\\\", "//")):
+        return True
+    if _DRIVE_RE.match(text):
+        return True
+    return any(part == ".." for part in re.split(r"[\\/]+", text))
+
+
+def resolve_within(raw: str, root: Path, policy: PathPolicy | None = None) -> Path:
+    """Return ``root / raw`` after proving the result cannot leave ``root``.
+
+    Raises :class:`PathEscape` for malformed input, traversal, symlinks (when
+    forbidden) and for targets that violate ``policy``.
+    """
+    policy = policy or PathPolicy()
+    text = _reject_unsafe_string(raw)
+    if policy.reject_home and contains_escape(text):
+        raise PathEscape("path must not use ~, drive letters, UNC prefixes or .. segments")
+
+    root = Path(root)
+    candidate = Path(text)
+    if policy.relative_only:
+        if candidate.is_absolute() or getattr(candidate, "drive", ""):
+            raise PathEscape("only relative paths are allowed")
+    elif not candidate.is_absolute():
+        raise PathEscape("path must be absolute")
+
+    if policy.relative_only:
+        target = root / candidate
+        expected_parent = root.resolve()
+    else:
+        target = candidate
+        expected_parent = root
+
+    if policy.forbid_symlinks:
+        _assert_no_symlinks(target, root if not policy.relative_only else expected_parent)
+
+    resolved_root = Path(root).resolve()
+    try:
+        resolved = target.resolve(strict=False)
+    except OSError as e:  # pragma: no cover - unusual filesystems
+        raise PathEscape(f"cannot resolve path: {e}") from e
+    if resolved != resolved_root and resolved_root not in resolved.parents:
+        raise PathEscape("path escapes its approved root")
+
+    if policy.require_exists and not target.exists():
+        raise PathEscape("path does not exist")
+    if policy.must_be_file and target.exists() and not target.is_file():
+        raise PathEscape("target must be a regular file")
+    return target
+
+
+def _assert_no_symlinks(target: Path, stop: Path) -> None:
+    """Walk from ``stop`` down to ``target`` rejecting symlink components."""
+    try:
+        if target.exists() and target.is_symlink():
+            raise PathEscape("symlinks are not allowed here")
+        current = target.parent
+        stop = Path(stop)
+        seen = 0
+        while True:
+            if current.exists() and current.is_symlink():
+                raise PathEscape("symlink in path")
+            if current == stop or current.parent == current or seen > 200:
+                break
+            current = current.parent
+            seen += 1
+    except OSError as e:  # pragma: no cover - permission edge cases
+        raise PathEscape(f"cannot inspect path: {e}") from e
+
+
+def is_within(path: Path, root: Path) -> bool:
+    """True when ``path`` (already resolved) lives inside ``root``."""
+    try:
+        path.resolve(strict=False).relative_to(Path(root).resolve())
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def same_device(path: Path, root: Path) -> bool:
+    """Guard against mounts crossing into another filesystem (used by edits)."""
+    try:
+        return os.stat(path).st_dev == os.stat(root).st_dev
+    except OSError:
+        return True
