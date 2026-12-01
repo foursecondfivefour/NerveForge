@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Generate ``docs/API.md`` and ``docs/ru/API.md`` from the live route table.
+
+The route table is imported from the package, so the documents cannot drift
+from the code: a route added without a description shows up as a TODO, and a
+route removed from the code disappears on the next run. English is generated
+first (the default document), Russian second.
+
+Usage:
+    python3 scripts/gen_api_doc.py           # rewrite both documents
+    python3 scripts/gen_api_doc.py --check   # fail if either document is stale
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+DOC_EN = ROOT / "docs" / "API.md"
+DOC_RU = ROOT / "docs" / "ru" / "API.md"
+
+SWITCHER_EN = "**English** · [Русский](ru/API.md)"
+SWITCHER_RU = "[English](../API.md) · **Русский**"
+
+# route name -> (English title, English description, Russian title, Russian description)
+DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
+    "panel": ("Panel", "`index.html`, `app.css`, `app.js`, logo. No token.", "Панель",
+              "`index.html`, `app.css`, `app.js`, логотип. Без токена."),
+    "docs": ("Agent documentation", "Markdown API manual (same text as `/api/docs`).",
+             "Документация для агентов", "Markdown-справка по API (тот же текст в `/api/docs`)."),
+    "agent_prompt": ("Agent prompt", "Ready-made system prompt and endpoint list.",
+                     "Промпт для агента", "Готовый системный промпт и список эндпоинтов."),
+    "health": ("Liveness probe", "`{\"ok\": true}`; used by the tunnel at startup.",
+               "Проверка живости", "`{\"ok\": true}`; используется туннелем при старте."),
+    "limits_get": ("Read limits", "Current command/output/body limits.",
+                   "Читать лимиты", "Текущие лимиты команд/вывода/тела."),
+    "limits_set": ("Set limits", "`max_command_mb`, `max_output_mb`, `max_body_mb`; 0 and `false` are rejected.",
+                   "Задать лимиты", "`max_command_mb`, `max_output_mb`, `max_body_mb`; 0 и `false` отклоняются."),
+    "quick": ("State summary", "Platform, shells, tunnel, full access, limits, upload allowlist, "
+                               "`local_admin_url`, `phrase`.",
+              "Сводка состояния", "Платформа, оболочки, туннель, полный доступ, лимиты, allowlist "
+                                   "загрузок, `local_admin_url`, `phrase`."),
+    "tunnel": ("Tunnel state", "`mode`, `url`, `updated_at`, `pending` (a request is queued), `last_error`.",
+               "Состояние туннеля", "`mode`, `url`, `updated_at`, `pending` (есть неприменённая заявка), `last_error`."),
+    "tunnel_config": ("Switch tunnel", "`{\"mode\": \"cloudflared\"|\"tailscale\"|\"none\"}`. Answers `202`: the "
+                                       "process that owns the tunnel applies the request.",
+                      "Переключить туннель", "`{\"mode\": \"cloudflared\"|\"tailscale\"|\"none\"}`. Отвечает `202`: "
+                                             "заявку применяет процесс, владеющий туннелем."),
+    "events": ("Events", "Ring buffer of upload and configuration events.",
+               "События", "Кольцевой буфер событий загрузок и конфигураций."),
+    "requests": ("HTTP journal", "Recent requests, `?limit=` up to 1000.",
+                 "Журнал HTTP", "Последние запросы, `?limit=` до 1000."),
+    "state": ("Queue state", "Approval queue and the YOLO/full-access flags.",
+              "Состояние очереди", "Очередь подтверждений, флаги YOLO/полного доступа."),
+    "system_report": ("System report", "OS, shells, sandbox, configuration paths.",
+                      "Отчёт о системе", "ОС, оболочки, песочница, пути конфигураций."),
+    "configs": ("Configuration snapshots", "State of the systemd/autostart monitor.",
+                "Снапшоты конфигураций", "Состояние монитора systemd/autostart."),
+    "configs_scan": ("Rescan configurations", "Creates or updates the baseline and returns the drift.",
+                     "Пересканировать конфигурации", "Создаёт или обновляет baseline и возвращает дрейф."),
+    "commands_queue": ("Command request", "`{\"command\": \"...\"}`; waits for approval in the panel.",
+                       "Заявка на команду", "`{\"command\": \"...\"}`; ждёт подтверждения в панели."),
+    "plans_queue": ("Plan request", "A list of steps, each approved separately.",
+                    "Заявка на план", "Список шагов, каждый подтверждается отдельно."),
+    "command_approve": ("Approve command", "`POST /api/commands/<id>/approve`.",
+                        "Подтвердить команду", "`POST /api/commands/<id>/approve`."),
+    "command_reject": ("Reject command", "`POST /api/commands/<id>/reject`.",
+                       "Отклонить команду", "`POST /api/commands/<id>/reject`."),
+    "command_get": ("Command status", "`GET /api/commands/<id>`.",
+                    "Статус команды", "`GET /api/commands/<id>`."),
+    "workspace_job": ("Workspace job status", "`GET /api/workspace/jobs/<id>`, only with the sandbox unlocked.",
+                      "Статус задачи workspace", "`GET /api/workspace/jobs/<id>`, только при разблокированной песочнице."),
+    "config_edit": ("Edit configuration", "Requires approval; checks the file hash and symlink races.",
+                    "Правка конфигурации", "Требует подтверждения; проверяет хеш файла и symlink-гонки."),
+    "system_action": ("System action", "`restart`/`enable`/`disable` a unit; approval queue only.",
+                      "Системное действие", "`restart`/`enable`/`disable` юнита; только через очередь подтверждений."),
+    "yolo_run": ("Sandboxed run", "Runs a command inside the `bwrap` sandbox of the workspace root.",
+                 "Запуск в песочнице", "Команда внутри `bwrap`-песочницы корня workspace."),
+    "full_access_state": ("Full access state", "`armed`, remaining timer, active job.",
+                          "Состояние полного доступа", "`armed`, остаток таймера, активная задача."),
+    "full_access_config": ("Arm/disarm full access", "`armed`, `duration_seconds`, `confirmation` (passphrase).",
+                           "Включить/выключить полный доступ", "`armed`, `duration_seconds`, `confirmation` (кодовая фраза)."),
+    "full_access_stop": ("Immediate stop", "Kills every full-access process tree.",
+                         "Немедленная остановка", "Гасит все деревья процессов полного доступа."),
+    "full_access_run": ("Full-access command", "`command`, `timeout_seconds`, `sudo`, `shell`, `cwd`; answers `202`.",
+                        "Команда полного доступа", "`command`, `timeout_seconds`, `sudo`, `shell`, `cwd`; отвечает `202`."),
+    "full_access_job": ("Full-access job status", "`GET /api/full-access/jobs/<id>` (alias `/api/uzhas/jobs/<id>`).",
+                        "Статус задачи полного доступа", "`GET /api/full-access/jobs/<id>` (алиас `/api/uzhas/jobs/<id>`)."),
+    "workspace": ("File operations", "`list`, `read`, `write`, `run` under `/api/workspace/`.",
+                  "Файловые операции", "`list`, `read`, `write`, `run` по префиксу `/api/workspace/`."),
+    "public_upload": ("Public upload", "No token, create-only: 64 KiB, extension allowlist, 5/min and 30/hour.",
+                      "Публичная загрузка", "Без токена, только создание: 64 КиБ, allowlist расширений, 5/мин и 30/час."),
+    "public_preflight": ("CORS preflight", "`OPTIONS` for public uploads (CORS lives here only).",
+                         "CORS-предпроверка", "`OPTIONS` для публичных загрузок (CORS только здесь)."),
+}
+
+SECTIONS = (
+    ("Panel and self-documentation", "Панель и самодокументирование",
+     ("panel", "docs", "agent_prompt", "health")),
+    ("State and limits", "Состояние и лимиты",
+     ("quick", "limits_get", "limits_set", "state", "events", "requests", "system_report")),
+    ("Tunnel", "Туннель", ("tunnel", "tunnel_config")),
+    ("Configurations and system actions", "Конфигурации и системные действия",
+     ("configs", "configs_scan", "config_edit", "system_action")),
+    ("Approval queue", "Очередь подтверждений",
+     ("commands_queue", "plans_queue", "command_approve", "command_reject", "command_get")),
+    ("Full access (UZHAS)", "Полный доступ (У.Ж.А.С.)",
+     ("full_access_state", "full_access_config", "full_access_run", "full_access_job", "full_access_stop")),
+    ("Workspace and sandbox", "Workspace и песочница",
+     ("workspace", "workspace_job", "yolo_run")),
+    ("Public upload", "Публичная загрузка", ("public_upload", "public_preflight")),
+)
+
+HEADER_EN = """# NerveForge API (generated)
+
+{switcher}
+
+> This file is produced by `python3 scripts/gen_api_doc.py` from the live route
+> table (`src/nerveforge/http/router.py`). Do not edit it by hand: CI fails when
+> the document drifts from the code (`python3 scripts/gen_api_doc.py --check`).
+
+Every protected route requires `Authorization: Bearer <TOKEN>`. Without a token
+only the panel, `/api/health`, `/api/docs`, `/llms.txt`, `/api/agent-prompt` and
+the public uploads are reachable. Bodies are JSON objects; errors are
+`{{"error": "..."}}` with a `400`/`401`/`403`/`404`/`405`/`409`/`429` status.
+
+"""
+
+HEADER_RU = """# NerveForge API (сгенерировано)
+
+{switcher}
+
+> Файл создан `python3 scripts/gen_api_doc.py` из живой таблицы маршрутов
+> (`src/nerveforge/http/router.py`). Не редактируйте вручную: CI падает,
+> если документ расходится с кодом (`python3 scripts/gen_api_doc.py --check`).
+
+Все защищённые маршруты требуют заголовок `Authorization: Bearer <TOKEN>`.
+Без токена доступны только панель, `/api/health`, `/api/docs`, `/llms.txt`,
+`/api/agent-prompt` и публичные загрузки. Тело — JSON-объект, ошибки —
+`{{"error": "..."}}` с кодом `400`/`401`/`403`/`404`/`405`/`409`/`429`.
+
+"""
+
+COLUMNS = {
+    "en": ("| Method | Path | Token | Purpose |\n|---|---|---|---|\n", "No", "Not described"),
+    "ru": ("| Метод | Путь | Токен | Назначение |\n|---|---|---|---|\n", "нет", "Не описано"),
+}
+
+
+def _paths(route) -> str:
+    parts = list(route.exact) + [f"{p}*" for p in route.prefixes]
+    if route.pattern is not None:
+        parts.append(route.pattern.pattern)
+    return ", ".join(f"`{p}`" for p in parts) or "—"
+
+
+def _row(route, lang: str) -> str:
+    entries = DESCRIPTIONS.get(route.name)
+    if entries is None:
+        title, description = "TODO", "" if lang == "en" else "TODO: описать маршрут"
+    elif lang == "en":
+        title, description = entries[0], entries[1]
+    else:
+        title, description = entries[2], entries[3]
+    methods = "/".join(route.methods)
+    token = COLUMNS[lang][1] if route.public else "Bearer"
+    note = f"**{title}.** {description}" if description else f"**{title}.**"
+    return f"| `{methods}` | {_paths(route)} | {token} | {note} |"
+
+
+def render(table, lang: str = "en") -> str:
+    index = 0 if lang == "en" else 1
+    header = (HEADER_EN if lang == "en" else HEADER_RU).format(
+        switcher=SWITCHER_EN if lang == "en" else SWITCHER_RU)
+    columns = COLUMNS[lang][0]
+    by_name = {route.name: route for route in table.routes}
+    used: set[str] = set()
+    chunks = [header]
+    for titles in SECTIONS:
+        names = titles[2] if isinstance(titles[2], tuple) else titles[2:]
+        rows = [by_name[name] for name in names if name in by_name]
+        if not rows:
+            continue
+        used.update(route.name for route in rows)
+        chunks.append(f"## {titles[index]}\n\n{columns}"
+                      + "\n".join(_row(route, lang) for route in rows) + "\n\n")
+    leftovers = [route for route in table.routes if route.name not in used]
+    if leftovers:
+        chunks.append(f"## {COLUMNS[lang][2]}\n\n{columns}"
+                      + "\n".join(_row(route, lang) for route in leftovers) + "\n\n")
+    return "".join(chunks)
+
+
+def build(lang: str = "en") -> str:
+    from nerveforge.http.app import build_routes_only
+
+    return render(build_routes_only(), lang)
+
+
+def _targets() -> tuple[tuple[Path, str], ...]:
+    return ((DOC_EN, "en"), (DOC_RU, "ru"))
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Generate docs/API.md and docs/ru/API.md")
+    parser.add_argument("--check", action="store_true", help="fail when a generated document is stale")
+    args = parser.parse_args(argv)
+
+    stale = []
+    for path, lang in _targets():
+        text = build(lang)
+        if args.check:
+            current = path.read_text(encoding="utf-8") if path.exists() else ""
+            if current != text:
+                stale.append(path.relative_to(ROOT))
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+            print(f"{path.relative_to(ROOT)}: обновлён ({len(text.splitlines())} строк)")
+    if args.check:
+        if stale:
+            for path in stale:
+                print(f"{path} устарел: запустите python3 scripts/gen_api_doc.py", file=sys.stderr)
+            return 1
+        print("docs/API.md и docs/ru/API.md соответствуют маршрутам")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
