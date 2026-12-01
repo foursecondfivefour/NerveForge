@@ -97,6 +97,9 @@ class EnsureRootTests(PosixCase):
         with patch.object(ws, "ROOT", nested):
             created = ws.ensure_root()
         self.assertTrue(created.is_dir())
+        if os.name == "nt":
+            # chmod on Windows only toggles the read-only bit; there is no 0700.
+            self.skipTest("POSIX permission bits")
         self.assertEqual(stat.S_IMODE(created.stat().st_mode), 0o700)
 
     def test_a_good_root_is_returned(self):
@@ -434,14 +437,22 @@ class UploadTests(PosixCase):
         body = ws.create_public_asset("tool.py", "print('hi')")
         self.assertEqual(body["path"], "tool.py")
         self.assertEqual(body["bytes"], len("print('hi')"))
+        if os.name == "nt":
+            self.skipTest("POSIX permission bits")
         self.assertEqual(stat.S_IMODE((self.root / "tool.py").stat().st_mode), 0o600)
 
     def test_a_write_failure_leaves_no_partial_file(self):
         """`os.fdopen` is patched, so the invalid Windows handle never reaches
         the OS; the platform is pinned because Windows otherwise refuses the
         name before the write is attempted at all."""
+        def fail_after_close(fd, *args, **kwargs):
+            # Close first: Windows refuses to unlink a file with an open handle,
+            # and the point of the test is the cleanup, not the leak.
+            os.close(fd)
+            raise OSError("disk full")
+
         with patch.object(ws.host, "is_windows", return_value=False), \
-             patch.object(ws.os, "fdopen", side_effect=OSError("disk full")):
+             patch.object(ws.os, "fdopen", side_effect=fail_after_close):
             with self.assertRaises(OSError):
                 ws.create_public_asset("partial.py", "x")
         self.assertFalse((self.root / "partial.py").exists())

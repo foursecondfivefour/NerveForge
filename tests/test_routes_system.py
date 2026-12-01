@@ -43,7 +43,9 @@ class StaticFileTests(unittest.TestCase):
                 found = self.resolve(relative)
                 self.assertIsNotNone(found)
                 target, content_type = found
-                self.assertEqual(target, self.root / relative)
+                # resolve() because Windows expands 8.3 names (RUNNER~1), so
+                # the returned path is not string-equal to the input.
+                self.assertEqual(target, (self.root / relative).resolve())
                 self.assertIn(expected, content_type)
 
     def test_a_leading_slash_is_tolerated(self):

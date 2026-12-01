@@ -86,6 +86,8 @@ class HardwareReportTests(ReportCase):
         # `inxi` presence is a machine detail: pin it so the branch under test
         # is the read-only fallback, not whatever the runner happens to have.
         with patch.object(cfg.shutil, "which", return_value=None), \
+             patch.object(cfg.subprocess, "run",
+                          return_value=completed(0, "CPU: ok")), \
              patch.object(cfg, "_run_report",
                           return_value={"return_code": 0, "output": "x"}):
             report = cfg.hardware_report()
@@ -257,11 +259,20 @@ class BackupTests(unittest.TestCase):
                          "MINT_BRIDGE_NEW_FILE\n")
 
     def test_two_backups_do_not_collide(self):
-        # A POSIX-shaped name: the backup filename embeds the stamped path, and
-        # "C:" is not a legal character in a Windows filename.
+        """Same target, same second: the name must still be unique, or the
+        second backup silently overwrites the first.
+
+        A POSIX-shaped target keeps the "C:" of a temp path out of the filename,
+        which Windows would reject.
+        """
         target = PurePosixPath("/etc/x.conf")
         one = cfg.backup_path(target, "a")
-        two = cfg.backup_path(target, "b")
+        # Collapse the nanosecond component the way two calls in one clock tick
+        # would: time_ns is the only part that can repeat.
+        with patch.object(cfg, "time") as fake_time:
+            fake_time.strftime.return_value = "20260101-120000"
+            fake_time.time_ns.return_value = 1
+            two = cfg.backup_path(target, "b")
         self.assertNotEqual(one, two)
 
 

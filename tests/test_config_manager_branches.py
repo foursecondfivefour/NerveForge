@@ -409,6 +409,8 @@ class ReportTests(unittest.TestCase):
             argv_seen.append(argv)
             return completed(0, "$ " + " ".join(argv))
 
+        # The fallback runs uname/lscpu/free/lsblk, which do not exist on Windows:
+        # the seam has to be subprocess, not the platform.
         with patch.object(cm.host, "is_windows", return_value=False), \
              patch.object(cm.shutil, "which", return_value=None), \
              patch.object(cm.subprocess, "run", side_effect=fake_run):

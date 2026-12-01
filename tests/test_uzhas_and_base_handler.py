@@ -49,7 +49,7 @@ class ResolveExecutableTests(unittest.TestCase):
         with patch.object(uzhas.shutil, "which", return_value=None), \
              patch.object(Path, "is_file", autospec=True,
                           side_effect=lambda self: self.as_posix() == termux.as_posix()):
-            self.assertEqual(uzhas._resolve_executable("bash"),
+            self.assertEqual(Path(uzhas._resolve_executable("bash")).as_posix(),
                              "/data/data/com.termux/files/usr/bin/bash")
 
     def test_a_standard_bin_directory_is_searched_last(self):
@@ -57,7 +57,8 @@ class ResolveExecutableTests(unittest.TestCase):
         with patch.object(uzhas.shutil, "which", return_value=None), \
              patch.object(Path, "is_file", autospec=True,
                           side_effect=lambda self: self.as_posix() == zsh.as_posix()):
-            self.assertEqual(uzhas._resolve_executable("zsh"), "/usr/bin/zsh")
+            self.assertEqual(Path(uzhas._resolve_executable("zsh")).as_posix(),
+                             "/usr/bin/zsh")
 
     def test_an_absent_shell_is_named_in_the_error(self):
         with patch.object(uzhas.shutil, "which", return_value=None), \
