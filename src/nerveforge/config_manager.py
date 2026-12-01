@@ -184,10 +184,12 @@ def backup_path(path: Path, content: str | None) -> str:
     stamp = time.strftime('%Y%m%d-%H%M%S')
     digest = hashlib.sha256(str(path).encode()).hexdigest()[:10]
     dest = base / f'{stamp}-{time.time_ns()}-{digest}-{path.name}.bak'
+    # newline='' keeps the backup byte-identical to what was read: Windows would
+    # otherwise rewrite \n as \r\n and the backup would not match its source.
     if content is None:
-        dest.write_text('MINT_BRIDGE_NEW_FILE\n', encoding='utf-8')
+        dest.write_text('MINT_BRIDGE_NEW_FILE\n', encoding='utf-8', newline='')
     else:
-        dest.write_text(content, encoding='utf-8')
+        dest.write_text(content, encoding='utf-8', newline='')
     paths.secure_chmod(dest, 0o600)
     return str(dest)
 

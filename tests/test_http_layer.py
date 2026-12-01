@@ -217,6 +217,12 @@ class ImportSideEffectTests(unittest.TestCase):
             env = dict(os.environ, HOME=home)
             env.pop("XDG_CONFIG_HOME", None)
             env.pop("XDG_DATA_HOME", None)
+            # Path.home() reads USERPROFILE on Windows and HOME elsewhere; without
+            # both the child writes the token into the real profile directory.
+            env["USERPROFILE"] = home
+            env["HOMEDRIVE"], env["HOMEPATH"] = os.path.splitdrive(home)
+            env["APPDATA"] = str(Path(home) / "AppData" / "Roaming")
+            env["LOCALAPPDATA"] = str(Path(home) / "AppData" / "Local")
             src = str(Path(__file__).resolve().parents[1] / "src")
             result = subprocess.run(
                 [sys.executable, "-c",
@@ -236,6 +242,12 @@ class ImportSideEffectTests(unittest.TestCase):
             env = dict(os.environ, HOME=home)
             env.pop("XDG_CONFIG_HOME", None)
             env.pop("XDG_DATA_HOME", None)
+            # Path.home() reads USERPROFILE on Windows and HOME elsewhere; without
+            # both the child writes the token into the real profile directory.
+            env["USERPROFILE"] = home
+            env["HOMEDRIVE"], env["HOMEPATH"] = os.path.splitdrive(home)
+            env["APPDATA"] = str(Path(home) / "AppData" / "Roaming")
+            env["LOCALAPPDATA"] = str(Path(home) / "AppData" / "Local")
             src = str(Path(__file__).resolve().parents[1] / "src")
             script = (
                 f"import sys; sys.path.insert(0, {src!r})\n"
@@ -249,7 +261,12 @@ class ImportSideEffectTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("True True True", result.stdout)
             token_file = Path(home) / ".config" / "nerveforge" / "token"
-            self.assertTrue(token_file.is_file())
+            if os.name == "nt":
+                token_file = Path(env["APPDATA"]) / "NerveForge" / "token"
+            self.assertTrue(token_file.is_file(), token_file)
+            if os.name == "nt":
+                return  # Windows ACLs are inherited; POSIX mode bits do not apply
+
             self.assertEqual(token_file.stat().st_mode & 0o777, 0o600)
 
 
@@ -391,7 +408,11 @@ class SafePathBoundaryTests(unittest.TestCase):
 
     def test_nested_paths_stay_inside_root(self):
         target = self.ws.safe_path("sub/dir/file.txt")
-        self.assertTrue(str(target).startswith(str(self.root.resolve())))
+        # Compare resolved paths rather than string prefixes: Windows returns
+        # backslashes and may shorten temp paths to 8.3 names, so startswith on
+        # the raw strings fails even when the file is inside the root.
+        self.assertEqual(target.resolve().relative_to(self.root.resolve()),
+                         Path("sub") / "dir" / "file.txt")
 
     def test_symlink_escape_is_rejected_or_contained(self):
         import os

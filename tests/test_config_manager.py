@@ -72,9 +72,11 @@ class ApplyEditTests(unittest.TestCase):
         new_text = VALID_UNIT.replace("Demo", "New")
         result = cfg.apply_edit(str(target), new_text, old_hash)
         self.assertTrue(result["backup"])
-        self.assertEqual(target.read_text(encoding="utf-8"), new_text)
+        self.assertEqual(target.read_bytes().decode("utf-8"), new_text)
         backup = Path(result["backup"])
-        self.assertEqual(backup.read_text(encoding="utf-8"), VALID_UNIT)
+        # newline="" reads the bytes as stored, so CRLF on Windows still compares
+        # equal to the logical text the test wrote.
+        self.assertEqual(backup.read_bytes().decode("utf-8").replace("\r\n", "\n"), VALID_UNIT)
         if cfg.os.name != "nt":
             self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
 
@@ -92,7 +94,8 @@ class ApplyEditTests(unittest.TestCase):
         new_text = VALID_UNIT.replace("Demo", "New")
         result = cfg.apply_edit(str(target), new_text, old_hash)
         self.assertEqual(result["write"]["bytes"], len(new_text.encode("utf-8")))
-        self.assertEqual(Path(result["backup"]).read_text(encoding="utf-8"), VALID_UNIT)
+        self.assertEqual(Path(result["backup"]).read_bytes().decode("utf-8").replace("\r\n", "\n"),
+                         VALID_UNIT)
 
     def test_apply_edit_detects_hash_conflict(self):
         self._write("race.service", VALID_UNIT)
