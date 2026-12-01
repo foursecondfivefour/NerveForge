@@ -4,6 +4,27 @@
 
 ## Unreleased
 
+### Coverage, third pass: 94% -> 98%
+
+**1270 tests** (was 907). Uncovered lines: 217 -> 56 over 3637 statements.
+
+This pass went after whole files rather than branches. Eight modules that sat
+at 88-95% are now at or near 100%: `public_upload.py`, `tunnel/commands.py`,
+`tunnel/manager.py`, `http/routes/system.py` (89% -> 98%), `core/upload.py`,
+`core/audit.py`, `core/safe_path.py` and `routes/full_access.py`. Three more
+reached 100% outright: `services/full_access.py`, `paths.py`, `platform_support.py`.
+
+The tests found one real bug, and it was in a message rather than a mechanism:
+an absolute path handed to the workspace guard was refused with the English
+"only relative paths are allowed" while every sibling rule answers in Russian.
+The helper produces that string; `workspace_manager.safe_path` rewrites the
+known ones and did not match this one, because it looked for "absolute" and the
+text says "relative". The panel would have shown two languages for one rule.
+
+What is left is mostly defensive code: `except OSError: pass` around best-effort
+cleanup, Windows-only reparse-point checks, and the `# pragma: no cover` guards
+that assert a condition the layers above already enforce.
+
 ### Coverage, continued: 78% -> 94%
 
 The second pass went after the paths that only run on somebody else's machine:

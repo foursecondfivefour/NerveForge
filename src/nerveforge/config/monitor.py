@@ -7,7 +7,6 @@ import threading
 import time
 from pathlib import Path
 
-from .. import config_manager as cfg
 from .. import paths
 from ..core.logging_setup import get_logger
 
@@ -15,12 +14,23 @@ logger = get_logger("config.monitor")
 MAX_EVENTS = 200
 
 
+def _default_scan() -> dict:
+    """The real snapshot scan, imported late.
+
+    `config_manager` re-exports ConfigMonitor for backwards compatibility, so a
+    module-level import here would be a cycle: `import nerveforge.config` would
+    fail for anyone who touches it first.
+    """
+    from ..config_manager import scan_snapshot
+    return scan_snapshot()
+
+
 class ConfigMonitor:
     """Tracks file hashes and records added/changed/removed config files."""
 
     def __init__(self, scan_fn=None, state_path: Path | None = None):
         self.path = Path(state_path or (paths.data_dir() / "config-monitor.json"))
-        self.scan_fn = scan_fn or cfg.scan_snapshot
+        self.scan_fn = scan_fn or _default_scan
         self.lock = threading.Lock()
         self.snapshot: dict = {}
         self.events: list[dict] = []

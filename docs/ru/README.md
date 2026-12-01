@@ -180,10 +180,10 @@ bash setup_termux.sh
 
 ## 🧪 Тестирование и качество кода
 
-Репозиторий покрыт полным набором из **907 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
+Репозиторий покрыт полным набором из **1270 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
 
 ```bash
-# Запуск 907 unit-тестов
+# Запуск 1270 unit-тестов
 python3 -m unittest discover -s tests -v
 
 # Проверка байткода Python
@@ -247,7 +247,7 @@ nerveforge/
 │   ├── uzhas_manager.py          # Универсальный запуск команд в любой оболочке
 │   └── workspace_manager.py      # Файловые операции, песочница bwrap, публичные загрузки
 ├── static/                       # Ассеты веб-панели (HTML, CSS, JS)
-├── tests/                        # Набор unit-тестов (907 тестов)
+├── tests/                        # Набор unit-тестов (1270 тестов)
 ├── pyproject.toml                # Стандарт сборки PEP 517/518
 ├── run.py                        # Точка входа для запуска на месте
 ├── setup.sh                      # Установщик для Linux Mint / Ubuntu
