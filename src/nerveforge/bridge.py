@@ -225,10 +225,18 @@ def make_handler(context: AppContext | None = None):
 Handler = make_handler(app)
 
 
-def make_admin_handler(context: AppContext | None = None):
+def make_admin_handler(context: AppContext | None = None, panel_origins=None):
+    """Loopback admin listener, reachable from the panel on the main port.
+
+    The panel is served from :8766 and calls this listener on :8767. Browsers
+    enforce ``connect-src`` before a request is even sent, so without the panel
+    origin listed here the token bootstrap is blocked and every API call that
+    follows is ``unauthorized``.
+    """
     context = context or app
+    origins = tuple(panel_origins if panel_origins is not None else LOCAL_ADMIN_ORIGINS)
     return type("RuntimeAdminHandler", (_BaseAdminHandler,),
-                {"app": context, "token": context.token})
+                {"app": context, "token": context.token, "connect_sources": origins})
 
 
 LocalAdminHandler = make_admin_handler(app)

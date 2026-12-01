@@ -46,8 +46,10 @@ class ApiDocTests(unittest.TestCase):
         from nerveforge.http.app import build_routes_only
 
         public = {route.name for route in build_routes_only().routes if route.public}
+        # admin_hint is public on purpose: it discloses the loopback port, which
+        # the docs already print, and never the token.
         self.assertLessEqual(public, {"panel", "docs", "agent_prompt", "health",
-                                      "public_upload", "public_preflight"})
+                                      "public_upload", "public_preflight", "admin_hint"})
         # The drop box is public, everything that can read or change state is not.
         self.assertNotIn("workspace", public)
         self.assertNotIn("full_access_run", public)

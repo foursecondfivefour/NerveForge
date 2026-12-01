@@ -4,6 +4,32 @@
 
 ## Unreleased
 
+### Fixed: `unauthorized` on a fresh browser, and a rewritten Windows installer
+
+- **The panel can obtain its own token again.** The token comes from the
+  loopback listener, and the panel learned that listener's address from
+  `/api/quick` — which itself requires the token. On a browser with nothing in
+  storage the first bootstrap therefore went to the empty base (a 404 on the
+  same origin), the token was never fetched, and every request afterwards was
+  `401 unauthorized`. Entering `yesiknow` looked like a rejected passphrase; it
+  was a missing token. Two fixes: `GET /api/admin-hint` publishes the listener
+  address on a public route (a port, never the token), and the bootstrap tries
+  every route instead of assuming the first one works. A 401 now says what to do
+  and points at Settings instead of reporting `unauthorized`.
+- **`connect-src` no longer blocks the admin call.** The strict policy applied
+  to both listeners, so the panel on `:8766` was not allowed to call `:8767` at
+  all. Each listener now states the extra origins it accepts; the panel policy
+  is unchanged, and the admin policy lists only the panel.
+- **Arming falls back, verification does not.** `POST /full-access/config` goes
+  to the loopback listener first; if that listener is unreachable the same-origin
+  route is used. A rejection of the token itself is reported, never retried.
+- **`setup_windows.ps1` rewritten.** It is now a sequence of small functions, one
+  per concern (admin notice, Python, tunnel, workspace, summary), each of which
+  either reports what it found or names the reason it stopped. New
+  `-InstallTunnel`, `-TunnelMode` and `-NoStart` switches; `cloudflared` and
+  Tailscale can be installed through winget after an explicit answer, which is
+  the step the old script only mentioned in a warning.
+
 ### Fixed: the panel's tunnel switch and the missing passphrase
 
 - **The tunnel switch no longer looks dead.** Choosing Cloudflare or Tailscale

@@ -19,6 +19,7 @@ the public uploads are reachable. Bodies are JSON objects; errors are
 | `GET` | `/llms.txt`, `/api/docs`, `/docs` | No | **Agent documentation.** Markdown API manual (same text as `/api/docs`). |
 | `GET` | `/api/agent-prompt` | No | **Agent prompt.** Ready-made system prompt and endpoint list. |
 | `GET` | `/api/health` | No | **Liveness probe.** `{"ok": true}`; used by the tunnel at startup. |
+| `GET` | `/api/admin-hint` | No | **Admin listener address.** `local_admin_url` of the loopback listener. Public, and says nothing about the token: the panel needs the address before it can ask for one. |
 
 ## State and limits
 

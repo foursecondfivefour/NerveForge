@@ -280,19 +280,136 @@ class TunnelAndPhraseUsabilityTests(unittest.TestCase):
             self.assertIn(f"'{key}'", self.js, key)
 
 
+class BootstrapAndAdminAccessTests(unittest.TestCase):
+    """A fresh browser must be able to obtain a token on its own.
+
+    The panel used to bootstrap from a base URL that only /api/quick fills in,
+    and /api/quick needs the token. The first attempt went to the empty base
+    (same-origin :8766/bootstrap, a 404), and every request after it was
+    ``unauthorized`` — which the operator saw as "my passphrase is rejected".
+    """
+
+    def setUp(self):
+        self.api = (STATIC / "ui" / "core" / "api.js").read_text(encoding="utf-8")
+        self.shell = (STATIC / "ui" / "shell.js").read_text(encoding="utf-8")
+        self.controller = (STATIC / "ui" / "core" / "controller.js").read_text(encoding="utf-8")
+
+    def test_bootstrap_uses_a_public_hint_route(self):
+        self.assertIn("/api/admin-hint", self.api)
+        self.assertIn("local_admin_url", self.api)
+
+    def test_bootstrap_tries_more_than_one_route(self):
+        body = self.api.split("async bootstrapToken()", 1)[1].split("return '';", 1)[0]
+        self.assertGreaterEqual(body.count("attempts.push"), 2,
+                                "one route is not enough: the listener may be unreachable")
+
+    def test_panel_does_not_pick_a_port_itself(self):
+        self.assertNotRegex(self.api, r"127\.0\.0\.1:\d+")
+        self.assertIn("local_admin_url", self.api, "the server owns the address")
+
+    def test_unauthorized_is_explained_and_points_at_settings(self):
+        self.assertIn("describeUnauthorized", self.api)
+        self.assertIn("auth.unauthorized", self.api)
+        self.assertIn("auth.tokenMissing", self.shell)
+
+    def test_arming_falls_back_when_the_admin_listener_is_unreachable(self):
+        body = self.controller.split("async function postFullAccess", 1)[1].split("async function arm", 1)[0]
+        self.assertIn("api.admin", body)
+        self.assertIn("api.request", body, "same-origin route is the fallback")
+        self.assertIn("error.status === 401", body,
+                      "a rejected token must surface, not be retried elsewhere")
+
+    def test_admin_listener_allows_the_panel_origin_in_csp(self):
+        """connect-src 'self' blocked the panel's very first admin call."""
+        import sys
+
+        sys.path.insert(0, str(ROOT / "src"))
+        from nerveforge.http import base_handler
+
+        class Panel(base_handler.BaseJsonHandler):
+            connect_sources = ("http://127.0.0.1:8766",)
+
+        handler = Panel.__new__(Panel)
+        policy = handler.security_headers()["Content-Security-Policy"]
+        self.assertIn("connect-src 'self' http://127.0.0.1:8766;", policy)
+        # Everything else in the policy must survive the edit.
+        for directive in ("default-src 'self'", "script-src 'self'", "object-src 'none'",
+                          "frame-ancestors 'none'", "form-action 'none'"):
+            self.assertIn(directive, policy)
+
+    def test_strict_policy_is_untouched_without_extra_sources(self):
+        import sys
+
+        sys.path.insert(0, str(ROOT / "src"))
+        from nerveforge.http import base_handler
+
+        class Plain(base_handler.BaseJsonHandler):
+            pass
+
+        handler = Plain.__new__(Plain)
+        self.assertIn("connect-src 'self';",
+                      handler.security_headers()["Content-Security-Policy"])
+
+
 class InstallerTests(unittest.TestCase):
+    def setUp(self):
+        self.path = ROOT / "setup_windows.ps1"
+        self.installer = self.path.read_text(encoding="utf-8-sig")
+
     def test_windows_installer_requires_explicit_dependency_opt_in(self):
-        installer_path = ROOT / "setup_windows.ps1"
-        self.assertTrue(installer_path.read_bytes().startswith(b"\xef\xbb\xbf"),
+        self.assertTrue(self.path.read_bytes().startswith(b"\xef\xbb\xbf"),
                         "Windows PowerShell requires a UTF-8 BOM for Russian text")
-        installer = installer_path.read_text(encoding="utf-8-sig")
-        self.assertIn("[switch]$InstallMissing", installer)
-        self.assertIn("Введите Y для подтверждения", installer)
-        self.assertIn("NERVEFORGE_WORKSPACE", installer)
-        self.assertIn("Administrator", installer)
-        self.assertIn("RUN AS ADMIN", installer)
-        self.assertIn("chr(46)", installer,
+        self.assertIn("[switch]$InstallMissing", self.installer)
+        self.assertIn("Введите Y для подтверждения", self.installer)
+        self.assertIn("NERVEFORGE_WORKSPACE", self.installer)
+        self.assertIn("Administrator", self.installer)
+        self.assertIn("RUN AS ADMIN", self.installer)
+        self.assertIn("chr(46)", self.installer,
                       "Avoid PowerShell native-argument quote stripping in the Python -c probe")
+
+    def test_windows_installer_can_install_a_tunnel_client(self):
+        """The old script told the operator to install cloudflared and stopped.
+
+        That is the state the live machine was in, so the switch in the panel had
+        nothing to talk to. The installer now offers the package, still only
+        after an explicit answer.
+        """
+        self.assertIn("[switch]$InstallTunnel", self.installer)
+        self.assertIn("Cloudflare.cloudflared", self.installer)
+        self.assertIn("Tailscale.Tailscale", self.installer)
+        # Nothing is installed without an answer from the operator.
+        for marker in ("Установите cloudflared вручную или запустите с -InstallTunnel",
+                       "Установите Tailscale вручную или запустите с -InstallTunnel"):
+            self.assertIn(marker, self.installer)
+
+    def test_windows_installer_reports_a_reason_for_every_stop(self):
+        """No silent exits: each failure path names what is missing or wrong."""
+        for message in ("Python 3.10+ не найден", "Нужен абсолютный путь",
+                        "Рабочая папка не выбрана", "winget.exe не найден"):
+            self.assertIn(message, self.installer, message)
+
+    def test_windows_installer_blocks_are_balanced(self):
+        """A cheap structural check: PowerShell is not available on CI."""
+        lines = self.installer.splitlines()
+        self.assertEqual(self.installer.count("<#"), self.installer.count("#>"))
+        depth = 0
+        for number, line in enumerate(lines, 1):
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                continue
+            quote = None
+            for ch in line:
+                if quote:
+                    if ch == quote:
+                        quote = None
+                elif ch in "\"'":
+                    quote = ch
+                elif ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    self.assertGreaterEqual(depth, 0, f"unbalanced '}}' on line {number}")
+        self.assertEqual(depth, 0, "unbalanced braces in setup_windows.ps1")
 
 
 if __name__ == "__main__":

@@ -6,9 +6,24 @@
  * `admin()`. The previous code had two near-identical copy-pasted fetchers.
  */
 
-export function createApi(store) {
-  /** Absolute base for the loopback admin listener; filled from /api/quick. */
-  let adminUrl = '';
+export function createApi(store, i18n) {
+  const t = (key, vars) => (i18n ? i18n.t(key, vars) : key);
+  /**
+   * Base for the loopback admin listener, filled from /api/quick.
+   *
+   * There is a chicken and egg here: the URL comes from /api/quick, and
+   * /api/quick needs the token that only this listener can hand out. The first
+   * bootstrap therefore tries the same origin (for an embedder that proxies the
+   * listener) and then the panel's own host on the port the server reports in
+   * its bootstrap hint. No port is hardcoded: the panel has no business owning
+   * one, and a test enforces that.
+   */
+  let resolvedAdminUrl = '';
+  function describeUnauthorized(raw) {
+    const text = t('auth.unauthorized');
+    return text === 'auth.unauthorized' ? raw : text;
+  }
+
 
   async function call(base, path, { method = 'GET', body = null, auth = true, signal = null } = {}) {
     const headers = {};
@@ -34,7 +49,10 @@ export function createApi(store) {
       try { data = JSON.parse(text); } catch (_) { data = { error: text.slice(0, 200) }; }
     }
     if (!response.ok) {
-      const message = data.error || `HTTP ${response.status}`;
+      // "unauthorized" alone tells the operator nothing: the cause is a missing
+      // or stale token, and the fix is on another screen.
+      const raw = data.error || `HTTP ${response.status}`;
+      const message = response.status === 401 ? describeUnauthorized(raw) : raw;
       const error = new Error(message);
       error.status = response.status;
       throw error;
@@ -44,9 +62,9 @@ export function createApi(store) {
 
   return {
     setAdminUrl(url) {
-      adminUrl = String(url || '').replace(/\/$/, '');
+      resolvedAdminUrl = String(url || '').replace(/\/$/, '');
     },
-    get adminUrl() { return adminUrl; },
+    get adminUrl() { return resolvedAdminUrl || DEFAULT_ADMIN_URL; },
 
     /** Same-origin bridge API. */
     request: (path, options) => call('', path, options),
@@ -59,7 +77,7 @@ export function createApi(store) {
      * process on the machine.
      */
     admin: (path, options = {}) => call(
-      adminUrl, path, { ...options, auth: !String(path).startsWith('/bootstrap') },
+      resolvedAdminUrl, path, { ...options, auth: !String(path).startsWith('/bootstrap') },
     ),
 
     /**
@@ -68,10 +86,18 @@ export function createApi(store) {
      * preview flag and is closed by default on the server.
      */
     async bootstrapToken() {
-      const attempts = [
-        () => this.admin('/bootstrap'),
-        () => call('', '/api/local-bootstrap', { method: 'POST', body: {}, auth: false }),
-      ];
+      const attempts = [];
+      if (resolvedAdminUrl) attempts.push(() => this.admin('/bootstrap'));
+      // Same origin: an embedder may proxy the listener under one port.
+      attempts.push(() => call('', '/bootstrap', { auth: false }));
+      // Then the loopback listener the server advertises on a public route. It
+      // cannot come from /api/quick: that answer is behind the token this very
+      // call is trying to obtain.
+      attempts.push(() => call('', '/api/admin-hint', { auth: false }).then((hint) => {
+        if (!hint || !hint.local_admin_url) throw new Error('no admin hint');
+        resolvedAdminUrl = String(hint.local_admin_url).replace(/\/$/, '');
+        return call(resolvedAdminUrl, '/bootstrap', { auth: false });
+      }));
       for (const attempt of attempts) {
         try {
           const data = await attempt();

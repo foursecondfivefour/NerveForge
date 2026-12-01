@@ -137,15 +137,35 @@ export function createController({ store, api, i18n, toast }) {
   }
 
   /* -------------------------------------------------------------- access */
+  /**
+   * Arming runs through the loopback listener, which is the only place that
+   * checks the passphrase. If the browser cannot reach it (CSP, firewall, a
+   * different profile), fall back to the same-origin route so the panel still
+   * works — the phrase is verified either way.
+   */
+  async function postFullAccess(path, body) {
+    if (api.adminUrl) {
+      try {
+        return await api.admin('/full-access/config', { method: 'POST', body });
+      } catch (error) {
+        // 401 means the token itself is wrong — that is the operator's problem
+        // to see, and retrying elsewhere would only hide it. Anything else
+        // (blocked by CSP, listener down, wrong profile) is exactly when the
+        // same-origin route is worth a try.
+        if (error.status === 401) throw error;
+      }
+    }
+    return api.request(path, { method: 'POST', body });
+  }
+
   async function armFullAccess({ phrase, minutes }) {
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
       throw new Error(t('access.badMinutes'));
     }
     const expected = state().phrase;
     if (expected && phrase !== expected) throw new Error(t('access.badPhrase'));
-    const result = await api.request('/api/full-access/config', {
-      method: 'POST',
-      body: { armed: true, duration_seconds: minutes * 60, confirmation: phrase },
+    const result = await postFullAccess('/api/full-access/config', {
+      armed: true, duration_seconds: minutes * 60, confirmation: phrase,
     });
     applyFullAccess(result);
     return result;

@@ -74,6 +74,29 @@ it in a dedicated row with a reveal toggle. It was previously rendered into the
 `placeholder` of a password field, where it was invisible — which read as "the
 panel has no phrase".
 
+## How the panel gets its token
+
+The token is issued by the loopback listener, never by the public port, and the
+panel must obtain it before it can show anything. That creates one ordering
+problem worth knowing about when changing transport code:
+
+1. `GET /api/admin-hint` (public) returns the listener address. It discloses a
+   port on the same host — which the docs already print — and nothing else.
+2. The panel calls `/bootstrap` on that address. The listener allows its caller
+   through CORS *and* through `connect-src`, both restricted to the panel origin.
+3. Only then can `/api/quick` answer, and it repeats the address as
+   `local_admin_url`, which becomes authoritative.
+
+Before step 1 existed, the address could only come from `/api/quick`, which
+needs the token: a browser with empty storage got a 404 on the same origin and
+then `401 unauthorized` on every call. That is why a wrong-looking passphrase
+was in fact a missing token.
+
+Arming full access prefers the loopback listener, because that is where the
+passphrase is checked, and falls back to the same-origin route when the listener
+is unreachable. A 401 is never retried elsewhere: it means the token is wrong,
+and hiding that would be worse than showing it.
+
 ## Security properties
 
 - **Rendering is structural.** `el()` assigns text through `textContent`. No

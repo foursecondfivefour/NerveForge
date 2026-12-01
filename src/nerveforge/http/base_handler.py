@@ -8,7 +8,9 @@ from urllib.parse import urlparse
 
 from ..core.errors import ApiError
 
-# Hardening headers applied to every response from both listeners.
+# Hardening headers applied to every response from both listeners. The policy
+# below is the strict one; a listener that must be reachable from the panel adds
+# its origin through ``BaseJsonHandler.connect_sources`` (see app.py).
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
@@ -33,17 +35,37 @@ class BaseJsonHandler(BaseHTTPRequestHandler):
 
     protocol_version = "HTTP/1.0"
     wbufsize = 64 * 1024
+    #: Origins this listener may be *called* from, beyond its own. The panel is
+    #: served from :8766 and talks to the loopback admin listener on :8767, which
+    #: ``connect-src 'self'`` forbids. Cross-origin access control already
+    #: restricts *who* can read those responses (see LocalAdminHandler); this
+    #: list only lets the panel make the call at all.
+    connect_sources: tuple[str, ...] = ()
     token: str | None = None
     request_limit = 64 * 1024 * 1024
     verbose = False
 
     # -- response helpers -------------------------------------------------
+    def security_headers(self) -> dict[str, str]:
+        """Hardening headers for this response, including any extra connect-src.
+
+        Kept as a method so a listener can widen one directive without copying
+        the whole policy and silently dropping the rest of it.
+        """
+        headers = dict(SECURITY_HEADERS)
+        if self.connect_sources:
+            policy = headers["Content-Security-Policy"]
+            sources = " ".join(("'self'", *self.connect_sources))
+            headers["Content-Security-Policy"] = policy.replace(
+                "connect-src 'self';", f"connect-src {sources};", 1)
+        return headers
+
     def send_bytes(self, data: bytes, content_type: str, status: int = 200, extra_headers: dict | None = None):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
-        for name, value in SECURITY_HEADERS.items():
+        for name, value in self.security_headers().items():
             self.send_header(name, value)
         for name, value in (extra_headers or {}).items():
             self.send_header(name, value)
