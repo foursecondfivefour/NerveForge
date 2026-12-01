@@ -35,7 +35,7 @@ jobs:
           fi
           exit 0
       - name: JavaScript syntax
-        run: node --check static/app.js
+        run: for f in static/app.js static/ui/*.js static/ui/*/*.js; do node --check "$f"; done
       - name: Generated docs and version consistency
         run: |
           python scripts/gen_api_doc.py --check
@@ -65,7 +65,7 @@ jobs:
           fi
           exit 0
       - name: JavaScript syntax
-        run: node --check static/app.js
+        run: for f in static/app.js static/ui/*.js static/ui/*/*.js; do node --check "$f"; done
       - name: Generated docs and version consistency
         run: |
           python scripts/gen_api_doc.py --check

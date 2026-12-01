@@ -8,7 +8,7 @@
 python3 -m compileall -q src tests run.py
 python3 -m ruff check src tests scripts
 python3 -m unittest discover -s tests -v
-node --check static/app.js
+for f in static/app.js static/ui/*.js static/ui/*/*.js; do node --check "$f"; done
 python3 scripts/gen_api_doc.py --check             # docs/API.md matches the routes
 python3 scripts/bump_version.py --check            # version artifacts agree
 python3 scripts/check_docs.py                      # EN/RU docs stay in sync

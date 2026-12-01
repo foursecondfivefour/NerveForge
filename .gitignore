@@ -7,6 +7,11 @@ dist/
 .venv/
 venv/
 
+# JavaScript tooling (only used for local checks; the panel has no dependencies)
+node_modules/
+package-lock.json
+package.json
+
 # Test / type-check / lint artifacts
 .coverage
 coverage.xml

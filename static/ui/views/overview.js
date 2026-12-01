@@ -1,0 +1,262 @@
+/* Overview: what the station is doing, and the two controls that matter most —
+ * full access and the tunnel. Everything here is derived from the store.
+ */
+import { el, fill, field, byId, setText, setAttr } from '../core/dom.js';
+
+export function createOverview({ store, i18n, controller, toast }) {
+  const t = (key, vars) => i18n.t(key, vars);
+  let tokenRevealed = false;
+  let tunnelBound = false;
+
+  /* ------------------------------------------------------------ access */
+  function accessSection() {
+    const state = store.get();
+    const sentence = el('input', {
+      cls: 'input', attrs: { id: 'faPhrase', type: 'password', autocomplete: 'off', spellcheck: 'false' },
+    });
+    const minutes = el('input', {
+      cls: 'input',
+      attrs: { id: 'faMinutes', type: 'number', min: 1, max: 1440, value: 120 },
+    });
+    const armBtn = el('button', {
+      cls: 'btn', attrs: { id: 'faArm', type: 'button' },
+      dataset: { variant: 'danger', size: 'lg' },
+    });
+    armBtn.addEventListener('click', async () => {
+      try {
+        await controller.armFullAccess({ phrase: sentence.value, minutes: Number(minutes.value) });
+        sentence.value = '';
+        toast(t('access.enabled'));
+      } catch (error) { toast(error.message, 'error'); }
+    });
+
+    const stopBtn = el('button', {
+      cls: 'btn', attrs: { id: 'faStop', type: 'button' }, dataset: { variant: 'ghost', size: 'sm' },
+      text: t('access.disable'),
+    });
+    stopBtn.addEventListener('click', async () => {
+      try {
+        await controller.disarmFullAccess();
+        toast(t('access.disabled'));
+      } catch (error) { toast(error.message, 'error'); }
+    });
+
+    const timer = el('span', { cls: 'timer', attrs: { id: 'faTimer' } });
+    const pill = el('span', { cls: 'pill', attrs: { id: 'faState' } });
+
+    const node = el('section', {
+      cls: 'access', attrs: { id: 'accessCard' },
+      children: [
+        el('div', {
+          cls: 'access-top',
+          children: [
+            el('span', { cls: 'icon', attrs: { 'aria-hidden': 'true' }, text: '⚡' }),
+            el('div', {
+              cls: 'titles',
+              children: [
+                el('b', { text: t('access.title') }),
+                el('small', { text: t('access.subtitle') }),
+              ],
+            }),
+            pill,
+          ],
+        }),
+        el('div', {
+          cls: 'access-form',
+          children: [
+            field(t('access.phrase'), sentence, 'field'),
+            field(t('access.minutes'), minutes, 'field'),
+            armBtn,
+          ],
+        }),
+        el('div', {
+          cls: 'access-foot',
+          children: [timer, el('span', { cls: 'spacer' }), stopBtn],
+        }),
+      ],
+    });
+
+    /* keep the DOM in step with state without rebuilding the inputs */
+    function paint() {
+      const now = store.get();
+      setAttr(node, 'data-armed', now.armed ? 'true' : null);
+      setAttr(pill, 'data-state', now.armed ? 'ok' : 'idle');
+      setText(pill, now.armed ? t('access.on') : t('access.off'));
+      setText(armBtn, now.armed ? t('access.restart') : t('access.enable'));
+      setAttr(armBtn, 'data-variant', now.armed ? 'primary' : 'danger');
+      setText(timer, now.armed
+        ? t('access.timer', {
+          minutes: Math.ceil(Number(now.secondsRemaining || 0) / 60),
+          idle: Math.ceil(Number((now.fullAccess && now.fullAccess.idle_seconds_remaining) || 0) / 60),
+        })
+        : t('access.timerIdle'));
+      if (!sentence.value) sentence.placeholder = now.phrase || '';
+      if (now.armed && now.minutes) minutes.value = now.minutes;
+    }
+    paint();
+    return { node, paint };
+  }
+
+  /* -------------------------------------------------------------- stats */
+  function statsSection() {
+    const tunnelSelect = el('select', {
+      cls: 'input', attrs: { id: 'tunnelSelect', 'aria-label': t('stat.tunnel') },
+      children: ['cloudflared', 'tailscale', 'none'].map((mode) => el('option', {
+        attrs: { value: mode }, text: t(`tunnel.mode.${mode}`),
+      })),
+    });
+    const applyBtn = el('button', {
+      cls: 'btn', attrs: { id: 'tunnelApply', type: 'button' },
+      dataset: { size: 'sm', variant: 'primary' }, text: t('tunnel.apply'),
+    });
+    applyBtn.addEventListener('click', async () => {
+      const mode = tunnelSelect.value;
+      toast(t('tunnel.requested', { mode: t(`tunnel.mode.${mode}`) }));
+      try {
+        const result = await controller.switchTunnel(mode);
+        toast(result.url ? t('tunnel.active', { mode: t(`tunnel.mode.${mode}`), url: result.url })
+          : t('tunnel.off'));
+      } catch (error) { toast(error.message, 'error'); }
+    });
+
+    const tunnelUrl = el('span', { cls: 'v truncate', attrs: { id: 'tunnelUrl' } });
+    const copyUrl = el('button', {
+      cls: 'btn', attrs: { type: 'button', title: t('stat.copy') }, dataset: { size: 'sm', variant: 'ghost' },
+      text: '⧉',
+    });
+    copyUrl.addEventListener('click', () => {
+      const url = store.get().tunnel && store.get().tunnel.url;
+      copy(url || '', t('stat.tunnel'));
+    });
+
+    const tokenValue = el('span', {
+      cls: 'v truncate', attrs: { id: 'tokenMasked' }, text: '••••••••••••',
+    });
+    const revealBtn = el('button', {
+      cls: 'btn', attrs: { type: 'button' }, dataset: { size: 'sm', variant: 'ghost' },
+      text: t('stat.reveal'),
+    });
+    revealBtn.addEventListener('click', () => {
+      tokenRevealed = !tokenRevealed;
+      paint();
+    });
+    const copyToken = el('button', {
+      cls: 'btn', attrs: { type: 'button' }, dataset: { size: 'sm', variant: 'ghost' }, text: '⧉',
+    });
+    copyToken.addEventListener('click', () => copy(store.get().token, t('stat.token')));
+
+    const workspace = el('span', { cls: 'v truncate', attrs: { id: 'workspaceRoot' } });
+    const caps = el('span', { cls: 'v dim', attrs: { id: 'capabilityLine' } });
+
+    const node = el('section', {
+      cls: 'stats', attrs: { 'aria-label': t('overview.title') },
+      children: [
+        el('article', {
+          cls: 'panel stat',
+          children: [
+            el('span', { cls: 'k', text: t('stat.tunnel') }),
+            el('div', {
+              cls: 'tunnel-row',
+              children: [tunnelSelect, applyBtn],
+            }),
+            el('div', { cls: 'row', children: [tunnelUrl, copyUrl] }),
+          ],
+        }),
+        el('article', {
+          cls: 'panel stat',
+          children: [
+            el('span', { cls: 'k', text: t('stat.token') }),
+            tokenValue,
+            el('div', { cls: 'row', children: [revealBtn, copyToken] }),
+          ],
+        }),
+        el('article', {
+          cls: 'panel stat',
+          children: [
+            el('span', { cls: 'k', text: t('stat.workspace') }),
+            workspace,
+            caps,
+          ],
+        }),
+      ],
+    });
+
+    function paint() {
+      const now = store.get();
+      const tunnel = now.tunnel || {};
+      if (!tunnelBound) {
+        tunnelSelect.value = tunnel.mode || 'none';
+        tunnelBound = true;
+      } else if (document.activeElement !== tunnelSelect) {
+        tunnelSelect.value = tunnel.mode || 'none';
+      }
+      setText(tunnelUrl, tunnel.url || t('stat.none'));
+      setAttr(tunnelUrl, 'title', tunnel.url || '');
+      copyUrl.disabled = !tunnel.url;
+
+      const token = now.token || '';
+      setText(tokenValue, tokenRevealed && token ? token : '•'.repeat(Math.min(12, token.length || 8)));
+      setText(revealBtn, tokenRevealed ? t('stat.hide') : t('stat.reveal'));
+
+      const root = (now.platform && now.platform.workspace_root) || '—';
+      setText(workspace, root);
+      setAttr(workspace, 'title', root);
+
+      const capsData = now.capabilities || {};
+      const mark = (value) => (value ? '✓' : '—');
+      setText(caps, t('stat.capsLine', {
+        tailscale: mark(capsData.tailscale),
+        cloudflared: mark(capsData.cloudflared),
+        bwrap: mark(capsData.bubblewrap),
+      }));
+    }
+    paint();
+    return { node, paint };
+  }
+
+  async function copy(value, label) {
+    try {
+      await navigator.clipboard.writeText(value || '');
+      toast(t('toast.copied', { label }));
+    } catch (_) {
+      toast(t('toast.copyFailed'), 'error');
+    }
+  }
+
+  /* ------------------------------------------------------------- compose */
+  function mount(container) {
+    const access = accessSection();
+    const stats = statsSection();
+
+    const notice = el('aside', {
+      cls: 'notice', attrs: { role: 'note' },
+      children: [
+        el('b', { text: t('notice.public') }),
+        el('span', { text: t('notice.publicHelp') }),
+      ],
+    });
+
+    fill(container, [
+      el('header', {
+        cls: 'view-head',
+        children: [
+          el('div', {
+            cls: 'titles',
+            children: [
+              el('h2', { text: t('overview.title') }),
+              el('p', { text: t('overview.subtitle') }),
+            ],
+          }),
+        ],
+      }),
+      access.node,
+      stats.node,
+      notice,
+    ]);
+
+    const paints = [access.paint, stats.paint];
+    return { paints };
+  }
+
+  return { mount, id: 'overview' };
+}

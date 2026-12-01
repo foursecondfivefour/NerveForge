@@ -1,10 +1,31 @@
+"""Guards for the panel: structure, local-only assets and the no-hardcode rules.
+
+The panel is a set of ES modules under ``static/ui/`` served from one entry
+point. These tests do not run a browser; they pin the properties a browser
+cannot tell you about in review — that nothing is loaded from the network, that
+the server owns the port and the passphrase, and that both languages stay
+complete.
+"""
+import json
 import re
+import shutil
+import subprocess
 import unittest
-from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+STATIC = ROOT / "static"
+UI = STATIC / "ui"
+
+
+def js_files():
+    return sorted(STATIC.rglob("*.js"))
+
+
+def js_source():
+    """Every panel module concatenated, for whole-panel assertions."""
+    return "\n".join(path.read_text(encoding="utf-8") for path in js_files())
 
 
 class PanelMarkup(HTMLParser):
@@ -12,6 +33,7 @@ class PanelMarkup(HTMLParser):
         super().__init__()
         self.ids = []
         self.assets = []
+        self.module_scripts = []
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -21,84 +43,166 @@ class PanelMarkup(HTMLParser):
             value = attrs.get(name, "")
             if tag in ("script", "link") and value:
                 self.assets.append(value)
+        if tag == "script" and attrs.get("type") == "module":
+            self.module_scripts.append(attrs.get("src", ""))
 
 
-class StaticPanelTests(unittest.TestCase):
-    def test_javascript_element_references_exist_and_ids_are_unique(self):
-        parser = PanelMarkup()
-        parser.feed((ROOT / "static" / "index.html").read_text(encoding="utf-8"))
-        script = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
-        referenced = set(re.findall(r"\$\('([^']+)'\)", script))
-        counts = Counter(parser.ids)
-        self.assertFalse(referenced - set(parser.ids), referenced - set(parser.ids))
-        self.assertEqual([item for item, count in counts.items() if count > 1], [])
+class PanelStructureTests(unittest.TestCase):
+    def setUp(self):
+        self.parser = PanelMarkup()
+        self.parser.feed((STATIC / "index.html").read_text(encoding="utf-8"))
 
-    def test_windows_installer_requires_explicit_dependency_opt_in(self):
-        installer_path = ROOT / "setup_windows.ps1"
-        self.assertTrue(installer_path.read_bytes().startswith(b"\xef\xbb\xbf"), "Windows PowerShell requires a UTF-8 BOM for Russian text")
-        installer = installer_path.read_text(encoding="utf-8-sig")
-        self.assertIn("[switch]$InstallMissing", installer)
-        self.assertIn("Введите Y для подтверждения", installer)
-        self.assertIn("NERVEFORGE_WORKSPACE", installer)
-        self.assertIn("Administrator", installer)
-        self.assertIn("RUN AS ADMIN", installer)
-        self.assertIn("chr(46)", installer, "Avoid PowerShell native-argument quote stripping in the Python -c probe")
+    def test_entry_point_is_one_module_script(self):
+        self.assertEqual(self.parser.module_scripts, ["/static/app.js"])
 
-    def test_panel_warns_about_always_on_anonymous_upload(self):
-        markup = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("Публичная загрузка текстовых файлов включена без токена", markup)
-        self.assertIn("см. GET /api/quick", markup)
-        self.assertIn("/api/public/scripts", markup)
-        self.assertNotIn("Unity", markup)
+    def test_stylesheets_exist_and_load_in_order(self):
+        css = [a for a in self.parser.assets if a.endswith(".css")]
+        self.assertEqual(css, [
+            "/static/ui/tokens.css", "/static/ui/base.css",
+            "/static/ui/layout.css", "/static/ui/views.css",
+        ])
+        for asset in css:
+            self.assertTrue((ROOT / asset.lstrip("/")).is_file(), asset)
 
     def test_panel_assets_are_local(self):
-        parser = PanelMarkup()
-        parser.feed((ROOT / "static" / "index.html").read_text(encoding="utf-8"))
-        external = [asset for asset in parser.assets if asset.startswith(("http://", "https://", "//"))]
+        external = [a for a in self.parser.assets if a.startswith(("http://", "https://", "//"))]
         self.assertEqual(external, [])
-        for asset in ("/static/app.css", "/static/app.js", "/assets/nerveforge-mark.png"):
-            self.assertIn(asset, parser.assets)
+        self.assertIn("/assets/nerveforge-mark.png", self.parser.assets)
+
+    def test_every_module_import_resolves(self):
+        missing = []
+        for path in js_files():
+            text = path.read_text(encoding="utf-8")
+            for spec in re.findall(r"from\s+'([^']+)'", text):
+                if not spec.startswith("."):
+                    continue
+                target = (path.parent / spec).resolve()
+                if not target.is_file():
+                    missing.append(f"{path.relative_to(ROOT)} -> {spec}")
+        self.assertEqual(missing, [], missing)
+
+    def test_javascript_passes_node_check(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        for path in js_files():
+            with self.subTest(path=str(path.relative_to(ROOT))):
+                result = subprocess.run([node, "--check", str(path)], capture_output=True,
+                                        text=True, encoding="utf-8", errors="replace")
+                self.assertEqual(result.returncode, 0, result.stderr)
 
 
-if __name__ == "__main__":
-    unittest.main()
+class PanelWarningsTests(unittest.TestCase):
+    def test_panel_still_warns_about_anonymous_upload(self):
+        markup = (STATIC / "index.html").read_text(encoding="utf-8")
+        modules = js_source()
+        # The warning moved from static markup into the overview view, which is
+        # rendered by JavaScript: both languages must keep saying it.
+        self.assertIn("Публичная загрузка текстовых файлов включена без токена", modules)
+        self.assertIn("Anonymous text upload is enabled without a token", modules)
+        self.assertIn("/api/public/scripts", modules)
+        self.assertNotIn("Unity", markup)
+        self.assertNotIn("Unity", modules)
+
 
 class FrontendNoHardcodeTests(unittest.TestCase):
-    """The panel must learn the admin port and phrase from /api/quick."""
+    """The panel must learn the admin port and passphrase from /api/quick."""
 
     def setUp(self):
-        self.js = (ROOT / "static" / "app.js").read_text(encoding="utf-8")
-        self.html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+        self.js = js_source()
+        self.html = (STATIC / "index.html").read_text(encoding="utf-8")
 
     def test_phrase_is_not_hardcoded_in_the_client(self):
         self.assertNotIn("yesiknow", self.js)
         self.assertNotIn("yesiknow", self.html)
 
     def test_admin_port_comes_from_the_server(self):
-        self.assertIn("quick.local_admin_url", self.js)
-        self.assertEqual(self.js.count(":8767"), 1, "only the documented fallback may mention the port")
+        self.assertIn("local_admin_url", self.js)
+        fallbacks = re.findall(r"127\.0\.0\.1:(\d+)", self.js)
+        self.assertEqual(fallbacks, [], "the panel must not carry a port fallback")
 
-    def test_client_uses_only_same_origin_and_admin_loopback(self):
-        for line in self.js.splitlines():
-            if "fetch(" in line and "http" in line:
-                self.assertIn("ADMIN_URL", line, line)
+    def test_client_only_calls_the_api_through_the_transport(self):
+        # Exactly two fetch call sites: the transport and its bootstrap fallback.
+        calls = [line for line in self.js.splitlines() if "fetch(" in line]
+        self.assertEqual(len(calls), 1, calls)
+        self.assertIn("core/api.js", "\n".join(
+            str(p.relative_to(ROOT)) for p in js_files()
+            if "fetch(" in p.read_text(encoding="utf-8")))
 
-    def test_javascript_passes_node_check(self):
-        import shutil
-        import subprocess
+    def test_no_innerhtml_with_interpolated_values(self):
+        offenders = []
+        for path in js_files():
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if "innerHTML" in line and ("${" in line or "+" in line):
+                    offenders.append(f"{path.relative_to(ROOT)}:{number}")
+        self.assertEqual(offenders, [], "values must become text nodes, not markup")
+
+
+class I18nTests(unittest.TestCase):
+    """Both languages must stay complete; English is canonical."""
+
+    @classmethod
+    def setUpClass(cls):
         node = shutil.which("node")
         if not node:
-            self.skipTest("node is not installed")
-        result = subprocess.run([node, "--check", str(ROOT / "static" / "app.js")],
-                                capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
+            raise unittest.SkipTest("node is not installed")
+        script = (
+            "globalThis.document = { documentElement: {} };\n"
+            "import('./static/ui/core/i18n.js').then(({ createI18n }) => {\n"
+            "  const i18n = createI18n();\n"
+            "  console.log(JSON.stringify({ keys: i18n.keys(), ru: i18n.missing('ru'),\n"
+            "    en: i18n.missing('en'),\n"
+            "    enText: i18n.t('access.title'), ruText: (i18n.setLocale('ru'), i18n.t('access.title')) }));\n"
+            "});\n"
+        )
+        result = subprocess.run([node, "--input-type=module", "-e", script], cwd=ROOT,
+                                capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if result.returncode:
+            raise AssertionError(result.stderr)
+        cls.data = json.loads(result.stdout.strip().splitlines()[-1])
 
-    def test_every_dollar_id_exists_in_markup(self):
-        import re
-        ids = set(re.findall(r'id="([^"]+)"', self.html))
-        used = set(re.findall(r"\$\('([^']+)'\)", self.js))
-        missing = sorted(used - ids)
-        self.assertEqual(missing, [], f"app.js references missing ids: {missing}")
+    def test_no_locale_is_missing_keys(self):
+        self.assertEqual(self.data["ru"], [])
+        self.assertEqual(self.data["en"], [])
+
+    def test_english_is_the_default(self):
+        self.assertEqual(self.data["enText"], "Full access")
+        self.assertEqual(self.data["ruText"], "Полный доступ")
+
+    def test_translation_catalogue_is_substantial(self):
+        self.assertGreaterEqual(len(self.data["keys"]), 100)
+
+
+class DesignTokenTests(unittest.TestCase):
+    """No component may invent a colour: tokens.css is the only source."""
+
+    def test_no_raw_colour_outside_tokens(self):
+        offenders = []
+        for path in sorted(UI.glob("*.css")):
+            if path.name == "tokens.css":
+                continue
+            for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if re.search(r"(?<!#)#[0-9a-fA-F]{3,8}\b", line) and "--c-" not in line:
+                    offenders.append(f"{path.name}:{number}: {line.strip()}")
+        self.assertEqual(offenders, [], offenders)
+
+    def test_both_themes_define_the_same_colour_tokens(self):
+        """Every colour must exist in both themes.
+
+        Geometry and type are theme-independent and live only in the base block,
+        so they are deliberately not compared: only colours have to be restated
+        for a light background, and a missing one is an invisible control.
+        """
+        css = (UI / "tokens.css").read_text(encoding="utf-8")
+        blocks = css.split(':root[data-theme="light"]')
+        self.assertEqual(len(blocks), 2, "tokens.css must define a dark and a light block")
+        colours = lambda block: {  # noqa: E731 - a one-line extractor reads better
+            name for name in re.findall(r"(--c-[a-z0-9-]+)\s*:", block)
+        }
+        dark, light = colours(blocks[0]), colours(blocks[1])
+        self.assertEqual(sorted(dark - light), [], "light theme misses colours")
+        self.assertEqual(sorted(light - dark), [], "light theme invents colours")
+        self.assertGreaterEqual(len(dark), 20)
 
 
 class QuickShapeTests(unittest.TestCase):
@@ -112,3 +216,22 @@ class QuickShapeTests(unittest.TestCase):
             self.assertIn(key, quick)
         self.assertTrue(quick["local_admin_url"].startswith("http://127.0.0.1:"))
         self.assertEqual(quick["local_admin_url"].rsplit(":", 1)[-1], str(quick["local_admin_port"]))
+
+
+class InstallerTests(unittest.TestCase):
+    def test_windows_installer_requires_explicit_dependency_opt_in(self):
+        installer_path = ROOT / "setup_windows.ps1"
+        self.assertTrue(installer_path.read_bytes().startswith(b"\xef\xbb\xbf"),
+                        "Windows PowerShell requires a UTF-8 BOM for Russian text")
+        installer = installer_path.read_text(encoding="utf-8-sig")
+        self.assertIn("[switch]$InstallMissing", installer)
+        self.assertIn("Введите Y для подтверждения", installer)
+        self.assertIn("NERVEFORGE_WORKSPACE", installer)
+        self.assertIn("Administrator", installer)
+        self.assertIn("RUN AS ADMIN", installer)
+        self.assertIn("chr(46)", installer,
+                      "Avoid PowerShell native-argument quote stripping in the Python -c probe")
+
+
+if __name__ == "__main__":
+    unittest.main()

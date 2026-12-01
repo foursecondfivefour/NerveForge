@@ -150,13 +150,13 @@ Full allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; ad
 
 ## 🧪 Tests and code quality
 
-The repository ships **241 automated unit tests** (Linux, Windows, Android/Termux, API, security,
+The repository ships **248 automated unit tests** (Linux, Windows, Android/Termux, API, security,
 tunnels). CI runs them on Linux and Windows:
 
 ```bash
-python3 -m unittest discover -s tests -v      # 241 tests
+python3 -m unittest discover -s tests -v      # 248 tests
 python3 -m compileall -q src tests run.py     # Python bytecode
-node --check static/app.js                    # JavaScript syntax
+for f in static/app.js static/ui/*.js static/ui/*/*.js; do node --check "$f"; done  # JS syntax
 bash -n setup.sh && bash -n setup_termux.sh   # shell installers
 python3 scripts/gen_api_doc.py --check        # docs/API.md is current
 python3 scripts/bump_version.py --check       # version artifacts agree
@@ -173,6 +173,7 @@ Bump the version with `python3 scripts/bump_version.py X.Y.Z`.
 | :--- | :--- |
 | [docs/API.md](docs/API.md) | Endpoint reference (generated from the code) |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, state owners, tunnels, sandbox |
+| [docs/PANEL.md](docs/PANEL.md) | Panel modules, data flow, design tokens, adding a screen |
 | [docs/ADR/](docs/ADR/README.md) | Decisions that are expensive to reverse (0001–0005) |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Checks, test layout, change checklist |
 | [docs/PUBLIC_UPLOAD.md](docs/PUBLIC_UPLOAD.md) | Public upload: allowlist and quotas |
@@ -192,6 +193,7 @@ nerveforge/
 ├── docs/                         # Documentation (English, default)
 │   ├── API.md                    # Endpoint reference (generated)
 │   ├── ARCHITECTURE.md           # Bridge architecture
+│   ├── PANEL.md                  # Panel architecture (ES modules)
 │   ├── DEVELOPMENT.md            # Development process and checks
 │   ├── PUBLIC_UPLOAD.md          # Anonymous upload (extension allowlist)
 │   ├── REFACTORING_PLAN.md       # Refactoring plan and status
@@ -212,7 +214,7 @@ nerveforge/
 │   ├── uzhas_manager.py          # Shell runner with timeout and tree cancellation
 │   └── workspace_manager.py      # File operations, bwrap sandbox, public uploads
 ├── static/                       # Web panel assets (HTML, CSS, JS)
-├── tests/                        # Unit tests (241 tests)
+├── tests/                        # Unit tests (248 tests)
 ├── pyproject.toml                # PEP 517/518 build metadata
 ├── run.py                        # Run in place
 ├── setup.sh / setup_windows.ps1 / setup_termux.sh

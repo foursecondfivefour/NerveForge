@@ -169,17 +169,17 @@ bash setup_termux.sh
 
 ## 🧪 Тестирование и качество кода
 
-Репозиторий покрыт полным набором из **241 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
+Репозиторий покрыт полным набором из **248 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
 
 ```bash
-# Запуск 241 unit-тестов
+# Запуск 248 unit-тестов
 python3 -m unittest discover -s tests -v
 
 # Проверка байткода Python
 python3 -m compileall -q src tests run.py
 
 # Проверка синтаксиса JavaScript
-node --check static/app.js
+for f in static/app.js static/ui/*.js static/ui/*/*.js; do node --check "$f"; done
 
 # Проверка bash-установщиков
 bash -n setup.sh
@@ -196,6 +196,7 @@ bash -n setup_termux.sh
 | :--- | :--- |
 | [docs/API.md](../../docs/API.md) | Справочник по эндпоинтам (генерируется из кода) |
 | [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md) | Слои, владельцы состояния, туннели, песочница |
+| [docs/PANEL.md](../../docs/PANEL.md) | Модули панели, поток данных, токены дизайна, новый экран |
 | [docs/ADR/](../../docs/ADR/README.md) | Решения, которые дорого пересматривать (0001–0005) |
 | [docs/DEVELOPMENT.md](../../docs/DEVELOPMENT.md) | Проверки, организация тестов, чек-лист изменений |
 | [docs/PUBLIC_UPLOAD.md](../../docs/PUBLIC_UPLOAD.md) | Публичная загрузка: allowlist и квоты |
@@ -210,6 +211,7 @@ nerveforge/
 ├── assets/                       # Логотипы и брендинг
 ├── docs/                         # Документация (английский — по умолчанию)
 │   ├── ARCHITECTURE.md           # Описание архитектуры моста
+│   ├── PANEL.md                  # Архитектура панели (ES-модули)
 │   ├── DEVELOPMENT.md            # Процесс разработки и проверки
 │   ├── PUBLIC_UPLOAD.md          # Анонимная загрузка файлов (allowlist расширений)
 │   ├── REFACTORING_PLAN.md       # План глобального рефакторинга
@@ -234,7 +236,7 @@ nerveforge/
 │   ├── uzhas_manager.py          # Универсальный запуск команд в любой оболочке
 │   └── workspace_manager.py      # Файловые операции, песочница bwrap, публичные загрузки
 ├── static/                       # Ассеты веб-панели (HTML, CSS, JS)
-├── tests/                        # Набор unit-тестов (241 тестов)
+├── tests/                        # Набор unit-тестов (248 тестов)
 ├── pyproject.toml                # Стандарт сборки PEP 517/518
 ├── run.py                        # Точка входа для запуска на месте
 ├── setup.sh                      # Установщик для Linux Mint / Ubuntu

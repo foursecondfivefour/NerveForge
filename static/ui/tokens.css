@@ -1,0 +1,143 @@
+/* Design tokens.
+ *
+ * One file owns every colour, size, radius and motion value. Component files
+ * never invent a colour: if a new hue is needed it is added here as a semantic
+ * token, so light and dark stay in step and a theme switch cannot leave a
+ * component behind.
+ *
+ * Naming: --c-* colour, --s-* size/space, --r-* radius, --f-* font, --t-* time.
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* ---- surfaces: five steps from page background to raised control ---- */
+  --c-bg: #0a0d11;
+  --c-bg-inset: #06080b;
+  --c-surface: #12171e;
+  --c-surface-2: #181f28;
+  --c-surface-3: #212a35;
+
+  /* ---- lines ---- */
+  --c-line: #253041;
+  --c-line-strong: #33415580;
+  --c-line-soft: #1a222c;
+
+  /* ---- text ---- */
+  --c-text: #e9eff6;
+  --c-text-dim: #97a5b4;
+  --c-text-faint: #64727f;
+
+  /* ---- accent: the one loud colour ---- */
+  --c-accent: #c9ff3f;
+  --c-accent-ink: #10160a;
+  --c-accent-dim: #93c22a;
+  --c-accent-wash: rgb(201 255 63 / 9%);
+  --c-accent-line: rgb(201 255 63 / 32%);
+
+  /* ---- semantic ---- */
+  --c-info: #63d5e6;
+  --c-ok: #5fd38a;
+  --c-warn: #ffb454;
+  --c-danger: #ff5f6d;
+  --c-danger-ink: #fff;
+  --c-wash-ok: rgb(95 211 138 / 10%);
+  --c-wash-warn: rgb(255 180 84 / 10%);
+  --c-wash-danger: rgb(255 95 109 / 10%);
+  --c-wash-info: rgb(99 213 230 / 8%);
+
+  /* ---- terminal ---- */
+  --c-term-bg: #05070a;
+  --c-term-text: #cfe3c3;
+  --c-term-dim: #6b7d63;
+
+  /* ---- geometry ---- */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 22px;
+  --s-6: 30px;
+  --r-sm: 6px;
+  --r-md: 9px;
+  --r-lg: 13px;
+  --r-xl: 18px;
+  --r-pill: 999px;
+
+  /* ---- type ---- */
+  --f-ui: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --f-mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Consolas, "Liberation Mono", monospace;
+  --f-label: 10px;
+  --f-body: 12px;
+  --f-title: 14px;
+
+  /* ---- depth: one shadow scale, no ad-hoc values ---- */
+  --e-1: 0 1px 2px rgb(0 0 0 / 30%);
+  --e-2: 0 8px 24px rgb(0 0 0 / 32%);
+  --e-3: 0 18px 48px rgb(0 0 0 / 42%);
+
+  /* ---- motion ---- */
+  --t-fast: 110ms;
+  --t-base: 180ms;
+  --t-ease: cubic-bezier(.2, .6, .3, 1);
+
+  --rail-w: 216px;
+  --rail-w-collapsed: 60px;
+  --topbar-h: 56px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --c-bg: #f2f4f0;
+  --c-bg-inset: #e8ece4;
+  --c-surface: #fff;
+  --c-surface-2: #f7f9f4;
+  --c-surface-3: #edf1e8;
+
+  --c-line: #dbe2d5;
+  --c-line-strong: #c3ccb9;
+  --c-line-soft: #e7ece2;
+
+  --c-text: #1a2018;
+  --c-text-dim: #5c6858;
+  --c-text-faint: #8a9486;
+
+  --c-accent: #5f8f0c;
+  --c-accent-ink: #fff;
+  --c-accent-dim: #4e7609;
+  --c-accent-wash: rgb(95 143 12 / 10%);
+  --c-accent-line: rgb(95 143 12 / 34%);
+
+  --c-info: #16788e;
+  --c-ok: #227d47;
+  --c-warn: #a86400;
+  --c-danger: #c13340;
+  --c-danger-ink: #fff;
+  --c-wash-ok: rgb(34 125 71 / 9%);
+  --c-wash-warn: rgb(168 100 0 / 9%);
+  --c-wash-danger: rgb(193 51 64 / 8%);
+  --c-wash-info: rgb(22 120 142 / 7%);
+
+  --c-term-bg: #101614;
+  --c-term-text: #d8f0cf;
+  --c-term-dim: #7d9276;
+
+  --e-1: 0 1px 2px rgb(30 45 30 / 8%);
+  --e-2: 0 8px 22px rgb(30 45 30 / 9%);
+  --e-3: 0 16px 40px rgb(30 45 30 / 12%);
+}
+
+/* Density: the panel is a tool used for hours, so operators can ask for more
+ * rows on screen without touching the layout code. */
+:root[data-density="compact"] {
+  --s-3: 9px;
+  --s-4: 12px;
+  --s-5: 16px;
+  --s-6: 22px;
+  --f-body: 11.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-fast: 0ms; --t-base: 0ms; }
+}

@@ -16,7 +16,7 @@
 ```bash
 python3 -m unittest discover -s tests -v
 python3 -m compileall -q src tests run.py
-node --check static/app.js
+for f in static/app.js static/ui/*.js static/ui/*/*.js; do node --check "$f"; done
 bash -n setup.sh
 ```
 
