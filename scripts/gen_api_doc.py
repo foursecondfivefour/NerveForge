@@ -53,12 +53,16 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
                                "`local_admin_url`, `phrase`.",
               "Сводка состояния", "Платформа, оболочки, туннель, полный доступ, лимиты, allowlist "
                                    "загрузок, `local_admin_url`, `phrase`."),
-    "tunnel": ("Tunnel state", "`mode`, `url`, `updated_at`, `pending` (a request is queued), `last_error`.",
-               "Состояние туннеля", "`mode`, `url`, `updated_at`, `pending` (есть неприменённая заявка), `last_error`."),
+    "tunnel": ("Tunnel state", "`mode`, `url`, `updated_at`, `pending` (a request is queued), `error` "
+                              "(why the last switch failed, or `null`).",
+               "Состояние туннеля", "`mode`, `url`, `updated_at`, `pending` (есть неприменённая заявка), `error` "
+                                   "(почему не удалось последнее переключение, или `null`)."),
     "tunnel_config": ("Switch tunnel", "`{\"mode\": \"cloudflared\"|\"tailscale\"|\"none\"}`. Answers `202`: the "
-                                       "process that owns the tunnel applies the request.",
+                                       "process that owns the tunnel applies the request. Answers `409` when that "
+                                       "provider is not installed, so a missing binary never waits for a timeout.",
                       "Переключить туннель", "`{\"mode\": \"cloudflared\"|\"tailscale\"|\"none\"}`. Отвечает `202`: "
-                                             "заявку применяет процесс, владеющий туннелем."),
+                                             "заявку применяет процесс, владеющий туннелем. Отвечает `409`, если "
+                                             "провайдер не установлен: отсутствующая программа не ждёт таймаута."),
     "events": ("Events", "Ring buffer of upload and configuration events.",
                "События", "Кольцевой буфер событий загрузок и конфигураций."),
     "requests": ("HTTP journal", "Recent requests, `?limit=` up to 1000.",

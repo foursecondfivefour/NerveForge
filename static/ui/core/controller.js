@@ -199,20 +199,29 @@ export function createController({ store, api, i18n, toast }) {
 
   /* --------------------------------------------------------------- tunnel */
   async function switchTunnel(mode) {
-    await api.request('/api/tunnel/config', { method: 'POST', body: { mode } });
-    store.update({ tunnel: { ...state().tunnel, pending: true } });
+    // The server refuses immediately when the provider is not installed, so a
+    // missing binary never turns into a silent 30-second wait.
+    const queued = await api.request('/api/tunnel/config', { method: 'POST', body: { mode } });
+    store.update({ tunnel: { ...state().tunnel, ...(queued.status || {}), pending: true } });
     // The tunnel process owns the provider, so the switch is queued there and
-    // applied by the process that can actually replace it; poll until it lands.
-    for (let attempt = 0; attempt < 30; attempt += 1) {
+    // applied by the process that can actually replace it; poll until it lands
+    // or the tunnel process reports a failure.
+    for (let attempt = 0; attempt < 15; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
       const quick = await api.request('/api/quick');
       const current = quick.tunnel || {};
-      if ((current.mode || 'none') === mode) {
+      if ((current.mode || 'none') === mode && !current.pending) {
         store.update({ tunnel: current });
         return current;
       }
+      if (current.error) {
+        store.update({ tunnel: current });
+        throw new Error(t('tunnel.error', { error: current.error }));
+      }
     }
-    throw new Error(t('tunnel.failed', { error: 'timeout' }));
+    const current = state().tunnel;
+    store.update({ tunnel: { ...current, pending: false } });
+    throw new Error(t('tunnel.failed', { error: t('tunnel.timeout') }));
   }
 
   /* -------------------------------------------------------------- files */

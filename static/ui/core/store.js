@@ -17,7 +17,7 @@ const initial = {
   /* server facts */
   platform: null,
   capabilities: {},
-  tunnel: { mode: 'none', url: null, pending: false },
+  tunnel: { mode: 'none', url: null, pending: false, error: null },
   phrase: '',
   adminUrl: '',
 

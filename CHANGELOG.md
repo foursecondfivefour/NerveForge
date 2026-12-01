@@ -4,6 +4,20 @@
 
 ## Unreleased
 
+### Fixed: the panel's tunnel switch and the missing passphrase
+
+- **The tunnel switch no longer looks dead.** Choosing Cloudflare or Tailscale
+  queued a request, waited up to 30 seconds, and then reported only `timeout` —
+  the reason was written to `tunnel-error.json` and never read by anyone. The
+  reason now travels with the state: `GET /api/quick` → `tunnel.error`, shown as
+  a persistent line under the control and in the toast. `POST
+  /api/tunnel/config` answers `409` immediately when the provider is not
+  installed, instead of queueing a request that can only fail.
+- **The passphrase is visible.** `yesiknow` was only ever written into the
+  `placeholder` of a password input, which is invisible, so the panel looked as
+  if it had no phrase at all. The access card now shows it in a dedicated row
+  with a reveal toggle; it still comes from the server and is never hardcoded.
+
 ### Fixed: first run on a non-UTF-8 Windows
 
 - **No more `UnicodeDecodeError` on startup.** The receiver prints Russian after

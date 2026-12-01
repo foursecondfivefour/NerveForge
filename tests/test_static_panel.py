@@ -231,6 +231,55 @@ class QuickShapeTests(unittest.TestCase):
         self.assertEqual(quick["local_admin_url"].rsplit(":", 1)[-1], str(quick["local_admin_port"]))
 
 
+class TunnelAndPhraseUsabilityTests(unittest.TestCase):
+    """Two failures that made the panel look broken to the operator.
+
+    Both were invisibility, not absence: the reason a tunnel switch failed only
+    reached a file on disk, and the passphrase only reached a password field's
+    placeholder.
+    """
+
+    def setUp(self):
+        self.js = js_source()
+        self.overview = (STATIC / "ui" / "views" / "overview.js").read_text(encoding="utf-8")
+        self.controller = (STATIC / "ui" / "core" / "controller.js").read_text(encoding="utf-8")
+
+    def test_passphrase_is_rendered_as_text_not_only_as_a_placeholder(self):
+        self.assertIn("faPhraseValue", self.overview,
+                      "the phrase needs an element of its own; a placeholder is invisible")
+        self.assertIn("paintPhrase", self.overview)
+        self.assertNotIn("sentence.placeholder = now.phrase", self.overview.replace(
+            "if (!sentence.value) sentence.placeholder = now.phrase", ""),
+            "the phrase must not be the only use of the placeholder")
+
+    def test_passphrase_is_still_never_hardcoded(self):
+        self.assertNotIn("yesiknow", self.js)
+        self.assertIn("now.phrase", self.overview, "it comes from /api/quick")
+
+    def test_tunnel_error_is_rendered_and_kept_after_the_toast(self):
+        self.assertIn("tunnelError", self.overview)
+        self.assertIn("paintError", self.overview)
+        # The persistent line is refreshed from state, not only from the click.
+        paint = self.overview.split("function paint()", 1)[1]
+        self.assertIn("paintError(tunnel.error", paint)
+
+    def test_a_missing_provider_is_reported_before_any_request(self):
+        section = self.overview.split("applyBtn.addEventListener", 1)[1].split("const tunnelError", 1)[0]
+        self.assertIn("capabilities", section)
+        self.assertIn("tunnel.missing", section)
+
+    def test_switch_waits_fifteen_seconds_not_thirty_and_surfaces_the_error(self):
+        body = self.controller.split("async function switchTunnel", 1)[1].split("/* --------------------------------------------------------------", 1)[0]
+        self.assertIn("attempt < 15", body)
+        self.assertIn("current.error", body, "a reported failure must end the wait")
+        self.assertIn("tunnel.error", body)
+
+    def test_i18n_carries_the_new_strings_in_both_languages(self):
+        for key in ("tunnel.missing", "tunnel.error", "tunnel.timeout",
+                    "access.phraseShow", "access.phraseHide", "access.phraseHint"):
+            self.assertIn(f"'{key}'", self.js, key)
+
+
 class InstallerTests(unittest.TestCase):
     def test_windows_installer_requires_explicit_dependency_opt_in(self):
         installer_path = ROOT / "setup_windows.ps1"

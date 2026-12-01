@@ -154,7 +154,11 @@ class TunnelConfigRouteTests(unittest.TestCase):
         thread.start()
         try:
             original = bridge.app.system.tunnel_commands
-            with patch.object(type(original), "_dir", return_value=self.dir):
+            # The provider check is separate behaviour (and is asserted below);
+            # this test is about the queue, so it must not depend on whether the
+            # runner happens to have a tunnel binary installed.
+            with patch.object(type(original), "_dir", return_value=self.dir), \
+                    patch.object(type(bridge.app.system), "provider_problem", return_value=None):
                 status, body = self.call(server.server_port, bridge.TOKEN, {"mode": "tailscale"})
             self.assertEqual(status, 202)
             self.assertEqual(body["requested"], "tailscale")
@@ -164,6 +168,46 @@ class TunnelConfigRouteTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=2)
+
+    def test_missing_provider_is_refused_before_queueing(self):
+        """A switch to an absent binary must fail now, not after a timeout.
+
+        The panel used to queue the request, wait, and report nothing, which
+        read as "the button does nothing". The reason travels in ``error``.
+        """
+        from unittest.mock import patch
+
+        from nerveforge.tunnel import commands
+        server = bridge.ReusableHTTPServer(("127.0.0.1", 0), bridge.Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            original = bridge.app.system.tunnel_commands
+            with patch.object(type(original), "_dir", return_value=self.dir), \
+                    patch.object(type(bridge.app.system), "provider_problem",
+                                 return_value="cloudflared не найден в PATH"):
+                status, body = self.call(server.server_port, bridge.TOKEN, {"mode": "cloudflared"})
+            self.assertEqual(status, 409)
+            self.assertEqual(body["error"], "cloudflared не найден в PATH")
+            self.assertFalse((self.dir / commands.REQUEST_NAME).exists(),
+                             "a refused switch must not leave a request behind")
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+    def test_provider_problem_names_the_missing_binary(self):
+        """The check itself, with PATH controlled rather than inherited."""
+        from unittest.mock import patch
+
+        system = bridge.app.system
+        with patch("nerveforge.services.system.shutil.which", return_value=None):
+            self.assertIn("cloudflared", system.provider_problem("cloudflared"))
+            self.assertIn("tailscale", system.provider_problem("tailscale"))
+        with patch("nerveforge.services.system.shutil.which", return_value="/usr/bin/x"):
+            self.assertIsNone(system.provider_problem("cloudflared"))
+            self.assertIsNone(system.provider_problem("tailscale"))
+            self.assertIsNone(system.provider_problem("none"))
 
     def test_invalid_mode_is_rejected(self):
         server = bridge.ReusableHTTPServer(("127.0.0.1", 0), bridge.Handler)

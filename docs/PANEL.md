@@ -49,6 +49,31 @@ places and a refresh could overwrite a half-finished edit. A single state object
 with explicit updates removes that class of bug and makes the six-second refresh
 harmless: it can only write values that actually changed.
 
+## Operations that the tunnel process owns
+
+The bridge and the tunnel client are separate processes. The client owns the
+provider, so the panel cannot switch a tunnel by itself: it queues a request,
+the client applies it, and the client writes the outcome back. Two consequences
+are visible in the UI, and both exist because the opposite looked like a bug:
+
+- **The reason travels with the state.** `GET /api/quick` → `tunnel.error`
+  carries the message the client recorded for the last failed switch. The
+  overview renders it as a persistent line under the control, so it survives the
+  toast disappearing. Before this, the reason only reached `tunnel-error.json`
+  on disk, which nothing read: choosing Cloudflare or Tailscale waited out the
+  timeout and then reported nothing at all.
+- **A missing provider is refused immediately.** `POST /api/tunnel/config`
+  answers `409` when the selected binary is not on `PATH`, using the same lookup
+  the providers use. The panel also checks `capabilities` before sending, so the
+  common case does not even leave the browser. Both paths name the missing
+  program; neither leaves a request behind for a later start to trip over.
+
+The passphrase for full access is *not* a client secret: the server sends it in
+`/api/quick` and the terminal prints it in the startup banner. The overview shows
+it in a dedicated row with a reveal toggle. It was previously rendered into the
+`placeholder` of a password field, where it was invisible — which read as "the
+panel has no phrase".
+
 ## Security properties
 
 - **Rendering is structural.** `el()` assigns text through `textContent`. No
