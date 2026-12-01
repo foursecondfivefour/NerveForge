@@ -15,7 +15,7 @@ the public uploads are reachable. Bodies are JSON objects; errors are
 
 | Method | Path | Token | Purpose |
 |---|---|---|---|
-| `GET` | `/`, `/index.html`, `/static/app.css`, `/static/app.js`, `/assets/nerveforge-mark.png` | No | **Panel.** `index.html`, `app.css`, `app.js`, logo. No token. |
+| `GET` | `/`, `/index.html`, `/static/*`, `/assets/*` | No | **Panel.** `index.html` plus every asset under `/static/` and `/assets/`; only `.html`, `.css`, `.js`, `.json`, `.svg`, `.png`, `.webp`, `.ico`, `.woff2`. No token. |
 | `GET` | `/llms.txt`, `/api/docs`, `/docs` | No | **Agent documentation.** Markdown API manual (same text as `/api/docs`). |
 | `GET` | `/api/agent-prompt` | No | **Agent prompt.** Ready-made system prompt and endpoint list. |
 | `GET` | `/api/health` | No | **Liveness probe.** `{"ok": true}`; used by the tunnel at startup. |
