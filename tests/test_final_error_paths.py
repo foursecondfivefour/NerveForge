@@ -305,9 +305,11 @@ class WorkspacePreciseTests(unittest.TestCase):
         """The partial file is removed by hand because `os.open` already
         created it; if the unlink also fails, the original error wins.
 
-        The handle is a real object rather than a MagicMock so the Windows
-        path, where the temp file was created by `os.open`, is exercised for
-        real instead of raising an AttributeError of the mock's making."""
+        Both `os.open` and `unlink` are modelled: the test is about the order
+        of the error and the cleanup attempt, and a real file would make the
+        result depend on whether a handle was still open (it is not, on
+        POSIX, and is, on Windows).
+        """
         from nerveforge import workspace_manager as wsm
 
         class Failing:
@@ -328,20 +330,28 @@ class WorkspacePreciseTests(unittest.TestCase):
             def fileno(self):
                 return 0
 
+        unlinked = []
+
+        def failing_unlink(*args, **kwargs):
+            unlinked.append(1)
+            raise OSError("busy")
+
         with patch.object(wsm, "ensure_root", return_value=self.root), \
              patch.object(wsm.host, "is_windows", return_value=False), \
+             patch.object(wsm.os, "open", return_value=7), \
              patch.object(wsm.os, "fdopen", return_value=Failing()), \
-             patch.object(Path, "unlink", side_effect=OSError("busy")):
+             patch.object(wsm.os, "close", return_value=None), \
+             patch.object(Path, "unlink", failing_unlink):
             try:
                 wsm.create_public_asset("partial.txt", "data")
             except OSError as exc:
-                # The error the caller sees is the one that matters: the write,
-                # not the cleanup that could not run.
                 self.assertIn("disk full", str(exc))
-            except Exception as exc:  # the message has to name the platform
+            except Exception as exc:
                 self.fail(f"unexpected {type(exc).__name__}: {exc}")
             else:
                 self.fail("the write was expected to fail")
+        # The cleanup was attempted even though it could not succeed.
+        self.assertEqual(len(unlinked), 1)
 
 
 class MainGuardTests(unittest.TestCase):
