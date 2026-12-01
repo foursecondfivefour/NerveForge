@@ -24,7 +24,16 @@ jobs:
           python -m pip install --quiet -r requirements-dev.txt
           python -m ruff check src tests scripts
       - name: Unit tests
-        run: python -m unittest discover -s tests -v
+        id: unit-tests
+        shell: bash
+        run: |
+          python -m unittest discover -s tests -v > unit-tests.log 2>&1 || code=$?
+          tail -n 80 unit-tests.log
+          if [ -n "${code:-}" ]; then
+            python scripts/report_test_failures.py unit-tests.log
+            exit "$code"
+          fi
+          exit 0
       - name: JavaScript syntax
         run: node --check static/app.js
       - name: Generated docs and version consistency
@@ -45,7 +54,16 @@ jobs:
       - name: Compile check
         run: python -m compileall -q src tests run.py
       - name: Unit tests
-        run: python -m unittest discover -s tests -v
+        id: unit-tests
+        shell: bash
+        run: |
+          python -m unittest discover -s tests -v > unit-tests.log 2>&1 || code=$?
+          tail -n 80 unit-tests.log
+          if [ -n "${code:-}" ]; then
+            python scripts/report_test_failures.py unit-tests.log
+            exit "$code"
+          fi
+          exit 0
       - name: JavaScript syntax
         run: node --check static/app.js
       - name: Generated docs and version consistency

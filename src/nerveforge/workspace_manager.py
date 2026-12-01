@@ -4,7 +4,6 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import signal
 import stat
 import subprocess
 import tempfile
@@ -13,6 +12,7 @@ from pathlib import Path
 
 from . import paths
 from . import platform_support as host
+from .core.process import terminate_process_tree
 from .core.safe_path import PathEscape, PathPolicy, resolve_within
 
 ROOT = paths.workspace_dir()
@@ -308,25 +308,12 @@ def run_command(command: str, timeout_seconds: int) -> dict:
                     "return_code": proc.returncode, "output": _truncate(output or "(без вывода)"),
                     "timeout_seconds": timeout_seconds}
         except subprocess.TimeoutExpired:
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            try:
-                output, _ = proc.communicate(timeout=3)
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                output, _ = proc.communicate()
+            terminate_process_tree(proc, grace=3.0)
+            output, _ = proc.communicate()
             return {"status": "timeout", "return_code": 124,
                     "output": _truncate((output or "") + f"\nОстановлено по таймауту {timeout_seconds} секунд."),
                     "timeout_seconds": timeout_seconds}
     except Exception as e:
-        if proc and proc.poll() is None:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        if proc is not None:
+            terminate_process_tree(proc, grace=1.0)
         raise WorkspaceError(f"Не удалось запустить команду в песочнице: {e}") from e
