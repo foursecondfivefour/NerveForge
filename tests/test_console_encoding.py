@@ -92,24 +92,21 @@ class ChildProcessEncodingTests(unittest.TestCase):
         self.assertEqual(console.CHILD_IO["errors"], "replace")
         self.assertTrue(console.CHILD_IO["text"])
 
-    def test_reading_a_child_utf8_stream_with_a_legacy_parent_codec_breaks(self):
-        # The failure as the operator saw it, reproduced without Windows: a
-        # parent decoding UTF-8 as cp1251 hits a byte it cannot map. This is the
-        # regression the fix exists for.
+    def test_the_legacy_parent_codec_cannot_decode_utf8_cyrillic(self):
+        # The operator's byte, reproduced without a child process: decode UTF-8
+        # Cyrillic as cp1251 and 0x98 is unmapped. This is exactly
+        #   UnicodeDecodeError: 'charmap' codec can't decode byte 0x98 ...
+        # which killed the thread mirroring the bridge output.
         #
-        # The child writes UTF-8 bytes to the raw buffer on purpose, and the
-        # parent's environment is cleared of PYTHONUTF8/PYTHONIOENCODING: a
-        # Windows runner sets them, and inheriting them would let the parent
-        # decode correctly and hide the very bug this test pins.
-        child = ("import sys; sys.stdout.buffer.write("
-                 "'\\u0412\\u041d\\u0418\\u041c\\u0410\\u041d\\u0418\\u0415'"
-                 ".encode('utf-8')); sys.stdout.flush()")
-        legacy = {k: v for k, v in os.environ.items()
-                  if k not in ("PYTHONUTF8", "PYTHONIOENCODING")}
-        with self.assertRaises(UnicodeDecodeError):
-            subprocess.run([sys.executable, "-X", "utf8=0", "-c", child],
-                           capture_output=True, env=legacy,
-                           text=True, encoding="cp1251", errors="strict", check=True)
+        # Done in-process on purpose: a child interpreter's byte handling depends
+        # on the host's -X utf8 / PYTHONUTF8 flags (set to 1 on the Windows
+        # runner), which made a subprocess-based version of this test pass there
+        # and fail here.
+        utf8_bytes = bytes.fromhex("d092d09dd098d09cd090d09dd098d095")  # "ВНИМАНИЕ"
+        with self.assertRaises(UnicodeDecodeError) as caught:
+            utf8_bytes.decode("cp1251", "strict")
+        self.assertEqual(caught.exception.encoding, "charmap")
+        self.assertEqual(utf8_bytes[caught.exception.start], 0x98)
 
     def test_reading_a_child_utf8_stream_with_child_io_keeps_cyrillic(self):
         src = str(Path(__file__).resolve().parents[1] / "src")
