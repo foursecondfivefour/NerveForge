@@ -33,6 +33,36 @@ class SafeSystemPathTests(unittest.TestCase):
         self.assertEqual(path, self.root / "demo.service")
         self.assertEqual(root, self.root)
 
+    def test_absolute_policy_accepts_a_path_the_escape_checker_distrusts(self):
+        """Regression that only the Windows CI job could reveal.
+
+        The Windows job failed with "path outside approved system configuration
+        roots" while every Linux test passed. The cause was in
+        ``core/safe_path.py``: the ``reject_home`` escape check ran *before* the
+        policy was consulted, and ``contains_escape`` treats a leading drive
+        letter or a UNC prefix as suspicious. An absolute policy therefore
+        rejected legitimate Windows paths inside their own approved root.
+
+        ``//server/share/...`` reproduces the same shape on POSIX: absolute, and
+        flagged by ``contains_escape``. If the ordering ever regresses, this test
+        fails on Linux too instead of waiting for the Windows runner.
+        """
+        from nerveforge.core import safe_path
+
+        root = Path("//srv/share")
+        target = root / "demo.conf"
+        self.assertTrue(target.is_absolute())
+        self.assertTrue(safe_path.contains_escape(str(target)))
+
+        resolved = safe_path.resolve_within(
+            str(target), root, safe_path.PathPolicy(relative_only=False, forbid_symlinks=False))
+        self.assertEqual(resolved, target)
+
+    def test_escape_looking_relative_path_is_still_rejected(self):
+        for raw in ("~/demo.service", "../demo.service", "C:demo.service"):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                admin_helper.safe_system_path(raw)
+
     def test_rejects_nested_and_wrong_suffix(self):
         nested = self.root / "nested"
         nested.mkdir()

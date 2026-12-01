@@ -16,6 +16,7 @@ from pathlib import Path
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")
 
 
+
 class PathEscape(ValueError):
     """Raised when a path leaves its approved root or is malformed."""
 
@@ -57,16 +58,24 @@ def resolve_within(raw: str, root: Path, policy: PathPolicy | None = None) -> Pa
     """
     policy = policy or PathPolicy()
     text = _reject_unsafe_string(raw)
-    if policy.reject_home and contains_escape(text):
-        raise PathEscape("path must not use ~, drive letters, UNC prefixes or .. segments")
 
     root = Path(root)
     candidate = Path(text)
     if policy.relative_only:
         if candidate.is_absolute() or getattr(candidate, "drive", ""):
             raise PathEscape("only relative paths are allowed")
+        # Only relative paths are asked to avoid escape syntax: an absolute path
+        # inside an approved root legitimately starts with a drive letter on
+        # Windows, which ``contains_escape`` treats as a suspicious prefix.
+        if policy.reject_home and contains_escape(text):
+            raise PathEscape("path must not use ~, drive letters, UNC prefixes or .. segments")
     elif not candidate.is_absolute():
         raise PathEscape("path must be absolute")
+    else:
+        # Absolute paths may not carry ``..`` segments: containment is checked
+        # after resolution, but rejecting them early keeps the intent explicit.
+        if any(part == ".." for part in candidate.parts):
+            raise PathEscape("absolute paths must not contain .. segments")
 
     if policy.relative_only:
         target = root / candidate

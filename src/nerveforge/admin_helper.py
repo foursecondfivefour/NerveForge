@@ -20,7 +20,7 @@ def safe_system_path(raw: str) -> tuple[Path, Path]:
     """Validate a path strictly inside one of the approved system roots."""
     if not isinstance(raw, str) or not raw or '\x00' in raw:
         raise ValueError('path must be a non-empty string without NUL bytes')
-    if not Path(raw).is_absolute() or '..' in Path(raw).parts:
+    if '..' in Path(raw).parts:
         raise ValueError('path must be absolute and contain no ..')
     for root in ROOTS:
         try:

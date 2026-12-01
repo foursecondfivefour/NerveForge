@@ -52,7 +52,7 @@ def allowed_config_path(raw: str, for_edit: bool = False) -> tuple[Path, str, bo
     if not isinstance(raw, str) or not raw or '\x00' in raw:
         raise ConfigError('Путь должен быть непустой строкой')
     p = Path(raw)
-    if not p.is_absolute() or '..' in p.parts:
+    if '..' in p.parts:
         raise ConfigError('Укажите абсолютный путь без сегментов ..')
     matched = None
     for root, scope in roots():

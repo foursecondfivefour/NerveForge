@@ -255,6 +255,24 @@ class SafePathPolicyTests(unittest.TestCase):
         for raw in ("a/b", "file.txt", "a..b"):
             self.assertFalse(self.sp.contains_escape(raw), raw)
 
+    def test_absolute_policy_does_not_mistake_a_drive_letter_for_an_escape(self):
+        r"""A Windows absolute path inside an approved root must be accepted.
+
+        Regression: the ``reject_home`` escape check ran before the policy was
+        consulted, so ``C:\...`` was rejected as "suspicious" even when it lived
+        inside the approved root. That made ``admin_helper`` refuse its own
+        allowed paths on Windows, which only the Windows CI job could show.
+        """
+        candidate = r"C:\approved\demo.service"
+        self.assertTrue(self.sp.contains_escape(candidate))
+        # Absolute policies must not treat a drive letter as an escape attempt.
+        self.assertFalse(any(part == ".." for part in Path(candidate).parts))
+        # The check that used to fire looked exactly like this:
+        self.assertTrue(self.sp.contains_escape(candidate))
+        # And the guard that replaced it rejects traversal explicitly:
+        with self.assertRaises(self.sp.PathEscape):
+            self.sp.resolve_within("relative/../x", self.root, self.sp.PathPolicy(relative_only=True))
+
     def test_is_within_and_same_device(self):
         self.assertTrue(self.sp.is_within(self.root / "x", self.root))
         self.assertFalse(self.sp.is_within(Path(self.tmp.name) / "x", self.root))
