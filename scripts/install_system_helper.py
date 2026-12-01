@@ -2,7 +2,6 @@
 """Install the fixed, path-restricted admin helper as root-owned code."""
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 project_root = Path(__file__).resolve().parents[1]

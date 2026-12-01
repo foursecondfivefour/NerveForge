@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nerveforge"
-version = "7.0.7"
-description = "Fast, lightweight async bridge between Arena.ai Agent Mode and local PC (Linux, Windows, Unity)"
+dynamic = ["version"]
+description = "Fast, lightweight async bridge between Arena.ai Agent Mode and a local terminal on any OS (Linux, macOS, Windows, Android)"
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "DRCerg & NerveForge Contributors" }]
 requires-python = ">=3.10"
-keywords = ["arena-ai", "agent-mode", "bridge", "unity", "terminal", "cloudflare", "tailscale", "developer-tools", "ai-agent"]
+keywords = ["arena-ai", "agent-mode", "bridge", "terminal", "shell", "powershell", "wsl", "cloudflare", "tailscale", "developer-tools", "ai-agent"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
@@ -37,3 +37,19 @@ nerveforge = "nerveforge.tunnel:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.dynamic]
+version = {attr = "nerveforge._version.__version__"}
+
+[tool.ruff]
+line-length = 200
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["src"]
+ignore_missing_imports = true
+warn_unused_ignores = true
