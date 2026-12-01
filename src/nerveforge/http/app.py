@@ -17,22 +17,10 @@ from ..http.routes import workspace as workspace_routes
 from ..service.state import ReceiverState
 from ..services import ApprovalService, ConfigService, FullAccessService, SystemService, WorkspaceService
 
-PUBLIC_PATHS = ("/api/public/scripts", "/api/public/assets", "/api/public/media",
-                "/api/public/docs", "/api/public/archive")
 # GET routes that expose local details and therefore require the bearer token.
 GUARDED_GET_PREFIXES = ("/api/state", "/api/limits", "/api/quick", "/api/tunnel", "/api/events",
                         "/api/requests", "/api/full-access/", "/api/uzhas/", "/api/commands/",
                         "/api/workspace/", "/api/configs", "/api/system/")
-# Routes that must stay reachable without a token but still pass through the router.
-PUBLIC_ALWAYS = (
-    "/api/local-bootstrap",
-    "/api/public/scripts",
-    "/api/public/assets",
-    "/api/public/media",
-    "/api/public/docs",
-    "/api/public/archive",
-)
-
 
 @dataclass
 class AppContext:
@@ -107,10 +95,6 @@ class LocalBridgeHandler(BaseJsonHandler):
     def send_public_json(self, obj, status: int = 200):
         self.send_json(obj, status, extra_headers={"Access-Control-Allow-Origin": "*"})
 
-    # Backwards-compatible alias used by older call sites/tests.
-    def send_public_script_json(self, obj, status: int = 200):
-        return self.send_public_json(obj, status)
-
     def route_get(self, path: str):
         guarded = any(path.startswith(prefix) for prefix in GUARDED_GET_PREFIXES)
         return dispatch(self, self.app.table, "GET", path, require_auth=guarded)
@@ -126,11 +110,6 @@ class LocalBridgeHandler(BaseJsonHandler):
             return self.send_json(
                 {"error": "use http://127.0.0.1:8767/bootstrap from the local panel"}, 403)
         return dispatch(self, self.app.table, "POST", path)
-
-
-def make_handler_class(app: AppContext):
-    """Bind one AppContext instance to a handler subclass (no module globals)."""
-    return type("BoundBridgeHandler", (LocalBridgeHandler,), {"app": app, "token": app.token})
 
 
 class LocalAdminHandler(BaseJsonHandler):

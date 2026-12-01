@@ -31,7 +31,6 @@
   /* ---- accent: the one loud colour ---- */
   --c-accent: #c9ff3f;
   --c-accent-ink: #10160a;
-  --c-accent-dim: #93c22a;
   --c-accent-wash: rgb(201 255 63 / 9%);
   --c-accent-line: rgb(201 255 63 / 32%);
 
@@ -44,7 +43,6 @@
   --c-wash-ok: rgb(95 211 138 / 10%);
   --c-wash-warn: rgb(255 180 84 / 10%);
   --c-wash-danger: rgb(255 95 109 / 10%);
-  --c-wash-info: rgb(99 213 230 / 8%);
 
   /* ---- terminal ---- */
   --c-term-bg: #05070a;
@@ -61,7 +59,6 @@
   --r-sm: 6px;
   --r-md: 9px;
   --r-lg: 13px;
-  --r-xl: 18px;
   --r-pill: 999px;
 
   /* ---- type ---- */
@@ -69,12 +66,10 @@
   --f-mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Consolas, "Liberation Mono", monospace;
   --f-label: 10px;
   --f-body: 12px;
-  --f-title: 14px;
 
   /* ---- depth: one shadow scale, no ad-hoc values ---- */
   --e-1: 0 1px 2px rgb(0 0 0 / 30%);
   --e-2: 0 8px 24px rgb(0 0 0 / 32%);
-  --e-3: 0 18px 48px rgb(0 0 0 / 42%);
 
   /* ---- motion ---- */
   --t-fast: 110ms;
@@ -82,7 +77,6 @@
   --t-ease: cubic-bezier(.2, .6, .3, 1);
 
   --rail-w: 216px;
-  --rail-w-collapsed: 60px;
   --topbar-h: 56px;
 }
 
@@ -105,7 +99,6 @@
 
   --c-accent: #5f8f0c;
   --c-accent-ink: #fff;
-  --c-accent-dim: #4e7609;
   --c-accent-wash: rgb(95 143 12 / 10%);
   --c-accent-line: rgb(95 143 12 / 34%);
 
@@ -117,7 +110,6 @@
   --c-wash-ok: rgb(34 125 71 / 9%);
   --c-wash-warn: rgb(168 100 0 / 9%);
   --c-wash-danger: rgb(193 51 64 / 8%);
-  --c-wash-info: rgb(22 120 142 / 7%);
 
   --c-term-bg: #101614;
   --c-term-text: #d8f0cf;
@@ -125,7 +117,6 @@
 
   --e-1: 0 1px 2px rgb(30 45 30 / 8%);
   --e-2: 0 8px 22px rgb(30 45 30 / 9%);
-  --e-3: 0 16px 40px rgb(30 45 30 / 12%);
 }
 
 /* Density: the panel is a tool used for hours, so operators can ask for more

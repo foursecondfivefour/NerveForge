@@ -32,11 +32,8 @@ from .core.logging_setup import get_logger
 from .http.app import AppContext, LocalBridgeHandler, build_context
 from .http.app import LocalAdminHandler as _BaseAdminHandler
 from .service.state import ReceiverState
-from .services.approval import ApprovalService  # re-exported
-from .services.configs import ConfigService
-from .services.full_access import FULL_ACCESS_PHRASE, FullAccessService
-from .services.system import SystemService
-from .services.workspace import WorkspaceService
+from .services.full_access import FULL_ACCESS_PHRASE
+from .services.system import AGENT_DOCS_MARKDOWN, get_agent_prompt  # noqa: F401  (re-exported)
 
 configure_console()
 
@@ -88,11 +85,9 @@ def load_token(create: bool = True) -> str:
 state = ReceiverState(DATA_DIR)
 state.executor = async_executor
 
-approval = ApprovalService(state, SCREEN_DIR, DATA_DIR)
-full_access = FullAccessService(state)
-workspace = WorkspaceService(state)
-configs = ConfigService(state, config_monitor, approval.register)
-system = SystemService(state, config_monitor, DATA_DIR)
+# The services themselves live on the context: ``bridge.app.system`` and
+# friends. Creating module-level copies here meant two sets of objects, one of
+# which nothing ever read.
 app: AppContext = build_context(state, token="", static_dir=STATIC_DIR,
                                 asset_dir=ASSET_DIR, config_monitor=config_monitor)
 _bootstrapped = False
@@ -117,7 +112,6 @@ def bootstrap(create: bool = True) -> str:
 
 # Read-only legacy aliases (mutation must go through ``state``).
 commands = state.commands
-workspace_jobs = state.workspace_jobs
 uzhas_jobs = state.uzhas_jobs
 uzhas_job_cancel = state.uzhas_job_cancel
 UZHAS_IDLE_SECONDS = state.uzhas_idle_seconds
@@ -125,8 +119,6 @@ UZHAS_MAX_ARM_SECONDS = state.uzhas_max_arm_seconds
 
 
 # --- thin module-level facades (kept for scripts and older tests) ----------
-# Re-exported for scripts that imported these from the bridge module.
-from .services.system import AGENT_DOCS_MARKDOWN, get_agent_prompt  # noqa: E402,F401
 
 
 def get_limits() -> dict:
@@ -145,9 +137,9 @@ def set_limits(max_command: int | None = None, max_output: int | None = None,
 
 def register_pending(item: dict) -> tuple[dict | None, str | None]:
     try:
-        return approval.register(item), None
+        return app.approval.register(item), None
     except Conflict as e:
-        return None, e.message
+        return None, getattr(e, "message", str(e))
 
 
 def prune_commands(keep: int = 100) -> None:
@@ -155,29 +147,15 @@ def prune_commands(keep: int = 100) -> None:
 
 
 def uzhas_state() -> dict:
-    return full_access.state_state()
-
-
-def set_full_access(armed: bool, duration_seconds=None, confirmation=None, *,
-                    require_phrase: bool = True) -> dict:
-    return full_access.set_armed(armed, duration_seconds, confirmation,
-                                 require_phrase=require_phrase)
+    return app.full_access.state_state()
 
 
 def disarm_uzhas(reason: str = "local disable") -> None:
-    full_access.disarm(reason)
-
-
-def execute_approved(cmd_id: str) -> None:
-    approval.execute(cmd_id)
+    app.full_access.disarm(reason)
 
 
 def quick_state() -> dict:
-    return system.quick()
-
-
-def tunnel_state() -> dict:
-    return system.tunnel()
+    return app.system.quick()
 
 
 def recent_events(limit: int = 60) -> list[dict]:
@@ -185,6 +163,11 @@ def recent_events(limit: int = 60) -> list[dict]:
 
 
 def uzhas_idle_monitor() -> None:
+    """Release full access once the arm window has passed, once a second.
+
+    Started by ``main()`` on a daemon thread. Without it an expired window is
+    only noticed on the next request that happens to look.
+    """
     while True:
         time.sleep(1)
         state.uzhas_state()
@@ -287,11 +270,11 @@ def main() -> None:
     threading.Thread(target=config_monitor.loop, kwargs={"interval": 60}, daemon=True).start()
     threading.Thread(target=uzhas_idle_monitor, daemon=True).start()
     print(f"NerveForge {__version__} слушает http://{HOST}:{PORT}", flush=True)
-    print("ВНИМАНИЕ: /api/public/scripts и /api/public/assets открыты без токена; "
-          "любой, кто знает URL, может создавать файлы в корне workspace.", flush=True)
-    print(f"Ограничения: только корень workspace, allowlist расширений, до 64 KiB, "
-          f"максимум 5/мин и 30/час ({len(ws.public_upload_suffixes())} расширений; "
-          f"см. GET /api/quick).", flush=True)
+    print("ВНИМАНИЕ: /api/public/{scripts,assets,media,docs,archive} открыты без токена; "
+          "любой, кто знает URL, может создавать файлы в workspace.", flush=True)
+    print(f"Текст: allowlist {len(ws.public_upload_suffixes())} расширений, до 64 KiB, 5/мин и "
+          f"30/час. Крупные файлы: media/docs/archive, до 5 GiB, 3/мин и 20/час "
+          f"(см. GET /api/quick).", flush=True)
     print("Оболочки: " + (", ".join(f"{s['id']}" for s in host.available_shells()) or "нет"), flush=True)
     print(f"Полный доступ: кнопка в панели + кодовая фраза {FULL_ACCESS_PHRASE!r}.", flush=True)
     print(f"Локальный bootstrap токена и YOLO toggle: loopback порт {LOCAL_ADMIN_PORT} "
@@ -304,7 +287,7 @@ def main() -> None:
     except KeyboardInterrupt:
         print("\nОстановка моста.", flush=True)
     finally:
-        full_access.disarm("receiver shutdown")
+        app.full_access.disarm("receiver shutdown")
         local_admin.shutdown()
         local_admin.server_close()
         server.server_close()

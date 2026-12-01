@@ -5,8 +5,6 @@ from ... import workspace_manager as ws
 from ...core.errors import BadRequest, Forbidden, TooManyRequests
 from ..router import RouteTable
 
-PUBLIC_PATHS = ("/api/public/assets", "/api/public/scripts")
-
 
 def post_workspace(handler, path):
     service = handler.app.workspace

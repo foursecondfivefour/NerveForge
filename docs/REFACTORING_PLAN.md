@@ -6,8 +6,13 @@
 > version 7.0.7). The analysis covered `src/`, `static/`, `tests/`, the installers and the
 > documentation. Test suite at the time of analysis: **66/66 green**.
 >
-> **Status: all eight stages are done; the project ships as 8.0.0 with 219 tests.**
+> **Status: all eight stages are done. The project ships as 8.1.0 with 301 tests.**
 > The "before" numbers below are kept as the record of what motivated each stage.
+>
+> A later pass (8.1.0) removed what the stages themselves left behind: dead
+> module-level facades in `bridge.py`, three duplicate `PUBLIC_PATHS` constants,
+> eight unused CSS classes, six unused design tokens and two orphaned translation
+> keys. See "Leftovers" at the end.
 
 ---
 
@@ -211,3 +216,34 @@ layer table and the no-globals rule; `bump_version.py --check` and `gen_api_doc.
 | Hardcoded versions | 8 places | 1 (`_version.py`) |
 | Known P0 defects | 5 | 0 |
 | Docs languages | 1 (Russian) | 2 (English default, Russian mirror) |
+
+---
+
+## 6. Leftovers (8.1.0)
+
+A refactor of this size leaves debris that is invisible to tests, because dead
+code does not fail. This pass looked for it deliberately.
+
+| Found | Where | Why it survived |
+|---|---|---|
+| Five service instances created twice | `bridge.py` | `build_context()` made its own; the module-level copies were never read, since callers use `bridge.app.<service>` |
+| `set_full_access`, `execute_approved`, `tunnel_state` | `bridge.py` | Wrappers written for a migration that ended up calling services directly |
+| `workspace_jobs` alias | `bridge.py` | Nothing ever read it |
+| Three competing `PUBLIC_PATHS` | `app.py`, `routes/workspace.py`, `routes/public_upload.py` | Each new route file defined its own; only the last was used |
+| `PUBLIC_ALWAYS` | `app.py` | The router now decides publicity from the route table |
+| `send_public_script_json`, `make_handler_class` | `http/app.py` | Superseded by `send_public_json` and `bridge.make_handler` |
+| `post_screenshot` | `routes/commands.py` | Never registered on the table: a route function with no route |
+| `EXIT_CODES`, `setup_logging` | `tunnel/commands.py`, `core/logging_setup.py` | Written as configuration, never called; `get_logger` now configures itself |
+| Eight CSS classes, six tokens | `static/ui/` | Rules kept "just in case" after the panel rewrite; tokens described a design that changed |
+| Two translation keys | `core/i18n.js` | Screens removed, strings stayed |
+
+Two removals turned out to be live and were reverted on the spot:
+`uzhas_idle_monitor` is started by `main()`, and `bridge.prune_commands`,
+`register_pending`, `disarm_uzhas`, `quick_state`, `uzhas_state` are used by the
+test suite. Grepping for `bridge.name` misses a bare `bridge.name` inside a
+`getattr` wrapper, which is exactly how those calls are written — the check has
+to search for the bare name.
+
+One advertised endpoint was wrong rather than dead: `/api/quick` promised
+`public_unity_script`, an artefact of the Unity bridge that was removed in 8.0.0.
+It now lists `public_script`, `public_media`, `public_docs` and `public_archive`.

@@ -22,15 +22,17 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, ensure_ascii=False)
 
 
-def setup_logging(level: int = logging.INFO, stream=None) -> logging.Logger:
+def get_logger(name: str) -> logging.Logger:
+    """One JSON line per record on stderr, configured on first use.
+
+    ``setup_logging`` used to exist for callers that wanted a different level,
+    but nothing called it, so a logger obtained here arrived with no handler and
+    no level of its own.
+    """
     logger = logging.getLogger(_LOGGER_NAMESPACE)
-    logger.setLevel(level)
-    if not any(isinstance(handler, logging.StreamHandler) for handler in logger.handlers):
-        handler = logging.StreamHandler(stream if stream is not None else sys.stderr)
+    if not logger.handlers:
+        logger.setLevel(logging.INFO)
+        handler = logging.StreamHandler(sys.stderr)
         handler.setFormatter(JsonFormatter())
         logger.addHandler(handler)
-    return logger
-
-
-def get_logger(name: str) -> logging.Logger:
     return logging.getLogger(f"{_LOGGER_NAMESPACE}.{name}")

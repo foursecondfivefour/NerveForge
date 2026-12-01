@@ -1,6 +1,6 @@
 """One cross-platform way to spawn a child in its own group and kill its tree.
 
-``tunnel.py`` and ``uzhas_manager.py`` each carried their own copy of
+The tunnel runner and ``uzhas_manager`` used to carry their own copies of
 "terminate this process and everything it started" (``killpg`` on POSIX,
 ``taskkill /T /F`` on Windows). The two drifted: one waited three seconds,
 the other four, and only one fell back to ``proc.kill()`` when the group was
