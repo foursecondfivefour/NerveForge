@@ -1,0 +1,156 @@
+"""Static panel, docs, health, limits, state, tunnel, requests and events."""
+from __future__ import annotations
+
+from ...core.errors import BadRequest
+from ...core.limits import mb_to_bytes
+from ...services.system import get_agent_prompt
+from ..router import RouteTable
+
+
+def _read_static(path: str, handler, ctx):
+    if path in ("/", "/index.html"):
+        try:
+            return handler.send_bytes((ctx.static_dir / "index.html").read_bytes(),
+                                      "text/html; charset=utf-8")
+        except OSError:
+            raise BadRequest("panel unavailable") from None
+    if path in ("/static/app.css", "/static/app.js"):
+        name = path.rsplit("/", 1)[-1]
+        content_type = ("text/css; charset=utf-8" if name.endswith(".css")
+                        else "text/javascript; charset=utf-8")
+        try:
+            return handler.send_bytes((ctx.static_dir / name).read_bytes(), content_type)
+        except OSError:
+            raise BadRequest("panel asset unavailable") from None
+    if path == "/assets/nerveforge-mark.png":
+        try:
+            return handler.send_bytes((ctx.asset_dir / "nerveforge-mark.png").read_bytes(), "image/png")
+        except OSError:
+            raise BadRequest("brand asset unavailable") from None
+    return None
+
+
+def get_panel(handler, path):
+    ctx = handler.app
+    response = _read_static(path, handler, ctx)
+    return response if response is not None else handler.send_json({"error": "not found"}, 404)
+
+
+def get_docs(handler, path):
+    ctx = handler.app
+    return handler.send_bytes(ctx.system.docs().encode("utf-8"), "text/markdown; charset=utf-8")
+
+
+def get_agent_prompt_view(handler, path):
+    return handler.send_json(get_agent_prompt())
+
+
+def get_health(handler, path):
+    return handler.send_json({"ok": True, "service": "nerveforge"})
+
+
+def _local_ui(handler) -> bool:
+    peer_is_loopback = bool(handler.client_address) and handler.client_address[0] in ("127.0.0.1", "::1")
+    host_is_loopback = handler.headers.get("Host", "").startswith(("127.0.0.1", "localhost"))
+    return peer_is_loopback and host_is_loopback
+
+
+def get_limits(handler, path):
+    return handler.send_json(handler.app.state.get_limits())
+
+
+def _first_limit(data: dict, *names: str):
+    """Return the first explicitly present limit (0 and False are real values)."""
+    for name in names:
+        if name in data and data[name] is not None:
+            return data[name]
+    return None
+
+
+def post_limits(handler, path):
+    state = handler.app.state
+    data = handler.read_json()
+    max_cmd = _first_limit(data, "max_command", "max_command_bytes")
+    max_out = _first_limit(data, "max_output", "max_output_bytes")
+    max_body = _first_limit(data, "max_body", "max_body_bytes")
+    try:
+        if "max_command_mb" in data:
+            max_cmd = mb_to_bytes(data["max_command_mb"], "max_command_mb")
+        if "max_output_mb" in data:
+            max_out = mb_to_bytes(data["max_output_mb"], "max_output_mb")
+        if "max_body_mb" in data:
+            max_body = mb_to_bytes(data["max_body_mb"], "max_body_mb")
+        limits = state.set_limits(max_cmd, max_out, max_body)
+    except (TypeError, ValueError) as e:
+        raise BadRequest(str(e)) from e
+    print(f"[limits] обновлены: command={limits['max_command_bytes']}B, "
+          f"output={limits['max_output_bytes']}B, body={limits['max_body_bytes']}B", flush=True)
+    return handler.send_json(limits)
+
+
+def get_quick(handler, path):
+    return handler.send_json(handler.app.system.quick())
+
+
+def get_tunnel(handler, path):
+    return handler.send_json(handler.app.system.tunnel())
+
+
+def post_tunnel_config(handler, path):
+    """Queue a tunnel provider switch (the tunnel process applies it)."""
+    from ...tunnel.manager import SWITCHABLE
+
+    data = handler.read_json()
+    mode = data.get("mode")
+    if mode not in SWITCHABLE:
+        raise BadRequest("mode должен быть 'cloudflared', 'tailscale' или 'none'")
+    return handler.send_json(handler.app.system.switch_tunnel(mode), 202)
+
+
+def get_events(handler, path):
+    return handler.send_json({"events": handler.app.system.events()})
+
+
+def get_requests(handler, path):
+    from urllib.parse import parse_qs, urlparse
+    try:
+        limit = int(parse_qs(urlparse(handler.path).query).get("limit", ["200"])[0])
+    except (ValueError, IndexError):
+        limit = 200
+    return handler.send_json({"requests": handler.app.system.requests_view(limit)})
+
+
+def get_state(handler, path):
+    return handler.send_json(handler.app.system.state_view(local_ui=_local_ui(handler)))
+
+
+def get_system_report(handler, path):
+    return handler.send_json(handler.app.system.system_report())
+
+
+def get_configs(handler, path):
+    return handler.send_json(handler.app.system.configs())
+
+
+def configs_scan(handler, path):
+    return handler.send_json(handler.app.configs.scan())
+
+
+def register(table: RouteTable, ctx) -> None:
+    table.add("panel", get_panel, methods=("GET",), public=True,
+              exact=("/", "/index.html", "/static/app.css", "/static/app.js", "/assets/nerveforge-mark.png"))
+    table.add("docs", get_docs, methods=("GET",), public=True, exact=("/llms.txt", "/api/docs", "/docs"))
+    table.add("agent_prompt", get_agent_prompt_view, methods=("GET",), public=True,
+              exact=("/api/agent-prompt",))
+    table.add("health", get_health, methods=("GET",), public=True, exact=("/api/health",))
+    table.add("limits_get", get_limits, methods=("GET",), exact=("/api/limits",))
+    table.add("limits_set", post_limits, methods=("POST",), exact=("/api/limits",))
+    table.add("quick", get_quick, methods=("GET",), exact=("/api/quick",))
+    table.add("tunnel", get_tunnel, methods=("GET",), exact=("/api/tunnel",))
+    table.add("tunnel_config", post_tunnel_config, methods=("POST",), exact=("/api/tunnel/config",))
+    table.add("events", get_events, methods=("GET",), exact=("/api/events",))
+    table.add("requests", get_requests, methods=("GET",), exact=("/api/requests",))
+    table.add("state", get_state, methods=("GET",), exact=("/api/state",))
+    table.add("system_report", get_system_report, methods=("GET",), exact=("/api/system/report",))
+    table.add("configs", get_configs, methods=("GET",), exact=("/api/configs",))
+    table.add("configs_scan", configs_scan, methods=("POST",), exact=("/api/configs/scan",))

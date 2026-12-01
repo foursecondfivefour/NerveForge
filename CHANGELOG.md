@@ -1,5 +1,98 @@
 # Changelog
 
+**English** · [Русский](docs/ru/CHANGELOG.md)
+
+## Unreleased
+
+## 8.0.0
+
+- **Bilingual documentation (English is now the default):** every document exists in English at its
+  canonical path and in Russian under `docs/ru/` with the same file name. Each file starts with a
+  language switcher. `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `AGENTS.md`, `CHANGELOG.md`,
+  `docs/*.md` and every ADR are covered.
+- **`docs/API.md` is generated in both languages** from the live route table: `scripts/gen_api_doc.py`
+  writes `docs/API.md` (English) and `docs/ru/API.md` (Russian) together.
+- **New `scripts/check_docs.py`** verifies the two languages stay in sync: every document has a
+  counterpart, switcher links resolve, both versions have the same number of code blocks, version
+  strings match, and the test count claimed in the README equals the number of tests in `tests/`.
+  A silently broken check was found and fixed here: `unittest discover --dry-run` does not exist
+  before Python 3.13, so the count is now parsed statically and verified against a real run (236).
+- **`bump_version.py` covers the Russian copies** as well and reports each artifact with `--check`.
+- **Fixed a Windows-only path bug found by CI:** `core/safe_path.py` ran the `reject_home` escape
+  check before consulting the policy, and `contains_escape` treats a leading drive letter or a UNC
+  prefix as suspicious. An absolute policy therefore rejected every Windows path inside its own
+  approved root — `admin_helper` refused valid targets, while every Linux test stayed green.
+  `admin_helper` and `config_manager` no longer demand POSIX absoluteness themselves; containment
+  decides. A regression test using `//server/share/...` (absolute and flagged by the same checker)
+  now fails on Linux too if the ordering comes back.
+- **Fixed CRLF handling in config edits:** hashes were taken from text whose newlines depended on how the
+  file was last written, so on Windows every edit of a CRLF unit file was rejected as "changed after
+  preview". Both the preview and the comparison now hash through `config_manager.hash_text`, which
+  normalises newlines first, and the config snapshot hashes the text form rather than raw bytes.
+- **Fixed Cyrillic console output on Windows:** progress lines are printed in Russian while a Windows
+  console or pipe defaults to a legacy code page that cannot encode them, so the `print` inside a request
+  handler raised `UnicodeEncodeError` and took the request down with it — this is what failed the data-limit
+  endpoints on the Windows runner. `core/console.py` reconfigures stdout/stderr to UTF-8 (with a
+  `errors="replace"` fallback) at the entry points and on importing `bridge`.
+- **Tests:** 236 (was 219) — `BilingualDocsTests` in `tests/test_release_metrics.py`.
+
+
+Рефакторинг завершён: монолитный `bridge.py` (1270 строк) разложен на слои, у каждого изменяемого состояния теперь один владелец.
+
+### Крупные изменения
+
+- **`bridge.py` — только точка сборки** (≈300 строк): порт, токен, серверы, запуск. Маршруты — таблица `RouteTable` в `http/routes/`, операции — сервисы в `services/`, состояние — `service/state.py::ReceiverState` под одним `RLock`.
+- **Туннели вынесены в пакет `tunnel/`** с явным жизненным циклом: коды возврата `0/1/2/3`, `SIGINT`/`SIGTERM` не рвут работу посередине, `TailscaleProvider` сбрасывает Funnel только если поднимал его сам.
+- **`POST /api/tunnel/config` реализован.** Маршрут годами был описан в документации, но обработчика не было — кнопка «Применить» в панели получала `404`.
+
+### Безопасность
+
+- CSP и security-заголовки на всех ответах; инлайн-стиль панели заменён классом.
+- Импорт без побочных эффектов; сервер без инициализированного токена отвечает `401` (fail closed).
+- Единый примитив путей `core/safe_path.py`; `~` и Windows-абсолютные формы отклоняются на любой ОС.
+- `su`/`tsu` экранируют команду через `shlex.quote`; `sudo` вызывается как `sudo -n -- <shell> -c`.
+- Unity-мост удалён; публичные загрузки стали универсальными (create-only, allowlist ≈50 расширений, 64 КиБ, 5/мин, 30/час).
+
+### Инфраструктура
+
+- `core/`: `AuditLog`, `FixedWindowRateLimiter`, `JobStore`, `Limits`, `ApiError`, `safe_path`, `process`.
+- `config/monitor.py`: снапшоты и дрейф systemd/autostart, устойчивость к битому JSON.
+- Единый источник версии `_version.py` + `bump_version.py` с `--check`; `docs/API.md` генерируется из таблицы маршрутов (`scripts/gen_api_doc.py`, проверка в тестах).
+- CI на Linux (3.10, 3.12) и Windows: тесты, ruff, `compileall`, `node --check`, `bash -n`.
+- **213 тестов** (было 66 в 7.0.7).
+
+### Несовместимости
+
+- `tunnel.py` стал пакетом `tunnel/`: импорт `from nerveforge import tunnel` работает, но `nerveforge.tunnel.main` теперь живёт в `nerveforge.tunnel.cli`.
+- `nerveforge` возвращает коды `2`/`3` там, где раньше был `1`; юнит-файлы, проверяющие код возврата, нужно обновить.
+- `/api/tunnel/config` отвечает `202` (заявка), а не `200` с готовым адресом: применяет её процесс, владеющий туннелем.
+
+
+- **Этап 7 — туннели и жизненный цикл:** `tunnel.py` разбит на пакет `tunnel/` (`cli.py`, `manager.py`, `providers.py`, `commands.py`). `TunnelManager` держит ровно одного активного провайдера; состояние больше не живёт в модульных глобалах (`children`, `_tunnel_mode`, `tunnel_url`), поэтому тесты управляют менеджером напрямую.
+- **Честные коды возврата и сигналы:** `SIGINT`/`SIGTERM`/`SIGBREAK` выставляют флаг и дают текущему шагу завершиться, после чего останавливаются приёмник и туннель. Коды: `0` — штатная остановка, `1` — приёмник не поднялся или умер сам, `2` — неверные аргументы, отсутствующий провайдер или отказ от подтверждения при запуске от администратора, `3` — прерывание на старте. Раньше смерть приёмника возвращала `1`, но падение `cloudflared` посреди работы приводило к тому же коду `1` без остановки второго процесса; теперь оба останавливаются.
+- **`stop_tailscale` больше не зависит от глобального режима:** `TailscaleProvider` сбрасывает Funnel только если Funnel поднимал именно этот запуск (`started`), поэтому упавший `funnel --bg` не оставляет висящий публичный вход, а `--keep-funnel` по-прежнему сохраняет его.
+- **`POST /api/tunnel/config` наконец существует.** Маршрут был описан в `/api/docs` и вызывался кнопкой «Применить», но обработчика не было — панель получала `404`. Теперь заявка ставится в очередь (`202`), её применяет процесс, владеющий туннелем, результат виден в `GET /api/tunnel`, ошибка переключения — в `tunnel-error.json` и в консоли процесса.
+- **Единый примитив завершения процессов:** `core/process.py` (`process_options`, `signal_tree`, `terminate_tree`/`terminate_all`) заменил две разошедшиеся копии в `tunnel.py` и `uzhas_manager.py`.
+- **Тесты:** 213 (было 178) — `tests/test_tunnel_lifecycle.py` (32 теста: коды возврата, сигналы, менеджер, провайдеры, канал заявок, завершение процессов) и маршрут `/api/tunnel/config` в `tests/test_v7_features.py`.
+
+- **Этап 5 — конфигурации:** `ConfigMonitor` вынесен в `nerveforge/config/monitor.py` (инъекция `scan_fn` и `state_path`, ротация событий, устойчивость к битому JSON), `config_manager.ConfigMonitor` остался алиасом. Появился единый примитив `core/safe_path.py` (`PathPolicy`, `resolve_within`, `contains_escape`), на который переведены `workspace_manager.safe_path`, `config_manager.allowed_config_path` и `admin_helper.safe_system_path` — правила содержания путей больше не дублируются.
+- **Этап 6 — фронтенд:** панель больше не хардкодит порт админ-слушателя и кодовую фразу: оба значения приходят из `GET /api/quick` (`local_admin_url`, `local_admin_port`, `phrase`), в `index.html` убран `placeholder="yesiknow"`. Добавлены тесты «нет `yesiknow` в клиенте», «порт упомянут только как fallback», «все `$('id')` существуют в разметке» и `node --check` для `app.js`.
+- **Этап 3 (завершён) — импорт без побочных эффектов:** `import nerveforge.bridge` больше не создаёт каталоги и токен; их создаёт явный `bootstrap()` (вызывается из `main()` и лениво при первом `bridge.TOKEN`). Сервер без инициализированного токена отвечает `401` (fail closed). Добавлены subprocess-тесты, проверяющие, что импорт не создаёт ни одного файла в `$HOME`.
+- **Этап 4 — безопасность:** на все ответы добавлены `Content-Security-Policy` (без inline), `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`; инлайн-стиль панели заменён классом. `safe_path` теперь отклоняет `~`-пути и Windows-абсолютные формы на любой ОС; `allowed_config_path` отвергает NUL-байты и symlink-файлы. Матрица «все защищённые роуты → 401» и совместимость панели с CSP закреплены тестами.
+- **Универсальный терминал вместо Unity-моста:** `platform_support` получил реестр оболочек (`bash`, `zsh`, `sh`, `fish`, `powershell`, `pwsh`, `cmd`, `wsl`, `wsl-bash`) с автодетектом по PATH/Termux/Git-for-Windows; `uzhas_manager.build_argv` больше не ветвится по имени, а по типу оболочки (`posix`/`powershell`/`cmd`/`wsl`).
+- **Публичные загрузки стали универсальными:** `/api/public/assets` принимает ≈50 текстовых расширений (`.sh`, `.ps1`, `.py`, `.json`, `.yaml`, `.service`, `.dockerfile`, `.cs`, `.shader`, …) вместо только `.cs`/`.shader`; allowlist расширяется через `NERVEFORGE_PUBLIC_UPLOAD_EXTRA`, список виден в `GET /api/quick` → `capabilities.public_upload`; бинарники и пути по-прежнему отклоняются. `/api/public/scripts` сохранён как legacy `.cs`-роут.
+- **Этап 2 — декомпозиция `bridge.py` (1270 → ~270 строк):** новые пакеты `http/` (`base_handler`, `router`, `app`, `routes/{system,commands,full_access,workspace,configs}`) и `services/` (`approval`, `full_access`, `workspace`, `configs`, `system`); `bridge.py` — только composition root (порт, токен, сервер, запуск). Маршруты описаны таблицей `RouteTable` с явными `public`-флагами и `405` для неверных методов.
+- **Этап 3 (частично) — единое состояние:** `service/state.py::ReceiverState` держит лимиты, очереди `JobStore`, аудит, лимитеры и флаги полного доступа под одним `RLock`; хендлеры получают контекст `AppContext` через `self.app`, а не читают модульные глобалы. Старые имена (`bridge.uzhas_enabled`, `bridge.MAX_COMMAND`) работают как проекции на `bridge.state`.
+- **Исправлено:** `POST /api/limits` с `{"max_body": 0}` возвращал 200 (falsy-fallback); теперь любой явный 0/`false` отклоняется с 400.
+- **Безопасность:** `/api/local-bootstrap` больше не отдаёт токен даже при `NERVEFORGE_PREVIEW_BOOTSTRAP=1`. Токен выдаёт только loopback-слушатель `127.0.0.1:8767/bootstrap`.
+- **Лимиты:** `POST /api/limits` и `set_limits` проверяют типы и верхнюю границу (64 МиБ); некорректные значения возвращают `400` вместо падения с `500`.
+- **Память:** очередь подтверждений `commands` теперь очищается (ранее записи накапливались бесконечно, в отличие от `uzhas_jobs`/`workspace_jobs`).
+- **sudo/su:** исправлена ветка `su`/`tsu` — команда и путь к оболочке экранируются через `shlex.quote`; для `sudo` используется форма `sudo -n -- <shell> -c <command>`.
+- **Версия:** единый источник `src/nerveforge/_version.py` + `scripts/bump_version.py`; `pyproject.toml` использует dynamic version.
+- **CI:** GitHub Actions на Linux (Python 3.10/3.12) и Windows: unit-тесты, `compileall`, `node --check`, `bash -n`.
+- **Тесты:** 121 тест (было 66). Добавлены прямые тесты `config_manager` и `admin_helper`, проверки границ лимитов, eviction очереди, env-обхода bootstrap и кавычек в `sudo`/`su`.
+- **Этап 1 рефакторинга — новые сервисы `core/`:** `AuditLog` (три копии JSONL-аудита заменены одним классом с ротацией и `tail`), `FixedWindowRateLimiter` (вместо `deque`-лимитеров в хендлерах), `JobStore` (единая эвикция для `commands`/`workspace_jobs`/`uzhas_jobs`), `Limits` (валидация вынесена из `bridge.py`), `ApiError` (+ маппинг в JSON через `Handler._dispatch`) и структурированный JSON-логгер. Покрытие: `tests/test_core_services.py`.
+
 ## 7.0.7
 
 - **Починен `POST /api/limits`**: эндпоинт падал с `UnboundLocalError` (тело запроса читалось до присвоения переменной) и находился *до* проверки Bearer-токена. Теперь блок работает после авторизации; добавлен регрессионный тест — всего **66 тестов**.

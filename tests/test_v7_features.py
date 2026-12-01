@@ -8,7 +8,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from nerveforge import bridge, tunnel
+from nerveforge import bridge
+from nerveforge import uzhas_manager as uzhas
+from nerveforge.tunnel import manager, providers
 
 
 class V7BridgeTests(unittest.TestCase):
@@ -65,12 +67,12 @@ class V7BridgeTests(unittest.TestCase):
 
     def test_full_access_run_accepts_arbitrary_command_and_cwd(self):
         self.assertEqual(self.arm()[0], 200)
-        with patch.object(bridge.uzhas, "run", return_value={
+        with patch.object(uzhas, "run", return_value={
             "status": "done", "return_code": 0, "output": "ALLOWED"
         }) as runner:
             status, body = self.call("POST", "/api/full-access/run", {
                 "command": "anything --goes", "timeout_seconds": 5,
-                "shell": bridge.uzhas.default_shell(), "cwd": "."
+                "shell": uzhas.default_shell(), "cwd": "."
             })
             self.assertEqual(status, 202)
             job_id = body["id"]
@@ -127,20 +129,66 @@ class V7BridgeTests(unittest.TestCase):
             bridge.set_limits(*saved)
 
 
+class TunnelConfigRouteTests(unittest.TestCase):
+    """POST /api/tunnel/config used to be documented but never routed."""
+
+    def setUp(self):
+        import tempfile
+        self.dir = Path(tempfile.mkdtemp())
+
+    def call(self, server_port, token, body):
+        conn = http.client.HTTPConnection("127.0.0.1", server_port, timeout=3)
+        headers = {"Content-Type": "application/json", "Authorization": "Bearer " + token}
+        conn.request("POST", "/api/tunnel/config", body=json.dumps(body), headers=headers)
+        response = conn.getresponse()
+        payload = json.loads(response.read() or b"{}")
+        conn.close()
+        return response.status, payload
+
+    def test_switch_is_queued_for_the_tunnel_process(self):
+        from unittest.mock import patch
+
+        from nerveforge.tunnel import commands
+        server = bridge.ReusableHTTPServer(("127.0.0.1", 0), bridge.Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            original = bridge.app.system.tunnel_commands
+            with patch.object(type(original), "_dir", return_value=self.dir):
+                status, body = self.call(server.server_port, bridge.TOKEN, {"mode": "tailscale"})
+            self.assertEqual(status, 202)
+            self.assertEqual(body["requested"], "tailscale")
+            self.assertFalse(body["applied"])
+            self.assertTrue((self.dir / commands.REQUEST_NAME).exists())
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+    def test_invalid_mode_is_rejected(self):
+        server = bridge.ReusableHTTPServer(("127.0.0.1", 0), bridge.Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            status, body = self.call(server.server_port, bridge.TOKEN, {"mode": "wireguard"})
+            self.assertEqual(status, 400)
+            self.assertIn("cloudflared", body["error"])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+
+
 class TunnelModeTests(unittest.TestCase):
     def test_ts_urls_are_extracted_from_funnel_status(self):
         payload = {"Web": [{"HTTPS": "https://work-PC.tailnet.ts.net/"}],
                    "Services": [{"URL": "https://other.ts.net"}]}
-        urls = list(tunnel._iter_urls(payload))
+        urls = list(providers._iter_urls(payload))
         self.assertEqual(urls[0], "https://work-PC.tailnet.ts.net")
         self.assertIn("https://other.ts.net", urls)
 
     def test_mode_constants(self):
-        self.assertEqual(tunnel.MODES, ("auto", "tailscale", "cloudflared", "none"))
-
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertEqual(manager.MODES, ("auto", "tailscale", "cloudflared", "none"))
 
 
 class LogAndBootstrapTests(unittest.TestCase):
@@ -196,3 +244,7 @@ class LogAndBootstrapTests(unittest.TestCase):
             "Authorization": "Bearer " + bridge.TOKEN})
         self.assertEqual(status, 200)
         self.assertTrue(any(item["path"] == "/api/quick" for item in body["requests"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

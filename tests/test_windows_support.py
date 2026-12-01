@@ -1,5 +1,5 @@
-import json
 import os
+import subprocess
 import sys
 import threading
 import unittest
@@ -7,7 +7,11 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from nerveforge import bridge, platform_support as host, uzhas_manager as uzhas, workspace_manager as ws
+from nerveforge import bridge
+from nerveforge import platform_support as host
+from nerveforge import uzhas_manager as uzhas
+from nerveforge import workspace_manager as ws
+from nerveforge.core import process
 
 
 class WindowsShellTests(unittest.TestCase):
@@ -62,15 +66,28 @@ class WindowsShellTests(unittest.TestCase):
         self.assertIn("PATH", env)
 
     def test_windows_termination_uses_taskkill_tree(self):
+        alive = {"value": True}
         proc = Mock()
-        proc.poll.side_effect = [None, 0]
+        proc.poll.side_effect = lambda: None if alive["value"] else 0
         with patch.object(host, "is_windows", return_value=True), \
-             patch.object(uzhas.shutil, "which", return_value="C:/Windows/taskkill.exe"), \
-             patch.object(uzhas.subprocess, "run") as run:
-            uzhas._terminate_process_tree(proc)
+             patch.object(process.shutil, "which", return_value="C:/Windows/taskkill.exe"), \
+             patch.object(process.subprocess, "run", side_effect=lambda *a, **k: alive.update(value=False)) as run:
+            uzhas.terminate_process_tree(proc)
         args = run.call_args.args[0]
         self.assertEqual(args[1:], ["/PID", str(proc.pid), "/T", "/F"])
+        # taskkill already reaped the tree, so no extra proc.kill() is needed.
         proc.kill.assert_not_called()
+
+    def test_windows_termination_force_kills_when_taskkill_is_ignored(self):
+        proc = Mock()
+        proc.poll.side_effect = lambda: None
+        proc.wait.side_effect = subprocess.TimeoutExpired("cmd", 0.1)
+        with patch.object(host, "is_windows", return_value=True), \
+             patch.object(process.shutil, "which", return_value="C:/Windows/taskkill.exe"), \
+             patch.object(process.subprocess, "run"):
+            process.terminate_process_tree(proc, grace=0.01)
+        # Once from the polite attempt, once from the forced one.
+        self.assertGreaterEqual(proc.kill.call_count, 1)
 
     def test_windows_workspace_command_execution_fails_closed(self):
         with patch.object(ws.host, "is_windows", return_value=True):

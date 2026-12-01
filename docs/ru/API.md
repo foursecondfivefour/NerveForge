@@ -1,0 +1,85 @@
+# NerveForge API (сгенерировано)
+
+[English](../API.md) · **Русский**
+
+> Файл создан `python3 scripts/gen_api_doc.py` из живой таблицы маршрутов
+> (`src/nerveforge/http/router.py`). Не редактируйте вручную: CI падает,
+> если документ расходится с кодом (`python3 scripts/gen_api_doc.py --check`).
+
+Все защищённые маршруты требуют заголовок `Authorization: Bearer <TOKEN>`.
+Без токена доступны только панель, `/api/health`, `/api/docs`, `/llms.txt`,
+`/api/agent-prompt` и публичные загрузки. Тело — JSON-объект, ошибки —
+`{"error": "..."}` с кодом `400`/`401`/`403`/`404`/`405`/`409`/`429`.
+
+## Панель и самодокументирование
+
+| Метод | Путь | Токен | Назначение |
+|---|---|---|---|
+| `GET` | `/`, `/index.html`, `/static/app.css`, `/static/app.js`, `/assets/nerveforge-mark.png` | нет | **Панель.** `index.html`, `app.css`, `app.js`, логотип. Без токена. |
+| `GET` | `/llms.txt`, `/api/docs`, `/docs` | нет | **Документация для агентов.** Markdown-справка по API (тот же текст в `/api/docs`). |
+| `GET` | `/api/agent-prompt` | нет | **Промпт для агента.** Готовый системный промпт и список эндпоинтов. |
+| `GET` | `/api/health` | нет | **Проверка живости.** `{"ok": true}`; используется туннелем при старте. |
+
+## Состояние и лимиты
+
+| Метод | Путь | Токен | Назначение |
+|---|---|---|---|
+| `GET` | `/api/quick` | Bearer | **Сводка состояния.** Платформа, оболочки, туннель, полный доступ, лимиты, allowlist загрузок, `local_admin_url`, `phrase`. |
+| `GET` | `/api/limits` | Bearer | **Читать лимиты.** Текущие лимиты команд/вывода/тела. |
+| `POST` | `/api/limits` | Bearer | **Задать лимиты.** `max_command_mb`, `max_output_mb`, `max_body_mb`; 0 и `false` отклоняются. |
+| `GET` | `/api/state` | Bearer | **Состояние очереди.** Очередь подтверждений, флаги YOLO/полного доступа. |
+| `GET` | `/api/events` | Bearer | **События.** Кольцевой буфер событий загрузок и конфигураций. |
+| `GET` | `/api/requests` | Bearer | **Журнал HTTP.** Последние запросы, `?limit=` до 1000. |
+| `GET` | `/api/system/report` | Bearer | **Отчёт о системе.** ОС, оболочки, песочница, пути конфигураций. |
+
+## Туннель
+
+| Метод | Путь | Токен | Назначение |
+|---|---|---|---|
+| `GET` | `/api/tunnel` | Bearer | **Состояние туннеля.** `mode`, `url`, `updated_at`, `pending` (есть неприменённая заявка), `last_error`. |
+| `POST` | `/api/tunnel/config` | Bearer | **Переключить туннель.** `{"mode": "cloudflared"|"tailscale"|"none"}`. Отвечает `202`: заявку применяет процесс, владеющий туннелем. |
+
+## Конфигурации и системные действия
+
+| Метод | Путь | Токен | Назначение |
+|---|---|---|---|
+| `GET` | `/api/configs` | Bearer | **Снапшоты конфигураций.** Состояние монитора systemd/autostart. |
+| `POST` | `/api/configs/scan` | Bearer | **Пересканировать конфигурации.** Создаёт или обновляет baseline и возвращает дрейф. |
+| `POST` | `/api/config-edits` | Bearer | **Правка конфигурации.** Требует подтверждения; проверяет хеш файла и symlink-гонки. |
+| `POST` | `/api/system-actions` | Bearer | **Системное действие.** `restart`/`enable`/`disable` юнита; только через очередь подтверждений. |
+
+## Очередь подтверждений
+
+| Метод | Путь | Токен | Назначение |
+|---|---|---|---|
+| `POST` | `/api/commands` | Bearer | **Заявка на команду.** `{"command": "..."}`; ждёт подтверждения в панели. |
+| `POST` | `/api/plans` | Bearer | **Заявка на план.** Список шагов, каждый подтверждается отдельно. |
+| `POST` | `^/api/commands/[^/]+/approve$` | Bearer | **Подтвердить команду.** `POST /api/commands/<id>/approve`. |
+| `POST` | `^/api/commands/[^/]+/reject$` | Bearer | **Отклонить команду.** `POST /api/commands/<id>/reject`. |
+| `GET` | `/api/commands/*` | Bearer | **Статус команды.** `GET /api/commands/<id>`. |
+
+## Полный доступ (У.Ж.А.С.)
+
+| Метод | Путь | Токен | Назначение |
+|---|---|---|---|
+| `GET` | `/api/full-access/state`, `/api/uzhas/state` | Bearer | **Состояние полного доступа.** `armed`, остаток таймера, активная задача. |
+| `POST` | `/api/full-access/config`, `/api/uzhas/config` | Bearer | **Включить/выключить полный доступ.** `armed`, `duration_seconds`, `confirmation` (кодовая фраза). |
+| `POST` | `/api/full-access/run`, `/api/uzhas/run` | Bearer | **Команда полного доступа.** `command`, `timeout_seconds`, `sudo`, `shell`, `cwd`; отвечает `202`. |
+| `GET` | `^/api/(?:full-access|uzhas)/jobs/[^/]+$` | Bearer | **Статус задачи полного доступа.** `GET /api/full-access/jobs/<id>` (алиас `/api/uzhas/jobs/<id>`). |
+| `POST` | `/api/full-access/stop` | Bearer | **Немедленная остановка.** Гасит все деревья процессов полного доступа. |
+
+## Workspace и песочница
+
+| Метод | Путь | Токен | Назначение |
+|---|---|---|---|
+| `POST` | `/api/workspace/*` | Bearer | **Файловые операции.** `list`, `read`, `write`, `run` по префиксу `/api/workspace/`. |
+| `GET` | `/api/workspace/jobs/*` | Bearer | **Статус задачи workspace.** `GET /api/workspace/jobs/<id>`, только при разблокированной песочнице. |
+| `POST` | `/api/yolo/run` | Bearer | **Запуск в песочнице.** Команда внутри `bwrap`-песочницы корня workspace. |
+
+## Публичная загрузка
+
+| Метод | Путь | Токен | Назначение |
+|---|---|---|---|
+| `POST` | `/api/public/assets`, `/api/public/scripts` | нет | **Публичная загрузка.** Без токена, только создание: 64 КиБ, allowlist расширений, 5/мин и 30/час. |
+| `OPTIONS` | `/api/public/assets`, `/api/public/scripts` | нет | **CORS-предпроверка.** `OPTIONS` для публичных загрузок (CORS только здесь). |
+

@@ -1,219 +1,230 @@
-# NerveForge 7.0.7 ⚡ Arena.ai ↔ PC & Android Bridge
+# NerveForge 8.0.0 ⚡ Arena.ai ↔ PC & Android Bridge
 
 ![NerveForge — Build boldly. Ship cleverly.](assets/nerveforge-lockup.png)
 
-**NerveForge** — это быстрый, асинхронный и легковесный мост (шлюз-приёмник) между ИИ-агентами платформы **Arena.ai** (в режиме Agent Mode) и твоим устройством: **Linux** (Ubuntu / Mint), **Windows 10/11** или **Android (Termux)**.
+**English** · [Русский](docs/ru/README.md)
 
-Он позволяет агенту из веб-интерфейса Arena.ai напрямую взаимодействовать с твоим окружением: выполнять команды в терминале (Bash / Zsh / PowerShell / CMD), читать и редактировать файлы, собирать проекты, писать код и загружать скрипты/шейдеры прямо в открытый проект Unity.
+**NerveForge** is a fast, asynchronous, lightweight bridge (a receiving gateway) between the
+AI agents of **Arena.ai** (Agent Mode) and your own machine: **Linux** (Ubuntu / Mint),
+**Windows 10/11**, **macOS** or **Android (Termux)**.
+
+It lets an agent running in a cloud container work with your machine as a remote terminal:
+run commands in any installed shell (Bash, Zsh, Sh, Fish, PowerShell, CMD, WSL), read and
+edit files, build projects and run arbitrary toolchains.
 
 ```
 +--------------------------------------------------------------------------------------------------+
-|                                      АРХИТЕКТУРА МОСТА                                           |
+|                                        BRIDGE ARCHITECTURE                                        |
 +---------------------+             +--------------------+             +---------------------------+
-|      Arena.ai       |  (HTTPS)    | Туннель Cloudflare |  (Loopback) |  Устройство (NerveForge)  |
-|    (Agent Mode)     | <=========> |     / Tailscale    | <=========> |  • Linux (Ubuntu / Mint)  |
-| Облачный контейнер  |  Bearer Auth|  Авто-публикация   |  127.0.0.1  |  • Windows 10 / 11        |
-|      с агентом      |             |     URL-адреса     |  :8766      |  • Android (Termux)       |
+|      Arena.ai       |  (HTTPS)    | Cloudflare tunnel  |  (Loopback) |  Your machine (NerveForge)|
+|    (Agent Mode)     | <=========> |    / Tailscale     | <=========> |  • Linux (Ubuntu / Mint)  |
+|  Cloud container    |  Bearer Auth|  Auto-published    |  127.0.0.1  |  • Windows 10 / 11        |
+|   running an agent  |             |       URL          |  :8766      |  • Android (Termux)       |
 +---------------------+             +--------------------+             +---------------------------+
 ```
 
-> ⚠️ **Предупреждение о безопасности:** Режим полного доступа (`full-access`) открывает прямое выполнение команд в терминале хоста для агента с Bearer-токеном. Рекомендуется использовать на рабочем ПК или тестовом устройстве.
+> ⚠️ **Security warning:** full access opens direct command execution on the host to anyone
+> holding the bearer token. Use it on a work PC or a disposable test machine.
 
 ---
 
-## ⚡ Главные возможности NerveForge
+## ⚡ Highlights
 
-- **Кроссплатформенность 3-в-1:** нативная поддержка **Linux**, **Windows 10/11** и **Android (Termux)**.
-- **Прямая интеграция с Arena.ai:** агент подключается через защищённый HTTPS-туннель и может автономно писать код, тестировать сборку, парсить логи и исправлять ошибки.
-- **Встроенное самодокументирование (Zero-Prompt):** эндпоинты `/api/docs`, `/llms.txt` и `/api/agent-prompt` позволяют новому агенту моментально понять протокол без ручных инструкций.
-- **Асинхронный высокопроизводительный движок:** пул воркеров (`ThreadPoolExecutor`), сокеты `TCP_NODELAY`, буферизованный I/O и субмиллисекундный отклик.
-- **Тихий запуск и чистый терминал:** автоматическое создание туннеля Cloudflare Quick Tunnel без лишнего лог-спама в консоли.
-- **Динамическое переключение туннелей в веб-панели:** мгновенный выбор между `⚡ Cloudflare Quick Tunnel`, `🔒 Tailscale Funnel` и `🏠 Только локально` прямо из браузера.
-- **Управление Unity-проектами:** открытые эндпоинты `/api/public/scripts` и `/api/public/assets` для мгновенной заливки `.cs` и `.shader` в рабочую папку `Assets`.
-- **Масштабируемые лимиты:** поддержка передачи команд до **40 МБ**, вывода до **50 МБ** и тел запросов до **64 МБ** с API динамической регулировки (`GET/POST /api/limits`).
-- **Полный доступ без ограничений:** кодовая фраза `yesiknow`, отсутствие искусственного троттлинга запросов и блокировок параллельного запуска.
-- **Zero-Dependency:** чистый Python 3.10+ (только стандартная библиотека, никаких сторонних `pip`-пакетов).
+- **Three platforms in one:** native support for **Linux**, **Windows 10/11** and **Android (Termux)**.
+- **Direct Arena.ai integration:** the agent connects over a secure HTTPS tunnel and can write
+  code, build, read logs and fix errors autonomously.
+- **Self-documenting:** `/api/docs`, `/llms.txt` and `/api/agent-prompt` let a fresh agent learn
+  the protocol without any manual briefing.
+- **Async engine:** worker pool (`ThreadPoolExecutor`), `TCP_NODELAY` sockets, buffered I/O.
+- **Quiet startup:** the Cloudflare Quick Tunnel is created without log spam in your terminal.
+- **Runtime tunnel switching:** pick `⚡ Cloudflare Quick Tunnel`, `🔒 Tailscale Funnel` or
+  `🏠 Local only` from the web panel.
+- **Public drop box:** `/api/public/assets` (and legacy `/api/public/scripts`) create text files
+  with an allowlisted extension (`deploy.sh`, `settings.json`, `notes.md`, `.cs`, `.shader`, …)
+  in the workspace root without a token.
+- **Generous limits:** up to **40 MB** command, **50 MB** output and **64 MB** request bodies,
+  adjustable at runtime via `GET/POST /api/limits`.
+- **Full access:** unlocked with the passphrase `yesiknow`; no artificial throttling and no
+  lock against parallel runs.
+- **Zero dependencies:** pure Python 3.10+ standard library, no third-party `pip` packages.
 
 ---
 
-## 🚀 Руководство пользователя: Как пользоваться приёмником
+## 🚀 Quick start
 
-### Шаг 1: Запуск приёмника на устройстве
+### Step 1 — start the receiver
 
-Выберите вашу платформу:
+Pick your platform:
 
-#### 🐧 1. На Linux (Ubuntu / Linux Mint / Debian):
 ```bash
-# Клонирование и запуск в 1 команду:
+# Linux (Ubuntu / Mint / Debian)
 git clone https://github.com/foursecondfivefour/NerveForge.git
 cd NerveForge
 bash setup.sh
 ```
 
-#### 🪟 2. На Windows 10 / 11 (PowerShell):
 ```powershell
+# Windows 10 / 11 (PowerShell)
 git clone https://github.com/foursecondfivefour/NerveForge.git
 cd NerveForge
 Set-ExecutionPolicy -Scope Process Bypass
 .\setup_windows.ps1
 ```
 
-#### 📱 3. На Android (в приложении Termux):
 ```bash
+# Android (Termux)
 git clone https://github.com/foursecondfivefour/NerveForge.git
 cd NerveForge
 bash setup_termux.sh
 ```
 
-*(Или универсально на любой ОС с установленным Python 3.10+: `python3 run.py`)*
+Or on any OS with Python 3.10+: `python3 run.py`.
 
----
+### Step 2 — read the connection details
 
-### Шаг 2: Получение реквизитов подключения
-
-После запуска в терминале появится информационный блок:
-```text
+```
 ================================================================
-  NERVEFORGE ГОТОВ К РАБОТЕ
-
-  Публичный адрес:  https://sample-subdomain-1234.trycloudflare.com
-  Локальная панель: http://127.0.0.1:8766/
-  Токен:            VMDFzESJRkoxeMO2fMAStPWjs-M4R8IBaisiC_c4KOb1...
+  NERVEFORGE 8.0.0 READY
+  Public address:   https://sample-subdomain-1234.trycloudflare.com
+  Local panel:      http://127.0.0.1:8766/
+  Token:            <YOUR_TOKEN>
 ================================================================
 ```
 
----
+### Step 3 — enable full access
 
-### Шаг 3: Активация полного доступа (Full Access)
+1. Open the local panel: **`http://127.0.0.1:8766/`**.
+2. In the red **full access** card enter the passphrase **`yesiknow`**, choose a duration
+   (1 minute to 24 hours; default 24 hours, idle timeout 10 minutes) and press **ENABLE**.
+3. The status turns **ACTIVE** (green).
 
-1. Откройте в браузере локальную панель: **`http://127.0.0.1:8766/`**.
-2. В верхней красной карточке **«Управление полным доступом»**:
-   * Введите кодовую фразу: **`yesiknow`**
-   * Выберите желаемую длительность (от 1 минуты до 24 часов; по умолчанию 24 часа, idle-таймаут 10 минут).
-   * Нажмите кнопку **ВКЛЮЧИТЬ**.
-3. Статус сменится на **АКТИВЕН** (зелёный индикатор).
+To pin the bridge to a project, export `NERVEFORGE_WORKSPACE=/path/to/project` before starting.
 
-*(Если вы хотите привязать мост к конкретной папке проекта Unity или репозитория, укажите переменную окружения перед запуском: `export NERVEFORGE_WORKSPACE=/путь/к/проекту/Assets`)*
+### Step 4 — hand control to the agent
 
----
+In an Arena.ai Agent Mode chat, send:
 
-### Шаг 4: Передача управления ИИ-агенту
+> **Connect to my machine through NerveForge:**
+> **URL:** `https://sample-subdomain-1234.trycloudflare.com`
+> **Bearer token:** `YOUR_TOKEN`
+> **Instructions:** call `GET /api/docs` or `GET /llms.txt` to learn the API.
+> **Task:** [for example: check git status and build the project]
 
-Откройте чат с агентом на **Arena.ai** (в Agent Mode) или в любой другой LLM-системе и отправьте сообщение:
+### Step 5 — emergency stop
 
-> **«Подключись к моему устройству через NerveForge:**  
-> **URL:** `https://sample-subdomain-1234.trycloudflare.com`  
-> **Bearer Token:** `ТВОЙ_ТОКЕН`  
-> **Инструкции:** запроси `GET /api/docs` или `GET /llms.txt` для изучения API.  
-> **Задача:** [твоя задача, например: проверь статус git и собери проект]»
-
-Агент самостоятельно прочитает спецификацию, начнёт выполнять команды и присылать отчёты!
+- Press **Stop immediately** in the web panel.
+- Or send `POST /api/full-access/stop` with the token.
+- Or press `Ctrl + C` in the terminal running NerveForge.
 
 ---
 
-### Шаг 5: Экстренная остановка (Kill Switch)
+## 📡 API overview
 
-Если нужно моментально прервать работу агента и остановить все запущенные процессы:
-* Нажмите кнопку **«Немедленно выключить»** в веб-панели `http://127.0.0.1:8766/`.
-* Или отправьте `POST /api/full-access/stop` с токеном.
-* Либо нажмите `Ctrl + C` в терминале с запущенным NerveForge.
+The complete reference for every route is [docs/API.md](docs/API.md). That file is **generated**
+from the route table (`python3 scripts/gen_api_doc.py`), so it cannot drift from the code —
+the test suite and CI fail on any mismatch.
 
----
+Every protected call needs `Authorization: Bearer <token>`.
 
-## 📡 Спецификация API приёмника
-
-Все защищённые вызовы требуют заголовок: `Authorization: Bearer <token>`.
-
-### Самодокументирование и статус
-
-| Метод / Эндпоинт | Заголовки | Описание |
+| Method / endpoint | Auth | Purpose |
 | :--- | :--- | :--- |
-| `GET /api/docs` или `GET /llms.txt` | Открытый | Возвращает полное руководство для ИИ-агентов в Markdown |
-| `GET /api/agent-prompt` | Открытый | JSON с системным промптом и картой всех эндпоинтов |
-| `GET /api/quick` | `Bearer <token>` | Сводка платформы (ОС, шеллы, статус доступа, лимиты) |
-| `GET /api/limits` / `POST /api/limits` | `Bearer <token>` | Просмотр и изменение лимитов команд/вывода |
-| `POST /api/tunnel/config` | `Bearer <token>` | Переключение туннеля (`cloudflared`, `tailscale`, `none`) |
+| `GET /api/docs`, `GET /llms.txt` | public | Agent manual in Markdown |
+| `GET /api/agent-prompt` | public | JSON system prompt and endpoint map |
+| `GET /api/quick` | bearer | Platform summary (OS, shells, access state, limits) |
+| `GET/POST /api/limits` | bearer | Read and change command/output/body limits |
+| `POST /api/tunnel/config` | bearer | Queue a tunnel switch (`cloudflared`, `tailscale`, `none`); `202` |
+| `POST /api/full-access/config` | bearer | Arm full access: `{"armed": true, "duration_seconds": 7200, "confirmation": "yesiknow"}` |
+| `POST /api/full-access/run` | bearer | Queue a command: `{"command": "...", "timeout_seconds": 120, "shell": "bash", "cwd": "/path"}` |
+| `GET /api/full-access/jobs/<id>` | bearer | Poll status (`done`, `error`) and output |
+| `POST /api/full-access/stop` | bearer | Kill every command tree immediately |
+| `POST /api/workspace/list` | bearer | `{"path": "."}` |
+| `POST /api/workspace/read` | bearer | `{"path": "file.txt"}` |
+| `POST /api/workspace/write` | bearer | `{"path": "file.txt", "content": "..."}` (previous version is backed up) |
+| `POST /api/public/scripts` | public | Create a new `.cs` file (legacy) in the workspace root |
+| `POST /api/public/assets` | public | Create a text file with an allowlisted extension |
 
-### Управление терминалом (Full Access)
-
-| Метод / Эндпоинт | Тело запроса | Описание |
-| :--- | :--- | :--- |
-| `POST /api/full-access/config` | `{"armed": true, "duration_seconds": 7200, "confirmation": "yesiknow"}` | Включение/настройка полного доступа |
-| `POST /api/full-access/stop` | `{}` | Экстренное отключение и остановка процессов |
-| `POST /api/full-access/run` | `{"command": "...", "timeout_seconds": 120, "shell": "bash", "cwd": "/path"}` | Асинхронный запуск команды |
-| `GET /api/full-access/jobs/<id>` | — | Получение статуса (`done`, `error`) и вывода команды |
-
-### Файловая система и рабочая область
-
-| Метод / Эндпоинт | Тело запроса | Описание |
-| :--- | :--- | :--- |
-| `POST /api/workspace/list` | `{"path": "."}` | Список файлов и папок |
-| `POST /api/workspace/read` | `{"path": "file.txt"}` | Чтение файла |
-| `POST /api/workspace/write` | `{"path": "file.txt", "content": "..."}` | Запись файла с созданием бэкапа |
-
-### Анонимный импорт в Unity (без токена)
-
-| Метод / Эндпоинт | Описание |
-| :--- | :--- |
-| `POST /api/public/scripts` | Создание нового C#-скрипта (`.cs`) в корне рабочей папки |
-| `POST /api/public/assets` | Создание шейдера (`.shader`) или скрипта (`.cs`) |
+Full allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; add your own with
+`NERVEFORGE_PUBLIC_UPLOAD_EXTRA`. Details: [docs/PUBLIC_UPLOAD.md](docs/PUBLIC_UPLOAD.md).
 
 ---
 
-## 🧪 Тестирование и качество кода
+## 🧪 Tests and code quality
 
-Репозиторий покрыт полным набором из **66 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели):
+The repository ships **236 automated unit tests** (Linux, Windows, Android/Termux, API, security,
+tunnels). CI runs them on Linux and Windows:
 
 ```bash
-# Запуск 66 unit-тестов
-python3 -m unittest discover -s tests -v
-
-# Проверка байткода Python
-python3 -m compileall -q src tests run.py
-
-# Проверка синтаксиса JavaScript
-node --check static/app.js
-
-# Проверка bash-установщиков
-bash -n setup.sh
-bash -n setup_termux.sh
+python3 -m unittest discover -s tests -v      # 236 tests
+python3 -m compileall -q src tests run.py     # Python bytecode
+node --check static/app.js                    # JavaScript syntax
+bash -n setup.sh && bash -n setup_termux.sh   # shell installers
+python3 scripts/gen_api_doc.py --check        # docs/API.md is current
+python3 scripts/bump_version.py --check       # version artifacts agree
 ```
+
+Development tools (not runtime dependencies) live in `requirements-dev.txt`.
+Bump the version with `python3 scripts/bump_version.py X.Y.Z`.
 
 ---
 
-## 📂 Структура репозитория
+## 📚 Documentation
+
+| Document | Contents |
+| :--- | :--- |
+| [docs/API.md](docs/API.md) | Endpoint reference (generated from the code) |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, state owners, tunnels, sandbox |
+| [docs/ADR/](docs/ADR/README.md) | Decisions that are expensive to reverse (0001–0005) |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Checks, test layout, change checklist |
+| [docs/PUBLIC_UPLOAD.md](docs/PUBLIC_UPLOAD.md) | Public upload: allowlist and quotas |
+| [SECURITY.md](SECURITY.md) | Trust boundaries and what must not be weakened |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Where code goes, no-globals rule, checks |
+| [AGENTS.md](AGENTS.md) | Manual for AI agents |
+
+Every document exists in English (default) and in Russian under
+[docs/ru/](docs/ru/README.md); each file carries a switcher at the top.
+
+## 📂 Repository layout
 
 ```text
 nerveforge/
-├── assets/                       # Логотипы и брендинг
-├── docs/                         # Документация
-│   ├── ARCHITECTURE.md           # Описание архитектуры моста
-│   └── DEVELOPMENT.md            # Процесс разработки и проверки
-├── scripts/                      # Скрипты инсталляции системных хелперов и ярлыков
-├── src/nerveforge/               # Исходный код Python-пакета
-│   ├── bridge.py                 # HTTP-сервер, роутинг, асинхронный воркер-пул
-│   ├── config_manager.py         # Мониторинг конфигураций systemd/autostart
-│   ├── paths.py                  # Разрешение путей данных и конфигураций
-│   ├── platform_support.py       # Детектирование Linux, Windows, Android (Termux)
-│   ├── tunnel.py                 # Управление туннелями Cloudflare и Tailscale
-│   ├── uzhas_manager.py          # Shell-раннер полного доступа и остановка процессов
-│   └── workspace_manager.py      # Файловые операции и песочница
-├── static/                       # Ассеты веб-панели (HTML, CSS, JS)
-├── tests/                        # Набор unit-тестов (66 тестов)
-├── pyproject.toml                # Стандарт сборки PEP 517/518
-├── run.py                        # Точка входа для запуска на месте
-├── setup.sh                      # Установщик для Linux Mint / Ubuntu
-├── setup_windows.ps1             # Установщик для Windows 10/11
-├── setup_termux.sh               # Установщик для Android (Termux)
-├── AGENTS.md                     # Инструкция для ИИ-агентов
-├── CHANGELOG.md                  # История версий
-├── SECURITY.md                   # Политика безопасности
-├── LICENSE                       # Лицензия MIT
-└── README.md                     # Главная документация моста
+├── .github/workflows/            # CI: Linux + Windows, tests and syntax checks
+├── assets/                       # Logos and branding
+├── docs/                         # Documentation (English, default)
+│   ├── API.md                    # Endpoint reference (generated)
+│   ├── ARCHITECTURE.md           # Bridge architecture
+│   ├── DEVELOPMENT.md            # Development process and checks
+│   ├── PUBLIC_UPLOAD.md          # Anonymous upload (extension allowlist)
+│   ├── REFACTORING_PLAN.md       # Refactoring plan and status
+│   ├── ADR/                      # Architecture decision records
+│   └── ru/                       # Russian translation of every document
+├── scripts/                      # Helpers: bump_version.py, gen_api_doc.py, check_docs.py
+├── src/nerveforge/               # Python package
+│   ├── _version.py               # Single source of the version
+│   ├── bridge.py                 # Composition root: server, token, startup
+│   ├── http/                     # Transport: BaseJsonHandler, router, routes by domain
+│   ├── services/                 # Domain: approval, full_access, workspace, configs, system
+│   ├── service/state.py          # ReceiverState: one mutable state under one RLock
+│   ├── config/monitor.py         # ConfigMonitor: systemd/autostart snapshots and drift
+│   ├── core/                     # AuditLog, RateLimiter, JobStore, Limits, ApiError, safe_path
+│   ├── paths.py                  # Per-user data and config locations
+│   ├── platform_support.py       # OS detection and shell registry
+│   ├── tunnel/                   # CLIs, manager and providers (cloudflared/tailscale)
+│   ├── uzhas_manager.py          # Shell runner with timeout and tree cancellation
+│   └── workspace_manager.py      # File operations, bwrap sandbox, public uploads
+├── static/                       # Web panel assets (HTML, CSS, JS)
+├── tests/                        # Unit tests (236 tests)
+├── pyproject.toml                # PEP 517/518 build metadata
+├── run.py                        # Run in place
+├── setup.sh / setup_windows.ps1 / setup_termux.sh
+├── AGENTS.md                     # Agent manual
+├── CHANGELOG.md                  # Release history
+├── SECURITY.md                   # Security policy
+├── LICENSE                       # MIT
+└── README.md                     # This file
 ```
 
 ---
 
-## 📄 Лицензия
+## 📄 License
 
-Проект распространяется под свободной лицензией [MIT](LICENSE).
+Released under the [MIT](LICENSE) license.

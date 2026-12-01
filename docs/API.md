@@ -1,0 +1,85 @@
+# NerveForge API (generated)
+
+**English** · [Русский](ru/API.md)
+
+> This file is produced by `python3 scripts/gen_api_doc.py` from the live route
+> table (`src/nerveforge/http/router.py`). Do not edit it by hand: CI fails when
+> the document drifts from the code (`python3 scripts/gen_api_doc.py --check`).
+
+Every protected route requires `Authorization: Bearer <TOKEN>`. Without a token
+only the panel, `/api/health`, `/api/docs`, `/llms.txt`, `/api/agent-prompt` and
+the public uploads are reachable. Bodies are JSON objects; errors are
+`{"error": "..."}` with a `400`/`401`/`403`/`404`/`405`/`409`/`429` status.
+
+## Panel and self-documentation
+
+| Method | Path | Token | Purpose |
+|---|---|---|---|
+| `GET` | `/`, `/index.html`, `/static/app.css`, `/static/app.js`, `/assets/nerveforge-mark.png` | No | **Panel.** `index.html`, `app.css`, `app.js`, logo. No token. |
+| `GET` | `/llms.txt`, `/api/docs`, `/docs` | No | **Agent documentation.** Markdown API manual (same text as `/api/docs`). |
+| `GET` | `/api/agent-prompt` | No | **Agent prompt.** Ready-made system prompt and endpoint list. |
+| `GET` | `/api/health` | No | **Liveness probe.** `{"ok": true}`; used by the tunnel at startup. |
+
+## State and limits
+
+| Method | Path | Token | Purpose |
+|---|---|---|---|
+| `GET` | `/api/quick` | Bearer | **State summary.** Platform, shells, tunnel, full access, limits, upload allowlist, `local_admin_url`, `phrase`. |
+| `GET` | `/api/limits` | Bearer | **Read limits.** Current command/output/body limits. |
+| `POST` | `/api/limits` | Bearer | **Set limits.** `max_command_mb`, `max_output_mb`, `max_body_mb`; 0 and `false` are rejected. |
+| `GET` | `/api/state` | Bearer | **Queue state.** Approval queue and the YOLO/full-access flags. |
+| `GET` | `/api/events` | Bearer | **Events.** Ring buffer of upload and configuration events. |
+| `GET` | `/api/requests` | Bearer | **HTTP journal.** Recent requests, `?limit=` up to 1000. |
+| `GET` | `/api/system/report` | Bearer | **System report.** OS, shells, sandbox, configuration paths. |
+
+## Tunnel
+
+| Method | Path | Token | Purpose |
+|---|---|---|---|
+| `GET` | `/api/tunnel` | Bearer | **Tunnel state.** `mode`, `url`, `updated_at`, `pending` (a request is queued), `last_error`. |
+| `POST` | `/api/tunnel/config` | Bearer | **Switch tunnel.** `{"mode": "cloudflared"|"tailscale"|"none"}`. Answers `202`: the process that owns the tunnel applies the request. |
+
+## Configurations and system actions
+
+| Method | Path | Token | Purpose |
+|---|---|---|---|
+| `GET` | `/api/configs` | Bearer | **Configuration snapshots.** State of the systemd/autostart monitor. |
+| `POST` | `/api/configs/scan` | Bearer | **Rescan configurations.** Creates or updates the baseline and returns the drift. |
+| `POST` | `/api/config-edits` | Bearer | **Edit configuration.** Requires approval; checks the file hash and symlink races. |
+| `POST` | `/api/system-actions` | Bearer | **System action.** `restart`/`enable`/`disable` a unit; approval queue only. |
+
+## Approval queue
+
+| Method | Path | Token | Purpose |
+|---|---|---|---|
+| `POST` | `/api/commands` | Bearer | **Command request.** `{"command": "..."}`; waits for approval in the panel. |
+| `POST` | `/api/plans` | Bearer | **Plan request.** A list of steps, each approved separately. |
+| `POST` | `^/api/commands/[^/]+/approve$` | Bearer | **Approve command.** `POST /api/commands/<id>/approve`. |
+| `POST` | `^/api/commands/[^/]+/reject$` | Bearer | **Reject command.** `POST /api/commands/<id>/reject`. |
+| `GET` | `/api/commands/*` | Bearer | **Command status.** `GET /api/commands/<id>`. |
+
+## Full access (UZHAS)
+
+| Method | Path | Token | Purpose |
+|---|---|---|---|
+| `GET` | `/api/full-access/state`, `/api/uzhas/state` | Bearer | **Full access state.** `armed`, remaining timer, active job. |
+| `POST` | `/api/full-access/config`, `/api/uzhas/config` | Bearer | **Arm/disarm full access.** `armed`, `duration_seconds`, `confirmation` (passphrase). |
+| `POST` | `/api/full-access/run`, `/api/uzhas/run` | Bearer | **Full-access command.** `command`, `timeout_seconds`, `sudo`, `shell`, `cwd`; answers `202`. |
+| `GET` | `^/api/(?:full-access|uzhas)/jobs/[^/]+$` | Bearer | **Full-access job status.** `GET /api/full-access/jobs/<id>` (alias `/api/uzhas/jobs/<id>`). |
+| `POST` | `/api/full-access/stop` | Bearer | **Immediate stop.** Kills every full-access process tree. |
+
+## Workspace and sandbox
+
+| Method | Path | Token | Purpose |
+|---|---|---|---|
+| `POST` | `/api/workspace/*` | Bearer | **File operations.** `list`, `read`, `write`, `run` under `/api/workspace/`. |
+| `GET` | `/api/workspace/jobs/*` | Bearer | **Workspace job status.** `GET /api/workspace/jobs/<id>`, only with the sandbox unlocked. |
+| `POST` | `/api/yolo/run` | Bearer | **Sandboxed run.** Runs a command inside the `bwrap` sandbox of the workspace root. |
+
+## Public upload
+
+| Method | Path | Token | Purpose |
+|---|---|---|---|
+| `POST` | `/api/public/assets`, `/api/public/scripts` | No | **Public upload.** No token, create-only: 64 KiB, extension allowlist, 5/min and 30/hour. |
+| `OPTIONS` | `/api/public/assets`, `/api/public/scripts` | No | **CORS preflight.** `OPTIONS` for public uploads (CORS lives here only). |
+

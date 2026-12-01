@@ -3,7 +3,12 @@
 const $ = (id) => document.getElementById(id);
 const TOKEN_KEY = 'nerveForgeToken';
 const THEME_KEY = 'nerveForgeTheme';
-const PHRASE = 'yesiknow';
+// Filled from GET /api/quick: the panel must not hardcode the loopback port
+// or the confirmation phrase (they are owned by the server).
+// Fallback only: the real value arrives as `local_admin_url` from /api/quick,
+// and the server derives it from a single constant.
+let ADMIN_URL = window.location.protocol + '//127.0.0.1:8767';
+let PHRASE = '';
 
 let tokenValue = localStorage.getItem(TOKEN_KEY) || '';
 let platform = null;
@@ -46,7 +51,7 @@ async function request(path, method = 'GET', body = null) {
 async function localAdmin(path, method = 'GET', body = null) {
   const headers = { 'Authorization': 'Bearer ' + tokenValue };
   if (body !== null) headers['Content-Type'] = 'application/json';
-  const response = await fetch('http://127.0.0.1:8767' + path, {
+  const response = await fetch(ADMIN_URL + path, {
     method, headers, body: body === null ? undefined : JSON.stringify(body), cache: 'no-store'
   });
   let data = {};
@@ -96,7 +101,7 @@ function acceptBootstrap(data) {
 async function bootstrapLocalSession() {
   // The only safe token delivery: loopback-only listener on the target PC.
   try {
-    const response = await fetch('http://127.0.0.1:8767/bootstrap', { cache: 'no-store' });
+    const response = await fetch(ADMIN_URL + '/bootstrap', { cache: 'no-store' });
     if (response.ok && acceptBootstrap(await response.json())) return true;
   } catch (_) {}
 
@@ -126,13 +131,19 @@ $('switchTunnelBtn').addEventListener('click', async () => {
   const label = mode === 'tailscale' ? 'Tailscale Funnel' : mode === 'cloudflared' ? 'Cloudflare Quick Tunnel' : 'Локальный режим';
   notify(`Переключение туннеля на ${label}…`);
   try {
-    const res = await request('/api/tunnel/config', 'POST', { mode });
-    if (res.url) {
-      $('tunnelUrl').textContent = res.url;
-      notify(`Туннель ${res.mode} активен: ${res.url}`);
-    } else {
-      $('tunnelUrl').textContent = 'нет';
-      notify('Туннель отключён (локальный режим)');
+    // The tunnel process owns the provider, so this only queues the switch.
+    await request('/api/tunnel/config', 'POST', { mode });
+    notify(`Запрос на ${label} отправлен, жду применения…`);
+    if (mode === 'none') $('tunnelUrl').textContent = 'нет';
+    // Poll the status a few times: the switch happens in the other process.
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const quick = await request('/api/quick');
+      if ((quick.tunnel.mode || 'none') === mode) {
+        $('tunnelUrl').textContent = quick.tunnel.url || 'нет';
+        notify(quick.tunnel.url ? `Туннель ${mode} активен: ${quick.tunnel.url}` : 'Туннель отключён (локальный режим)');
+        break;
+      }
     }
     await refreshAll();
   } catch (error) {
@@ -216,6 +227,16 @@ async function refreshAll() {
     const quick = await request('/api/quick');
     applyPlatform(quick.platform);
     capabilities = quick.capabilities || {};
+    if (typeof quick.local_admin_url === 'string' && quick.local_admin_url) {
+      ADMIN_URL = quick.local_admin_url.replace(/\/$/, '');
+    }
+    if (!PHRASE && typeof quick.phrase === 'string') {
+      PHRASE = quick.phrase;
+    }
+    const phraseInput = $('faPhrase');
+    if (phraseInput && !phraseInput.value && PHRASE) {
+      phraseInput.placeholder = PHRASE;
+    }
     $('tunnelMode').textContent = quick.tunnel.mode || 'none';
     if ($('tunnelSelect') && document.activeElement !== $('tunnelSelect')) $('tunnelSelect').value = quick.tunnel.mode || 'none';
     $('tunnelUrl').textContent = quick.tunnel.url || 'нет';
@@ -244,7 +265,7 @@ $('faButton').addEventListener('click', async () => {
     notify('Длительность должна быть от 1 до 1440 минут', 'error');
     return;
   }
-  if (phrase !== PHRASE) {
+  if (PHRASE && phrase !== PHRASE) {
     notify('Кодовая фраза не совпала', 'error');
     return;
   }

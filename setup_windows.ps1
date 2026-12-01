@@ -81,7 +81,7 @@ if ([int]$parts[0] -lt 3 -or ([int]$parts[0] -eq 3 -and [int]$parts[1] -lt 10)) 
 $currentWorkspace = [Environment]::GetEnvironmentVariable('NERVEFORGE_WORKSPACE', 'User')
 if (-not $currentWorkspace) { $currentWorkspace = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'NerveForgeProjects' }
 Write-Host "Рабочая папка сейчас: $currentWorkspace"
-Write-Host 'Чтобы Unity импортировал создаваемые .cs-файлы автоматически, укажи папку Assets нужного Unity-проекта.'
+Write-Host 'Чтобы агент работал в нужной папке (репозиторий, проект, сборка), укажи её через переменную NERVEFORGE_WORKSPACE.'
 $workspaceInput = Read-Host 'Рабочая папка (Enter — оставить текущую)'
 if ($workspaceInput.Trim()) { $currentWorkspace = [Environment]::ExpandEnvironmentVariables($workspaceInput.Trim()) }
 if (-not [IO.Path]::IsPathRooted($currentWorkspace)) { throw 'Рабочая папка должна быть абсолютным путём.' }

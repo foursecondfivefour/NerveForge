@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Compile check
+        run: python -m compileall -q src tests run.py
+      - name: Lint
+        run: |
+          python -m pip install --quiet -r requirements-dev.txt
+          python -m ruff check src tests scripts
+      - name: Unit tests
+        id: unit-tests
+        shell: bash
+        run: |
+          python -m unittest discover -s tests -v > unit-tests.log 2>&1 || code=$?
+          tail -n 80 unit-tests.log
+          if [ -n "${code:-}" ]; then
+            python scripts/report_test_failures.py unit-tests.log
+            exit "$code"
+          fi
+          exit 0
+      - name: JavaScript syntax
+        run: node --check static/app.js
+      - name: Generated docs and version consistency
+        run: |
+          python scripts/gen_api_doc.py --check
+          python scripts/bump_version.py --check
+          python scripts/check_docs.py
+      - name: Shell installer syntax
+        run: bash -n setup.sh
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile check
+        run: python -m compileall -q src tests run.py
+      - name: Unit tests
+        id: unit-tests
+        shell: bash
+        run: |
+          python -m unittest discover -s tests -v > unit-tests.log 2>&1 || code=$?
+          tail -n 80 unit-tests.log
+          if [ -n "${code:-}" ]; then
+            python scripts/report_test_failures.py unit-tests.log
+            exit "$code"
+          fi
+          exit 0
+      - name: JavaScript syntax
+        run: node --check static/app.js
+      - name: Generated docs and version consistency
+        run: |
+          python scripts/gen_api_doc.py --check
+          python scripts/bump_version.py --check
+          python scripts/check_docs.py

@@ -11,11 +11,12 @@ import shutil
 import stat
 import subprocess
 import tempfile
-import threading
 import time
 from pathlib import Path
 
-from . import paths, platform_support as host
+from . import paths
+from . import platform_support as host
+from .core.safe_path import PathEscape, PathPolicy, resolve_within
 
 MAX_CONFIG_BYTES = 64 * 1024
 UNIT_SUFFIXES = {'.service', '.timer', '.socket', '.path', '.target', '.mount', '.automount'}
@@ -46,36 +47,58 @@ def roots() -> list[tuple[Path, str]]:
 
 def allowed_config_path(raw: str, for_edit: bool = False) -> tuple[Path, str, bool]:
     if host.is_windows():
-        raise ConfigError('Изменение системных конфигураций Windows этим режимом не поддерживается; он только читает Startup-папки.')
-    p = Path(raw).expanduser()
-    if not p.is_absolute() or '..' in p.parts:
+        raise ConfigError('Изменение системных конфигураций Windows этим режимом не поддерживается; '
+                          'он только читает Startup-папки.')
+    if not isinstance(raw, str) or not raw or '\x00' in raw:
+        raise ConfigError('Путь должен быть непустой строкой')
+    p = Path(raw)
+    if '..' in p.parts:
         raise ConfigError('Укажите абсолютный путь без сегментов ..')
     matched = None
     for root, scope in roots():
-        if p == root or root in p.parents:
-            matched = (root, scope)
-            break
+        try:
+            target = resolve_within(raw, root, PathPolicy(relative_only=False,
+                                                          forbid_symlinks=True))
+        except PathEscape:
+            continue
+        matched = (root, scope, target)
+        break
     if not matched:
-        raise ConfigError('Поддерживаются только systemd unit-файлы и autostart-конфиги в разрешённых каталогах')
-    root, scope = matched
+        raise ConfigError('Поддерживаются только systemd unit-файлы и autostart-конфиги '
+                          'в разрешённых каталогах')
+    root, scope, p = matched
+    is_system = scope in ('systemd-system', 'autostart-system')
     if for_edit:
         if scope.startswith('systemd'):
             valid_name = p.suffix in UNIT_SUFFIXES and p.parent == root
         else:
             valid_name = p.suffix == '.desktop' and p.parent == root
         if not valid_name:
-            raise ConfigError('Редактирование разрешено только прямых systemd unit-файлов или .desktop autostart-файлов; drop-in пока только отслеживаются')
+            raise ConfigError('Редактирование разрешено только прямых systemd unit-файлов или '
+                              '.desktop autostart-файлов; drop-in пока только отслеживаются')
         if p.parent.is_symlink():
             raise ConfigError('Каталог назначения не может быть symlink')
         if not p.parent.is_dir():
-            if scope in ('systemd-user', 'autostart-user') and p.parent.parent.is_dir() and not p.parent.parent.is_symlink():
+            if scope in ('systemd-user', 'autostart-user') and p.parent.parent.is_dir() \
+                    and not p.parent.parent.is_symlink():
                 pass
             else:
                 raise ConfigError('Каталог назначения должен существовать')
         if p.exists() and (p.is_symlink() or not p.is_file()):
             raise ConfigError('Назначение должно быть обычным файлом, не symlink')
-        return p, scope, scope in ('systemd-system', 'autostart-system')
-    return p, scope, scope in ('systemd-system', 'autostart-system')
+    return p, scope, is_system
+
+
+def hash_text(text: str) -> str:
+    """Hash a config body independently of platform newline translation.
+
+    ``Path.write_text`` stores CRLF on Windows and ``Path.read_text`` converts it
+    back on read, so the same logical file hashes differently depending on how it
+    was written and read. Both the snapshot and the edit preview go through this
+    helper, and the comparison must too, otherwise every edit of a CRLF file is
+    rejected as "changed after preview" on Windows.
+    """
+    return hashlib.sha256(text.replace('\r\n', '\n').replace('\r', '\n').encode('utf-8')).hexdigest()
 
 
 def read_config(path: Path, system: bool = False) -> str:
@@ -83,14 +106,14 @@ def read_config(path: Path, system: bool = False) -> str:
         data = path.read_bytes()
     except PermissionError:
         if not system:
-            raise ConfigError('Нет прав на чтение файла')
+            raise ConfigError('Нет прав на чтение файла') from None
         sudo = shutil.which('sudo')
         cat = '/usr/bin/cat'
         if not sudo or not Path(cat).exists():
-            raise ConfigError('Нет доступа к системному файлу и не найден sudo/cat')
+            raise ConfigError('Нет доступа к системному файлу и не найден sudo/cat') from None
         p = subprocess.run([sudo, '-n', cat, '--', str(path)], capture_output=True, timeout=10)
         if p.returncode:
-            raise ConfigError('Не удалось прочитать системный файл без пароля: ' + (p.stderr.decode(errors='replace')[-1000:]))
+            raise ConfigError('Не удалось прочитать системный файл без пароля: ' + (p.stderr.decode(errors='replace')[-1000:])) from None
         data = p.stdout
     if len(data) > MAX_CONFIG_BYTES:
         raise ConfigError('Файл превышает лимит чтения 64 KiB')
@@ -161,10 +184,12 @@ def backup_path(path: Path, content: str | None) -> str:
     stamp = time.strftime('%Y%m%d-%H%M%S')
     digest = hashlib.sha256(str(path).encode()).hexdigest()[:10]
     dest = base / f'{stamp}-{time.time_ns()}-{digest}-{path.name}.bak'
+    # newline='' keeps the backup byte-identical to what was read: Windows would
+    # otherwise rewrite \n as \r\n and the backup would not match its source.
     if content is None:
-        dest.write_text('MINT_BRIDGE_NEW_FILE\n', encoding='utf-8')
+        dest.write_text('MINT_BRIDGE_NEW_FILE\n', encoding='utf-8', newline='')
     else:
-        dest.write_text(content, encoding='utf-8')
+        dest.write_text(content, encoding='utf-8', newline='')
     paths.secure_chmod(dest, 0o600)
     return str(dest)
 
@@ -221,7 +246,7 @@ def apply_edit(raw_path: str, content: str, expected_old_hash: str | None = None
     if path.exists() and path.is_symlink():
         raise ConfigError('Файл стал symlink после постановки запроса; правка остановлена')
     old = read_config(path, system=system) if path.exists() else None
-    current_hash = hashlib.sha256(old.encode('utf-8')).hexdigest() if old is not None else None
+    current_hash = hash_text(old) if old is not None else None
     if current_hash != expected_old_hash:
         raise ConfigError('Файл изменился после предпросмотра; отменено. Создайте новый diff и подтвердите его заново.')
     validation = validate_text(path, content)
@@ -242,7 +267,7 @@ def run_system_action(action: str, unit: str | None = None) -> dict:
         if action == 'user_daemon_reload':
             argv.append('daemon-reload')
         else:
-            if not unit or not __import__('re').fullmatch(r'[A-Za-z0-9_.@:-]+\.service', unit):
+            if not unit or not re.fullmatch(r'[A-Za-z0-9_.@:-]+\.service', unit):
                 raise ConfigError('invalid user service unit name')
             argv.extend(['restart', unit])
         p = subprocess.run(argv, capture_output=True, text=True, timeout=60)
@@ -287,7 +312,14 @@ def hardware_report() -> dict:
         powershell = shutil.which('powershell.exe') or shutil.which('pwsh.exe') or shutil.which('powershell') or shutil.which('pwsh')
         if not powershell:
             return {'source': 'Windows platform API', 'return_code': None, 'output': 'PowerShell недоступен.'}
-        script = "$os=Get-CimInstance Win32_OperatingSystem; $cs=Get-CimInstance Win32_ComputerSystem; $cpu=Get-CimInstance Win32_Processor | Select-Object -First 1; [pscustomobject]@{OS=$os.Caption;Version=$os.Version;Manufacturer=$cs.Manufacturer;Model=$cs.Model;LogicalProcessors=$cs.NumberOfLogicalProcessors;MemoryGiB=[math]::Round($cs.TotalPhysicalMemory/1GB,1);CPU=$cpu.Name} | ConvertTo-Json -Compress"
+        script = (
+            "$os=Get-CimInstance Win32_OperatingSystem; "
+            "$cs=Get-CimInstance Win32_ComputerSystem; "
+            "$cpu=Get-CimInstance Win32_Processor | Select-Object -First 1; "
+            "[pscustomobject]@{OS=$os.Caption;Version=$os.Version;Manufacturer=$cs.Manufacturer;"
+            "Model=$cs.Model;LogicalProcessors=$cs.NumberOfLogicalProcessors;"
+            "MemoryGiB=[math]::Round($cs.TotalPhysicalMemory/1GB,1);CPU=$cpu.Name} | ConvertTo-Json -Compress"
+        )
         result = _run_report([powershell, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script])
         return {'source': 'Get-CimInstance (read-only)', **result}
     if shutil.which('inxi'):
@@ -364,7 +396,7 @@ def scan_snapshot() -> dict:
                         val = 'oversize:' + str(path.stat().st_size)
                         kind = 'oversize'
                     else:
-                        val = hashlib.sha256(path.read_bytes()).hexdigest()
+                        val = hash_text(path.read_bytes().decode('utf-8', errors='replace'))
                         kind = 'file'
                     snapshot[rel] = {'hash': val, 'scope': scope, 'kind': kind}
                     visited += 1
@@ -375,65 +407,5 @@ def scan_snapshot() -> dict:
     return snapshot
 
 
-class ConfigMonitor:
-    def __init__(self):
-        self.path = paths.data_dir() / 'config-monitor.json'
-        self.lock = threading.Lock()
-        self.snapshot = {}
-        self.events = []
-        self.last_scan = None
-        self.load()
-
-    def load(self):
-        try:
-            data = json.loads(self.path.read_text(encoding='utf-8'))
-            self.snapshot = data.get('snapshot', {})
-            self.events = data.get('events', [])[-200:]
-            self.last_scan = data.get('last_scan')
-        except Exception:
-            self.snapshot = {}
-            self.events = []
-
-    def save(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self.path.with_suffix('.tmp')
-        temp.write_text(json.dumps({'snapshot': self.snapshot, 'events': self.events[-200:], 'last_scan': self.last_scan}, ensure_ascii=False), encoding='utf-8')
-        paths.secure_chmod(temp, 0o600)
-        temp.replace(self.path)
-
-    def scan(self) -> dict:
-        fresh = scan_snapshot()
-        with self.lock:
-            if not self.snapshot:
-                self.snapshot = fresh
-                self.last_scan = time.time()
-                self.save()
-                return {'baseline_created': True, 'files': len(fresh), 'events': [], 'last_scan': self.last_scan}
-            events = []
-            for path in sorted(set(self.snapshot) | set(fresh)):
-                old, new = self.snapshot.get(path), fresh.get(path)
-                if old == new:
-                    continue
-                event = {'time': time.time(), 'path': path,
-                         'change': 'added' if old is None else 'removed' if new is None else 'changed',
-                         'scope': (new or old).get('scope')}
-                events.append(event)
-            if events:
-                self.events.extend(events)
-                self.events = self.events[-200:]
-            self.snapshot = fresh
-            self.last_scan = time.time()
-            self.save()
-            return {'baseline_created': False, 'files': len(fresh), 'events': events, 'last_scan': self.last_scan}
-
-    def state(self) -> dict:
-        with self.lock:
-            return {'last_scan': self.last_scan, 'files': len(self.snapshot), 'events': list(reversed(self.events[-100:]))}
-
-    def loop(self, interval: int = 60):
-        while True:
-            try:
-                self.scan()
-            except Exception as e:
-                print(f'[monitor] scan error: {e}', flush=True)
-            time.sleep(interval)
+# Backwards-compatible re-export: ConfigMonitor now lives in nerveforge.config.monitor.
+from .config.monitor import ConfigMonitor  # noqa: E402,F401

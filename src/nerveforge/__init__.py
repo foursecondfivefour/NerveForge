@@ -1,3 +1,5 @@
 """NerveForge local bridge package."""
 
-__version__ = "7.0.7"
+from ._version import __version__
+
+__all__ = ["__version__"]

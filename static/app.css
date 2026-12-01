@@ -268,3 +268,7 @@ a { color: inherit; }
 .tunnel-select:focus {
   border-color: var(--accent);
 }
+
+.visually-hidden {
+  display: none;
+}

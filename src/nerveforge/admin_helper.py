@@ -9,39 +9,35 @@ import sys
 import tempfile
 from pathlib import Path
 
+from .core.safe_path import PathEscape, PathPolicy, resolve_within
+
 ROOTS = (Path('/etc/systemd/system'), Path('/etc/xdg/autostart'))
 UNIT_EXTS = {'.service', '.timer', '.socket', '.path', '.target', '.mount', '.automount'}
 MAX_BYTES = 256 * 1024
 
 
 def safe_system_path(raw: str) -> tuple[Path, Path]:
-    p = Path(raw)
-    if not p.is_absolute() or '..' in p.parts:
+    """Validate a path strictly inside one of the approved system roots."""
+    if not isinstance(raw, str) or not raw or '\x00' in raw:
+        raise ValueError('path must be a non-empty string without NUL bytes')
+    if '..' in Path(raw).parts:
         raise ValueError('path must be absolute and contain no ..')
-    allowed_root = None
     for root in ROOTS:
-        if p == root or root in p.parents:
-            allowed_root = root
-            break
-    if allowed_root is None:
-        raise ValueError('path outside approved system configuration roots')
-    if allowed_root.is_symlink() or not allowed_root.is_dir():
-        raise ValueError('approved root missing or is a symlink')
-    rel = p.relative_to(allowed_root)
-    current = allowed_root
-    for part in rel.parts[:-1]:
-        current = current / part
-        if not current.exists() or current.is_symlink() or not current.is_dir():
-            raise ValueError('parent must exist and contain no symlinks')
-    if p.exists() and (p.is_symlink() or not p.is_file()):
-        raise ValueError('destination must be a regular file, not a symlink')
-    if allowed_root == ROOTS[0] and p.suffix not in UNIT_EXTS:
-        raise ValueError('only direct systemd unit files can be written')
-    if allowed_root == ROOTS[1] and p.suffix != '.desktop':
-        raise ValueError('only .desktop autostart files can be written')
-    if p.parent != allowed_root:
-        raise ValueError('nested system configuration paths are not writable in this version')
-    return p, allowed_root
+        try:
+            target = resolve_within(raw, root, PathPolicy(relative_only=False,
+                                                          forbid_symlinks=True))
+        except PathEscape:
+            continue
+        if root.is_symlink() or not root.is_dir():
+            raise ValueError('approved root missing or is a symlink')
+        if target.parent != root:
+            raise ValueError('only direct children of an approved root are allowed')
+        if target.suffix.lower() not in UNIT_EXTS:
+            raise ValueError('unsupported unit extension')
+        if target.exists() and (target.is_symlink() or not target.is_file()):
+            raise ValueError('destination must be a regular file, not a symlink')
+        return target, root
+    raise ValueError('path outside approved system configuration roots')
 
 
 def main() -> int:
@@ -96,4 +92,4 @@ if __name__ == '__main__':
         raise SystemExit(main())
     except Exception as e:
         print(json.dumps({'ok': False, 'error': str(e)}))
-        raise SystemExit(1)
+        raise SystemExit(1) from e
