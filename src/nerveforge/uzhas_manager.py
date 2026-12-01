@@ -9,11 +9,16 @@ from pathlib import Path
 from threading import Event
 
 from . import platform_support as host
+from .core.command import CommandError, check_command, check_timeout
 from .core.console import CHILD_IO, child_env
+from .core.limits import Limits
 from .core.process import process_options, terminate_process_tree
 
-MAX_TIMEOUT = 3600
 MAX_OUTPUT = 50 * 1024 * 1024
+#: The runner is the last line before a shell sees the string. Callers normally
+#: enforce the operator-configured limit first; this is the backstop if one
+#: does not, and it uses the same default so the two cannot disagree.
+MAX_COMMAND = Limits().max_command
 
 
 class UzhasError(ValueError):
@@ -123,10 +128,11 @@ def _child_environment() -> dict[str, str]:
 def run(command: str, timeout_seconds: int, sudo: bool = False,
         shell: str | None = None, cancel_event: Event | None = None,
         cwd: str | Path | None = None) -> dict:
-    if not isinstance(command, str) or not command.strip():
-        raise UzhasError("command не должен быть пустым")
-    if not isinstance(timeout_seconds, int) or isinstance(timeout_seconds, bool) or not 1 <= timeout_seconds <= MAX_TIMEOUT:
-        raise UzhasError("timeout_seconds должен быть от 1 до 3600")
+    try:
+        check_command(command, MAX_COMMAND)
+        check_timeout(timeout_seconds)
+    except CommandError as e:
+        raise UzhasError(str(e)) from e
     if not isinstance(sudo, bool):
         raise UzhasError("sudo должен быть boolean")
     if cancel_event is not None and cancel_event.is_set():

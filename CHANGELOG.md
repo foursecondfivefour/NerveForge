@@ -4,6 +4,55 @@
 
 ## Unreleased
 
+### Coverage up, duplication down
+
+Two measurements, both taken before and after.
+
+**Coverage: 71% -> 78%** (1048 -> 784 uncovered lines). The three worst files
+were not random — all three sat on the path between a request and a shell:
+
+| File | Before | After |
+|---|---|---|
+| `services/approval.py` | 25% | 87% |
+| `services/configs.py` | 23% | 97% |
+| `services/workspace.py` | 37% | 94% |
+
+`approval.py` was the sharpest edge: everything that runs on the machine passes
+through the queue, and three quarters of it had never executed under test. The
+new tests pin the arrow — pending, approved, executing, done or error — and the
+two properties that make the queue worth having: only one request is in flight,
+and nothing runs without an approval. A request cancelled between submit and
+pickup does not run. A failure mid-execution still clears `active_id`, or the
+queue would jam forever.
+
+**Duplication: four shared behaviours had drifted apart.**
+
+| Duplicated | Where | Now |
+|---|---|---|
+| `MAX_TIMEOUT = 3600` | four declarations | one, in `core/command.py` |
+| command and timeout rules | three copies | `check_command`, `check_timeout` |
+| atomic write (temp, fsync, rename) | `config_manager`, `admin_helper` | `core/atomic.py` |
+| "is this path under an approved root" | `config_manager`, `admin_helper` | `safe_path.resolve_under_roots` |
+
+These were not cosmetic. Two copies had already diverged: `write_user_file`
+preserved the mode of the file it replaced and the root helper did not, and the
+config editor's root lookup returned a scope label that the helper's copy had no
+way to produce. `MAX_TIMEOUT` living in four places is a limit that will be
+changed in three of them.
+
+The command rules are the reason this matters. A command-length ceiling is what
+keeps an approved request from becoming an unbounded shell argument; the timeout
+ceiling is what keeps a job from pinning a worker thread. A rule written three
+times is a rule that will disagree with itself.
+
+Writing the tests also found one real behaviour worth naming: the sandboxed
+runner refuses to start without `bubblewrap`. That is now a test, not a comment.
+
+**407 tests** (was 301), coverage measured with `coverage.py` over `src/`, and
+`pylint --enable=duplicate-code` reports no blocks over six lines.
+
+## Unreleased (earlier)
+
 ### Added: 5 GiB public uploads, streamed instead of buffered
 
 - **The public drop box stopped being a JSON endpoint in disguise.** It accepted

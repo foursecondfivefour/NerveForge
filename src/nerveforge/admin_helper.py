@@ -3,14 +3,13 @@
 import json
 import os
 import re
-import stat
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
+from .core.atomic import atomic_write
 from .core.console import CHILD_IO
-from .core.safe_path import PathEscape, PathPolicy, resolve_within
+from .core.safe_path import PathEscape, resolve_under_roots
 
 ROOTS = (Path('/etc/systemd/system'), Path('/etc/xdg/autostart'))
 UNIT_EXTS = {'.service', '.timer', '.socket', '.path', '.target', '.mount', '.automount'}
@@ -19,16 +18,15 @@ MAX_BYTES = 256 * 1024
 
 def safe_system_path(raw: str) -> tuple[Path, Path]:
     """Validate a path strictly inside one of the approved system roots."""
-    if not isinstance(raw, str) or not raw or '\x00' in raw:
-        raise ValueError('path must be a non-empty string without NUL bytes')
-    if '..' in Path(raw).parts:
-        raise ValueError('path must be absolute and contain no ..')
-    for root in ROOTS:
-        try:
-            target = resolve_within(raw, root, PathPolicy(relative_only=False,
-                                                          forbid_symlinks=True))
-        except PathEscape:
-            continue
+    try:
+        found = resolve_under_roots(raw, ((root, None) for root in ROOTS))
+    except PathEscape as e:
+        message = str(e)
+        if 'NUL' in message:
+            raise ValueError('path must be a non-empty string without NUL bytes') from e
+        raise ValueError('path must be absolute and contain no ..') from e
+    if found:
+        root, _, target = found
         if root.is_symlink() or not root.is_dir():
             raise ValueError('approved root missing or is a symlink')
         if target.parent != root:
@@ -57,21 +55,8 @@ def main() -> int:
         data = content.encode('utf-8')
         if len(data) > MAX_BYTES:
             raise ValueError('content too large')
-        mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o644
-        fd, tmp = tempfile.mkstemp(prefix='.nerveforge-', dir=str(path.parent))
-        try:
-            with os.fdopen(fd, 'wb') as f:
-                f.write(data)
-                f.flush()
-                os.fsync(f.fileno())
-            os.chown(tmp, 0, 0)
-            os.chmod(tmp, mode)
-            os.replace(tmp, path)
-        finally:
-            try:
-                os.unlink(tmp)
-            except FileNotFoundError:
-                pass
+        # root-owned system file: same atomic sequence, different owner.
+        atomic_write(path, data, uid=0, gid=0)
         print(json.dumps({'ok': True, 'path': str(path), 'bytes': len(data)}))
         return 0
     if action == 'daemon_reload':

@@ -136,3 +136,34 @@ def same_device(path: Path, root: Path) -> bool:
         return os.stat(path).st_dev == os.stat(root).st_dev
     except OSError:
         return True
+
+
+def resolve_under_roots(raw: str, roots, *, skip_symlink_roots: bool = False):
+    """Find which approved root contains ``raw`` and resolve it there.
+
+    ``roots`` is an iterable of ``(root, label)``. Returns ``(root, label,
+    target)`` for the first root that contains the path, or ``None``.
+
+    Two callers needed this and had each written the loop: the config editor,
+    which maps a path to a scope, and the root helper, which only answers "is
+    this inside something I may touch". The loop looks trivial and is not: it
+    must reject NUL bytes and ``..`` before touching the filesystem, must skip
+    rather than raise when a root does not contain the path, and must not follow
+    a symlinked root. Kept here so the next caller does not rewrite it a third
+    time.
+    """
+    if not isinstance(raw, str) or not raw or "\x00" in raw:
+        raise PathEscape("path must be a non-empty string without NUL bytes")
+    if ".." in Path(raw).parts:
+        raise PathEscape("path must be absolute and contain no '..' segments")
+    for root, label in roots:
+        root = Path(root)
+        if skip_symlink_roots and root.is_symlink():
+            continue
+        try:
+            target = resolve_within(raw, root, PathPolicy(relative_only=False,
+                                                          forbid_symlinks=True))
+        except PathEscape:
+            continue
+        return root, label, target
+    return None
