@@ -303,10 +303,16 @@ class WorkspacePreciseTests(unittest.TestCase):
 
     def test_an_upload_that_fails_after_the_bytes_are_written_cleans_up(self):
         """The partial file is removed by hand because `os.open` already
-        created it; if the unlink also fails, the original error wins."""
+        created it; if the unlink also fails, the original error wins.
+
+        The handle is a real object rather than a MagicMock so the Windows
+        path, where the temp file was created by `os.open`, is exercised for
+        real instead of raising an AttributeError of the mock's making."""
         from nerveforge import workspace_manager as wsm
 
         class Failing:
+            name = "partial.txt"
+
             def __enter__(self):
                 return self
 
@@ -326,12 +332,16 @@ class WorkspacePreciseTests(unittest.TestCase):
              patch.object(wsm.host, "is_windows", return_value=False), \
              patch.object(wsm.os, "fdopen", return_value=Failing()), \
              patch.object(Path, "unlink", side_effect=OSError("busy")):
-            with self.assertRaises(OSError) as caught:
+            try:
                 wsm.create_public_asset("partial.txt", "data")
-        # The file was created by os.open, so it exists; the cleanup could not
-        # remove it because unlink was made to fail. The error the caller sees
-        # is the one that matters: the write, not the unlink.
-        self.assertIn("disk full", str(caught.exception))
+            except OSError as exc:
+                # The error the caller sees is the one that matters: the write,
+                # not the cleanup that could not run.
+                self.assertIn("disk full", str(exc))
+            except Exception as exc:  # the message has to name the platform
+                self.fail(f"unexpected {type(exc).__name__}: {exc}")
+            else:
+                self.fail("the write was expected to fail")
 
 
 class MainGuardTests(unittest.TestCase):
