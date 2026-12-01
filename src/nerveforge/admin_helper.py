@@ -40,7 +40,9 @@ def safe_system_path(raw: str) -> tuple[Path, Path]:
 
 
 def main() -> int:
-    if os.geteuid() != 0:
+    # Windows has no geteuid; the helper is a POSIX/sudo tool, so a missing
+    # geteuid means "not root" rather than an AttributeError.
+    if getattr(os, "geteuid", lambda: -1)() != 0:
         raise SystemExit('helper must be invoked through sudo')
     raw = sys.stdin.buffer.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:

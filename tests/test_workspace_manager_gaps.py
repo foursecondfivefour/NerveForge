@@ -19,6 +19,13 @@ from nerveforge import platform_support as host  # noqa: E402
 from nerveforge import workspace_manager as ws  # noqa: E402
 
 
+def current_uid():
+    """`os.getuid` is POSIX-only; callers are already skipped on Windows."""
+    if not hasattr(os, "getuid"):
+        raise unittest.SkipTest("uid is a POSIX concept")
+    return os.getuid()
+
+
 class SandboxCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -67,7 +74,7 @@ class EnsureRootTests(SandboxCase):
     def test_a_root_owned_by_someone_else_is_refused(self):
         if host.is_windows():
             self.skipTest("ownership is a POSIX check")
-        real_uid = os.getuid()
+        real_uid = current_uid()
         with patch.object(ws.os, "getuid", return_value=real_uid + 1):
             with self.assertRaises(ws.WorkspaceError) as caught:
                 ws.ensure_root()
@@ -324,7 +331,7 @@ class WriteFileTests(SandboxCase):
         ws.write_file("doc.txt", "first")
         # Only the backup-directory check is under test; ensure_root() would hit
         # the same fake uid and fail first, so scope the patch to that check.
-        real_uid = os.getuid()
+        real_uid = current_uid()
         real_stat = Path.stat
         backup_dir = ws.BACKUP_ROOT
 
@@ -436,6 +443,15 @@ class UploadTests(SandboxCase):
 
 
 class RunCommandTests(SandboxCase):
+    """`run_command` refuses on Windows before it reaches bubblewrap, so the
+    platform is pinned here rather than assumed from the runner."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = patch.object(ws.host, "is_windows", return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_a_windows_host_is_refused_outright(self):
         with patch.object(ws.host, "is_windows", return_value=True):
             with self.assertRaises(ws.WorkspaceError) as caught:

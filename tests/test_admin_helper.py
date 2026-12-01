@@ -126,7 +126,7 @@ class MainCase(unittest.TestCase):
         self.stdin = io.BytesIO()
         self.stdout = io.StringIO()
         self.patches = [
-            patch.object(helper.os, "geteuid", return_value=0),
+            patch.object(helper.os, "geteuid", return_value=0, create=True),
             patch.object(helper.sys, "stdin", type("S", (), {"buffer": self.stdin})()),
             patch("sys.stdout", self.stdout),
             patch.object(helper, "safe_system_path", return_value=(Path("/etc/x.service"), Path("/etc"))),
@@ -153,7 +153,7 @@ class MainCase(unittest.TestCase):
 
 class MainPrivilegeTests(MainCase):
     def test_a_non_root_invocation_is_refused_before_reading_anything(self):
-        with patch.object(helper.os, "geteuid", return_value=1000):
+        with patch.object(helper.os, "geteuid", return_value=1000, create=True):
             with patch.object(helper.sys, "stdin", type("S", (), {"buffer": MagicMock()})()) as fake:
                 del fake
             with self.assertRaises(SystemExit) as caught:
@@ -286,7 +286,7 @@ class EntryPointTests(unittest.TestCase):
         import runpy
         stdin = type("S", (), {"buffer": io.BytesIO(json.dumps(payload).encode())})()
         out = io.StringIO()
-        patches = [patch.object(helper.os, "geteuid", return_value=0),
+        patches = [patch.object(helper.os, "geteuid", return_value=0, create=True),
                    patch.object(helper.sys, "stdin", stdin),
                    patch("sys.stdout", out)]
         if run is not None:

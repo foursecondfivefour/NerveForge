@@ -53,20 +53,26 @@ class SignalTreeTests(unittest.TestCase):
         send.assert_not_called()
 
     def test_a_live_posix_child_gets_sigterm(self):
+        sigterm = getattr(signal, "SIGTERM", None)  # absent on Windows
+        if sigterm is None:
+            self.skipTest("POSIX signals only")
         proc = MagicMock()
         proc.poll.return_value = None
         with patch.object(proc_mod.host, "is_windows", return_value=False), \
              patch.object(proc_mod, "_posix_signal") as send:
             proc_mod.signal_tree(proc)
-        send.assert_called_once_with(proc, signal.SIGTERM)
+        send.assert_called_once_with(proc, sigterm)
 
     def test_a_hard_stop_gets_sigkill(self):
+        sigkill = getattr(signal, "SIGKILL", None)  # absent on Windows
+        if sigkill is None:
+            self.skipTest("POSIX signals only")
         proc = MagicMock()
         proc.poll.return_value = None
         with patch.object(proc_mod.host, "is_windows", return_value=False), \
              patch.object(proc_mod, "_posix_signal") as send:
             proc_mod.signal_tree(proc, hard=True)
-        send.assert_called_once_with(proc, signal.SIGKILL)
+        send.assert_called_once_with(proc, sigkill)
 
     def test_windows_uses_taskkill(self):
         proc = MagicMock()
@@ -79,29 +85,41 @@ class SignalTreeTests(unittest.TestCase):
 
 class PosixSignalTests(unittest.TestCase):
     def test_the_whole_group_is_signalled(self):
+        sigterm = getattr(signal, "SIGTERM", None)
+        if sigterm is None or not hasattr(proc_mod.os, "killpg"):
+            self.skipTest("POSIX process groups only")
         proc = MagicMock(pid=4242)
-        with patch.object(proc_mod.os, "killpg") as killpg:
-            proc_mod._posix_signal(proc, signal.SIGTERM)
-        killpg.assert_called_once_with(4242, signal.SIGTERM)
+        with patch.object(proc_mod.os, "killpg", create=True) as killpg:
+            proc_mod._posix_signal(proc, sigterm)
+        killpg.assert_called_once_with(4242, sigterm)
 
     def test_a_child_outside_the_group_still_gets_the_signal(self):
         """`setsid` in the child leaves it in another group; killpg raises then,
         and dropping the signal at that point would leave a stray process."""
+        sigterm = getattr(signal, "SIGTERM", None)
+        if sigterm is None or not hasattr(proc_mod.os, "killpg"):
+            self.skipTest("POSIX process groups only")
         proc = MagicMock(pid=4242)
-        with patch.object(proc_mod.os, "killpg", side_effect=ProcessLookupError):
-            proc_mod._posix_signal(proc, signal.SIGTERM)
-        proc.send_signal.assert_called_once_with(signal.SIGTERM)
+        with patch.object(proc_mod.os, "killpg", side_effect=ProcessLookupError, create=True):
+            proc_mod._posix_signal(proc, sigterm)
+        proc.send_signal.assert_called_once_with(sigterm)
 
     def test_a_child_that_vanished_is_not_an_error(self):
+        sigterm = getattr(signal, "SIGTERM", None)
+        if sigterm is None or not hasattr(proc_mod.os, "killpg"):
+            self.skipTest("POSIX process groups only")
         proc = MagicMock(pid=4242)
-        with patch.object(proc_mod.os, "killpg", side_effect=ProcessLookupError):
+        with patch.object(proc_mod.os, "killpg", side_effect=ProcessLookupError, create=True):
             proc.send_signal.side_effect = ProcessLookupError
-            proc_mod._posix_signal(proc, signal.SIGTERM)  # must not raise
+            proc_mod._posix_signal(proc, sigterm)  # must not raise
 
     def test_permission_denied_falls_back_too(self):
+        sigterm = getattr(signal, "SIGTERM", None)
+        if sigterm is None or not hasattr(proc_mod.os, "killpg"):
+            self.skipTest("POSIX process groups only")
         proc = MagicMock(pid=4242)
-        with patch.object(proc_mod.os, "killpg", side_effect=PermissionError):
-            proc_mod._posix_signal(proc, signal.SIGTERM)
+        with patch.object(proc_mod.os, "killpg", side_effect=PermissionError, create=True):
+            proc_mod._posix_signal(proc, sigterm)
         proc.send_signal.assert_called_once()
 
 

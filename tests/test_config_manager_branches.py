@@ -292,6 +292,11 @@ class AdminHelperClientTests(unittest.TestCase):
 
 
 class SystemActionTests(unittest.TestCase):
+    def setUp(self):
+        patcher = patch.object(cm.host, "is_windows", return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_windows_is_refused(self):
         with patch.object(cm.host, "is_windows", return_value=True):
             with self.assertRaises(cm.ConfigError) as caught:
@@ -413,6 +418,11 @@ class ReportTests(unittest.TestCase):
 
 
 class ServiceStatusTests(unittest.TestCase):
+    def setUp(self):
+        patcher = patch.object(cm.host, "is_windows", return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_a_windows_unit_is_validated_and_quoted(self):
         with patch.object(cm.host, "is_windows", return_value=True), \
              patch.object(cm.shutil, "which", which_only("powershell.exe")), \
