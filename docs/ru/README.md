@@ -179,7 +179,7 @@ python3 -m unittest discover -s tests -v
 python3 -m compileall -q src tests run.py
 
 # Проверка синтаксиса JavaScript
-for f in static/app.js static/ui/*.js static/ui/*/*.js; do node --check "$f"; done
+find static -name '*.js' -print0 | xargs -0 -n1 node --check    # JavaScript syntax
 
 # Проверка bash-установщиков
 bash -n setup.sh

@@ -156,7 +156,7 @@ tunnels). CI runs them on Linux and Windows:
 ```bash
 python3 -m unittest discover -s tests -v      # 248 tests
 python3 -m compileall -q src tests run.py     # Python bytecode
-for f in static/app.js static/ui/*.js static/ui/*/*.js; do node --check "$f"; done  # JS syntax
+find static -name '*.js' -print0 | xargs -0 -n1 node --check    # JavaScript syntax  # JS syntax
 bash -n setup.sh && bash -n setup_termux.sh   # shell installers
 python3 scripts/gen_api_doc.py --check        # docs/API.md is current
 python3 scripts/bump_version.py --check       # version artifacts agree
