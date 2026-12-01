@@ -4,8 +4,9 @@ set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
+VERSION="$(cat "$ROOT/VERSION" 2>/dev/null || echo 7.0.7)"
 echo "=================================================="
-echo "  NerveForge 7.0.7 — Установка в Termux (Android)"
+echo "  NerveForge $VERSION — Установка в Termux (Android)"
 echo "=================================================="
 
 pkg update -y || true
