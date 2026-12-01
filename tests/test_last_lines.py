@@ -254,7 +254,8 @@ class TunnelCliExitTests(unittest.TestCase):
     def test_a_provider_that_will_not_start_is_reported_not_raised(self):
         """`main` catches the provider error, stops the provider and keeps the
         process local: a dead tunnel is not a dead panel."""
-        with patch.object(tunnel_cli, "choose_mode", return_value="tailscale"), \
+        with patch.object(tunnel_cli, "confirm_elevated_run", return_value=True), \
+             patch.object(tunnel_cli, "choose_mode", return_value="tailscale"), \
              patch.object(tunnel_cli, "_check_provider", return_value=None), \
              patch.object(tunnel_cli, "Lifecycle") as lifecycle_cls, \
              patch.object(tunnel_cli, "TunnelManager") as manager_cls, \
@@ -275,7 +276,8 @@ class TunnelCliExitTests(unittest.TestCase):
 
     def test_a_receiver_that_dies_is_a_failure(self):
         """The panel process going away is a failure, not an orderly stop."""
-        with patch.object(tunnel_cli, "_check_provider", return_value=None), \
+        with patch.object(tunnel_cli, "confirm_elevated_run", return_value=True), \
+             patch.object(tunnel_cli, "_check_provider", return_value=None), \
              patch.object(tunnel_cli, "Lifecycle") as lifecycle_cls:
             lifecycle_cls.return_value.start_bridge.return_value = None
             lifecycle_cls.return_value.wait_for_bridge.return_value = False
@@ -291,7 +293,8 @@ class TunnelCliExitTests(unittest.TestCase):
         import io
 
         stdout = io.StringIO()
-        with patch.object(tunnel_cli, "_check_provider", return_value=None), \
+        with patch.object(tunnel_cli, "confirm_elevated_run", return_value=True), \
+             patch.object(tunnel_cli, "_check_provider", return_value=None), \
              patch.object(tunnel_cli, "Lifecycle") as lifecycle_cls, \
              patch.object(tunnel_cli, "TunnelManager") as manager_cls, \
              contextlib.redirect_stdout(stdout):
