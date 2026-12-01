@@ -78,7 +78,7 @@ class PanelStructureTests(unittest.TestCase):
                     continue
                 target = (path.parent / spec).resolve()
                 if not target.is_file():
-                    missing.append(f"{path.relative_to(ROOT)} -> {spec}")
+                    missing.append(f"{path.relative_to(ROOT).as_posix()} -> {spec}")
         self.assertEqual(missing, [], missing)
 
     def test_javascript_passes_node_check(self):
@@ -86,7 +86,7 @@ class PanelStructureTests(unittest.TestCase):
         if not node:
             self.skipTest("node is not installed")
         for path in js_files():
-            with self.subTest(path=str(path.relative_to(ROOT))):
+            with self.subTest(path=path.relative_to(ROOT).as_posix()):
                 result = subprocess.run([node, "--check", str(path)], capture_output=True,
                                         text=True, encoding="utf-8", errors="replace")
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -129,8 +129,10 @@ class FrontendNoHardcodeTests(unittest.TestCase):
         on how the checkout represents newlines. Count occurrences in each file
         instead, which is what the rule actually means.
         """
+        # as_posix(): str(Path) uses backslashes on Windows, which made the key
+        # comparison below fail on that runner while passing on Linux.
         call_sites = {
-            str(path.relative_to(ROOT)): path.read_text(encoding="utf-8").count("fetch(")
+            path.relative_to(ROOT).as_posix(): path.read_text(encoding="utf-8").count("fetch(")
             for path in js_files()
         }
         call_sites = {name: count for name, count in call_sites.items() if count}
