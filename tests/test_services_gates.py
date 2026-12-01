@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from nerveforge import platform_support as host  # noqa: E402
 from nerveforge.core.errors import Forbidden, TooManyRequests  # noqa: E402
 from nerveforge.service.state import ReceiverState  # noqa: E402
 from nerveforge.services.configs import SYSTEM_ACTIONS, ConfigService  # noqa: E402
@@ -275,6 +276,8 @@ class WorkspaceJobTests(Base):
         self.assertIn("finished_at", job)
 
     def test_without_a_sandbox_the_run_is_refused(self):
+        if host.is_windows():
+            self.skipTest("sandbox check is POSIX-specific")
         """`run_command` refuses to run unsandboxed. That is the important
         property here: no bubblewrap means no execution, not execution with a
         warning."""
@@ -285,6 +288,28 @@ class WorkspaceJobTests(Base):
         self.assertEqual(job["status"], "error")
         self.assertEqual(job["return_code"], 1)
         self.assertIn("bubblewrap", job["output"])
+
+    def test_an_unsandboxed_platform_refuses_before_running(self):
+        """On Windows the refusal comes earlier — there is no sandbox at all —
+        but the outcome must be the same: the command never starts."""
+        self.state.yolo_enabled = True
+        with patch("nerveforge.platform_support.is_windows", return_value=True):
+            result = self.run_job(command="printf hi")
+            job = self.service.get_job(result["id"])
+        self.assertEqual(job["status"], "error")
+        self.assertEqual(job["return_code"], 1)
+        self.assertIn("Windows", job["output"])
+
+    def test_a_platform_refusal_is_captured_as_a_job_error(self):
+        """Whatever the reason — sandbox, platform, missing tool — a refusal
+        must land in the job rather than escape."""
+        self.state.yolo_enabled = True
+        with patch("nerveforge.workspace_manager.run_command",
+                   side_effect=RuntimeError("Запуск закрыт")):
+            result = self.run_job()
+        job = self.service.get_job(result["id"])
+        self.assertEqual(job["status"], "error")
+        self.assertIn("Запуск закрыт", job["output"])
 
     def test_with_a_sandbox_the_output_is_captured(self):
         self.state.yolo_enabled = True

@@ -70,6 +70,13 @@ class ApprovalTestCase(unittest.TestCase):
         with self.state.lock:
             self.state.commands[cid]["status"] = status
 
+    @staticmethod
+    def fake_run(code=0, output="hello"):
+        """A stand-in for ``uzhas.run`` so these tests describe the queue and
+        not the platform's shell."""
+        return {"status": "ok" if code == 0 else "error",
+                "return_code": code, "output": output}
+
     def run_pending(self):
         """Let the recorded executor finish everything it was handed."""
         self.state.executor.run_all()
@@ -210,7 +217,8 @@ class ExecutionTests(ApprovalTestCase):
     def test_a_successful_command_is_recorded_as_done(self):
         item = self.queue(command="printf hello")
         self.service.approve(item["id"])
-        self.state.executor.run_all()
+        with patch("nerveforge.services.approval.uzhas.run", return_value=self.fake_run()):
+            self.state.executor.run_all()
         stored = self.state.commands[item["id"]]
         self.assertEqual(stored["status"], "done")
         self.assertEqual(stored["return_code"], 0)
@@ -220,7 +228,9 @@ class ExecutionTests(ApprovalTestCase):
     def test_a_failing_command_is_recorded_as_error(self):
         item = self.queue(command="exit 3")
         self.service.approve(item["id"])
-        self.state.executor.run_all()
+        with patch("nerveforge.services.approval.uzhas.run",
+                   return_value=self.fake_run(code=3, output="")):
+            self.state.executor.run_all()
         stored = self.state.commands[item["id"]]
         self.assertEqual(stored["status"], "error")
         self.assertEqual(stored["return_code"], 3)
@@ -248,9 +258,11 @@ class ExecutionTests(ApprovalTestCase):
 
     def test_output_is_truncated_to_the_limit(self):
         self.state.set_limits(max_output=64)
-        item = self.queue(command="printf 'x%.0s' $(seq 1 500)")
+        item = self.queue(command="printf x")
         self.service.approve(item["id"])
-        self.state.executor.run_all()
+        with patch("nerveforge.services.approval.uzhas.run",
+                   return_value=self.fake_run(output="x" * 500)):
+            self.state.executor.run_all()
         output = self.state.commands[item["id"]]["output"]
         self.assertLessEqual(len(output), 64 + len("\n… вывод обрезан …"))
         self.assertIn("обрезан", output)
@@ -324,7 +336,9 @@ class PlanTests(ApprovalTestCase):
                                                  {"command": "exit 4"},
                                                  {"command": "printf three"}]})
         self.service.approve(plan["id"])
-        self.state.executor.run_all()
+        replies = [self.fake_run(0, "one"), self.fake_run(4, ""), self.fake_run(0, "three")]
+        with patch("nerveforge.services.approval.uzhas.run", side_effect=replies):
+            self.state.executor.run_all()
         stored = self.state.commands[plan["id"]]
         self.assertEqual(stored["status"], "error")
         self.assertEqual(stored["return_code"], 4)
@@ -337,7 +351,9 @@ class PlanTests(ApprovalTestCase):
         plan = self.service.queue_plan({"steps": [{"command": "printf a"},
                                                  {"command": "printf b"}]})
         self.service.approve(plan["id"])
-        self.state.executor.run_all()
+        with patch("nerveforge.services.approval.uzhas.run",
+                   return_value=self.fake_run(0, "ok")):
+            self.state.executor.run_all()
         stored = self.state.commands[plan["id"]]
         self.assertEqual(stored["status"], "done")
         self.assertEqual(len(stored["step_results"]), 2)
