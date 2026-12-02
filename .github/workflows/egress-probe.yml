@@ -23,7 +23,7 @@ jobs:
           U: ${{ inputs.target }}
           T: ${{ inputs.token }}
         run: |
-          OUT=probe-report.txt
+          OUT=/tmp/route-report.txt
           : > "$OUT"
           echo "base=$U" >> "$OUT"
           echo "token_present=$([ -n "$T" ] && echo yes || echo no)" >> "$OUT"
@@ -58,7 +58,7 @@ jobs:
           call POST /api/workspace/list '{"path":"."}' yes
           call GET  /api/agent-prompt "" no
           echo >> "$OUT"; echo "--- done ---" >> "$OUT"
-          head -c 200000 "$OUT" > probe-report.txt
+          cp "$OUT" probe-report.txt
       - name: Publish result branch
         run: |
           git config user.name 'egress-probe'
