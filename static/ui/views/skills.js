@@ -22,6 +22,9 @@ export function createSkills({ store, i18n, controller, toast }) {
   let bodyPanel;
   let bodyTitle;
   let bodyText;
+  let findInput;
+  let findRows;
+  let findStatus;
 
   const skills = () => store.get().skills || [];
   const tools = () => store.get().tools || [];
@@ -159,11 +162,97 @@ export function createSkills({ store, i18n, controller, toast }) {
     }
   }
 
+  /* Sources from GitHub. The panel's job is to show the numbers behind the
+   * verdict, not just the verdict: a person who disagrees with "this one" needs
+   * to see the stars, the author and the date it came from, and be able to pick
+   * the other one. The button installs that exact file, which the bridge
+   * re-reads and validates before it writes anything. */
+  function paintFind() {
+    const state = store.get();
+    fill(findRows, []);
+    const rows = state.skillCandidates || [];
+    if (state.skillFindError) {
+      setText(findStatus, state.skillFindError);
+      setAttr(findStatus, 'data-error', 'true');
+      return;
+    }
+    setAttr(findStatus, 'data-error', null);
+    if (!rows.length) {
+      setText(findStatus, t('skills.findEmpty'));
+      return;
+    }
+    setText(findStatus, t('skills.findCount', { n: rows.length }));
+    for (const row of rows) {
+      const children = [
+        el('div', { cls: 'head', children: [
+          el('span', { cls: 'title', text: row.name }),
+          el('span', {
+            cls: 'badge',
+            dataset: { state: row.best ? 'ready' : row.score > 0 ? 'partial' : 'blocked' },
+            text: row.best ? t('skills.findBest') : `${row.score}/100`,
+          }),
+        ] }),
+        el('p', { cls: 'meta mono', text: `${row.repository} · ${row.path}` }),
+        el('p', { cls: 'meta', text: row.explanation }),
+      ];
+      if (row.refused) {
+        children.push(el('p', { cls: 'meta', text: row.refused }));
+      }
+      const actions = [];
+      if (!row.refused && row.score > 0) {
+        const button = el('button', {
+          cls: 'btn', attrs: { type: 'button' }, dataset: { size: 'sm', variant: 'secondary' },
+          text: row.installed ? t('skills.findReinstall') : t('skills.findInstall'),
+        });
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          setText(button, t('skills.findInstalling'));
+          try {
+            await controller.skillInstall(row.repository, row.path);
+            toast(t('skills.findInstalled', { name: row.name }));
+            await controller.loadSkills();
+            await controller.loadDownloaded();
+            paintFind();
+          } catch (error) {
+            toast(error.message, 'error');
+            setText(button, t('skills.findInstall'));
+            button.disabled = false;
+          }
+        });
+        actions.push(button);
+      }
+      if (row.repository) {
+        actions.push(el('a', {
+          cls: 'link', attrs: { href: `https://github.com/${row.repository}`, target: '_blank',
+            rel: 'noreferrer' }, text: t('skills.findOpen'),
+        }));
+      }
+      if (actions.length) children.push(el('div', { cls: 'actions', children: actions }));
+      findRows.appendChild(el('article', {
+        cls: 'card', dataset: { ready: row.best ? 'true' : 'false' }, children,
+      }));
+    }
+  }
+
+  async function searchSources() {
+    const query = findInput.value.trim();
+    if (!query) return;
+    setText(findStatus, t('skills.findSearching'));
+    try {
+      await controller.skillSources(query);
+      paintFind();
+    } catch (error) {
+      setText(findStatus, error.message);
+      setAttr(findStatus, 'data-error', 'true');
+    }
+  }
+
   function paintAll() {
     paintSummary();
     paintSkills();
     paintBody();
     paintTools();
+    paintFind();
   }
 
   function mount() {
@@ -185,6 +274,27 @@ export function createSkills({ store, i18n, controller, toast }) {
     queryInput.addEventListener('input', paintSkills);
 
     skillList = el('div', { cls: 'grid skills', attrs: { id: 'skillList' } });
+    findInput = el('input', {
+      cls: 'input', attrs: { id: 'skillFindQuery', type: 'search',
+        placeholder: t('skills.findPlaceholder'), spellcheck: 'false' },
+    });
+    findInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') searchSources();
+    });
+    const findButton = el('button', {
+      cls: 'btn', attrs: { type: 'button' }, dataset: { variant: 'secondary' },
+      text: t('skills.findSearch'),
+    });
+    findButton.addEventListener('click', searchSources);
+    findStatus = el('p', { cls: 'meta', attrs: { id: 'skillFindStatus' } });
+    findRows = el('div', { cls: 'grid skills', attrs: { id: 'skillFindRows' } });
+    const findPanel = el('section', { cls: 'panel', attrs: { id: 'skillFind' }, children: [
+      el('h3', { text: t('skills.findTitle') }),
+      el('p', { cls: 'meta', text: t('skills.findIntro') }),
+      el('div', { cls: 'actions', children: [findInput, findButton] }),
+      findStatus,
+      findRows,
+    ] });
     toolList = el('div', { cls: 'stack tools', attrs: { id: 'toolList' } });
     bodyPanel = el('section', { cls: 'panel', attrs: { id: 'skillBody', hidden: '' }, children: [
       el('h3', { attrs: { id: 'skillBodyTitle' } }),
@@ -197,6 +307,11 @@ export function createSkills({ store, i18n, controller, toast }) {
      * download, so this view never shows a stale readiness badge. */
     controller.loadSkills().catch((error) => toast(error.message, 'error'));
     controller.loadTools().catch((error) => toast(error.message, 'error'));
+
+    /* The finder sits under the skills it adds to, so a downloaded skill shows
+     * up in the same list a moment after the toast. */
+    const host = skillList.parentNode;
+    if (host) host.insertBefore(findPanel, skillList.nextSibling);
 
     paintAll();
     return { paints: [paintAll] };

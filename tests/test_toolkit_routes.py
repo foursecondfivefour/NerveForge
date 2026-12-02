@@ -19,11 +19,15 @@ from nerveforge.core.errors import BadRequest, Conflict, NotFound, TooManyReques
 from nerveforge.http.routes import toolkit as routes  # noqa: E402
 from nerveforge.toolkit import (  # noqa: E402
     catalog,  # noqa: E402
-    cli,
+    cli,  # noqa: E402
     installer,
     mcpserver,
     mcpservice,
     registry,
+    skillcatalog,
+    skilldoc,
+    skillrank,
+    skillsource,
 )
 
 
@@ -797,6 +801,98 @@ class PipInstallTests(unittest.TestCase):
             self._dir = tempfile.TemporaryDirectory()
             self.addCleanup(self._dir.cleanup)
         return self._dir.name
+
+
+class SkillSourceRouteTests(unittest.TestCase):
+    """The route that turns a GitHub file into a skill on this machine."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        root = Path(self.dir.name)
+        for name, target in (("downloaded_dir", skillcatalog), ("skills_dir", skillsource)):
+            patcher = mock.patch.object(target, name, return_value=root / "skills")
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.root = root / "skills"
+        self.text = "---\nname: triage\ndescription: First look.\n---\n\nBody.\n"
+
+    def candidate(self, **fields):
+        base = {"repository": "owner/repo", "path": "skills/triage/SKILL.md",
+                "repo_stars": 900, "author_stars": 300, "author_repos": 10,
+                "pushed_at": "2026-11-01T00:00:00Z"}
+        base.update(fields)
+        return skillrank.Candidate(**base)
+
+    def test_a_search_returns_scores_reasons_and_the_files_own_verdict(self):
+        handler = FakeHandler(path="/api/skills/sources?q=malware+triage")
+        with mock.patch.object(skillsource, "discover",
+                               return_value=([self.candidate(terms=("malware", "triage"))], "")), \
+                mock.patch.object(skillsource, "read_texts",
+                                  return_value=({("owner/repo", "skills/triage/SKILL.md"):
+                                                 "malware triage"}, "")):
+            routes.get_skills_sources(handler, "/api/skills/sources")
+        row = handler.payload["candidates"][0]
+        self.assertEqual(row["name"], "triage")
+        self.assertGreater(row["score"], 0)
+        self.assertIn("stars", row["explanation"])
+        self.assertTrue(row["best"])
+
+    def test_a_search_without_words_is_a_400(self):
+        with self.assertRaises(BadRequest):
+            routes.get_skills_sources(FakeHandler(path="/api/skills/sources"), "/api/skills/sources")
+
+    def test_a_search_reports_what_it_could_not_reach(self):
+        handler = FakeHandler(path="/api/skills/sources?q=x")
+        with mock.patch.object(skillsource, "discover", return_value=([], "rate limited")), \
+                mock.patch.object(skillsource, "read_texts", return_value=({}, "")):
+            routes.get_skills_sources(handler, "/api/skills/sources")
+        self.assertIn("rate limited", handler.payload["error"])
+
+    def test_installing_re_reads_the_file_and_writes_it(self):
+        handler = FakeHandler(body={"repository": "owner/repo", "path": "skills/triage/SKILL.md"})
+        with mock.patch.object(skillsource, "sources_for",
+                               return_value=[self.candidate()]), \
+                mock.patch.object(skillsource, "fetch_document", return_value=self.text):
+            routes.post_skills_download(handler, "/api/skills/downloaded")
+        self.assertTrue(handler.payload["ok"])
+        self.assertTrue((self.root / "triage" / "SKILL.md").is_file())
+        self.assertIn("triage", [row["id"] for row in skilldoc.listing()])
+
+    def test_a_body_that_names_no_such_file_is_a_404(self):
+        handler = FakeHandler(body={"repository": "owner/repo", "path": "skills/ghost/SKILL.md"})
+        with mock.patch.object(skillsource, "sources_for", return_value=[]):
+            with self.assertRaises(NotFound):
+                routes.post_skills_download(handler, "/api/skills/downloaded")
+
+    def test_a_repository_that_is_not_owner_name_is_refused_before_any_request(self):
+        for repository in ("just-a-name", "a/b/c", "", "../../etc", "a b/c"):
+            with self.subTest(repository=repository):
+                handler = FakeHandler(body={"repository": repository,
+                                            "path": "skills/x/SKILL.md"})
+                with mock.patch.object(skillsource, "sources_for") as called:
+                    with self.assertRaises(BadRequest):
+                        routes.post_skills_download(handler, "/api/skills/downloaded")
+                called.assert_not_called()
+
+    def test_a_file_without_front_matter_is_refused_and_nothing_is_written(self):
+        handler = FakeHandler(body={"repository": "owner/repo", "path": "skills/triage/SKILL.md"})
+        with mock.patch.object(skillsource, "sources_for", return_value=[self.candidate()]), \
+                mock.patch.object(skillsource, "fetch_document", return_value="just prose"):
+            with self.assertRaises(BadRequest):
+                routes.post_skills_download(handler, "/api/skills/downloaded")
+        self.assertFalse((self.root / "triage").exists())
+
+    def test_removing_a_downloaded_skill_works_and_a_shipped_one_does_not(self):
+        with mock.patch.object(skillsource, "fetch_document", return_value=self.text), \
+                mock.patch.object(skillsource, "sources_for", return_value=[self.candidate()]):
+            routes.post_skills_download(
+                FakeHandler(body={"repository": "owner/repo", "path": "skills/triage/SKILL.md"}),
+                "/api/skills/downloaded")
+        answer = routes.delete_skills_downloaded(FakeHandler(), "/api/skills/downloaded/triage")
+        self.assertTrue(answer["ok"])
+        with self.assertRaises(NotFound):
+            routes.delete_skills_downloaded(FakeHandler(), "/api/skills/downloaded/binary-triage")
 
 
 if __name__ == "__main__":

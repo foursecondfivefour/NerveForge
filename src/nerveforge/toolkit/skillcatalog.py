@@ -156,6 +156,80 @@ CATALOGUE: tuple[SkillSpec, ...] = (
 
 BY_ID = {skill.id: skill for skill in CATALOGUE}
 
+
+def downloaded_dir():
+    """Where skills taken from GitHub live: `<data>/skills`, outside the package.
+
+    Outside on purpose: `pip install --upgrade` replaces the package directory,
+    and a skill the operator fetched should survive that, and should survive an
+    uninstall too.
+    """
+    from .. import paths
+
+    return paths.data_dir() / "skills"
+
+
+def downloaded() -> tuple[SkillSpec, ...]:
+    """Skills on this machine that did not ship with it.
+
+    Read fresh on every call rather than cached: the panel installs and removes
+    them while the process is running, and a stale catalogue is the one bug this
+    feature would be judged by. Only a folder named per the spec and holding a
+    `SKILL.md` counts; anything else is somebody's scratch directory.
+    """
+    root = downloaded_dir()
+    found: list[SkillSpec] = []
+    try:
+        folders = sorted(root.iterdir())
+    except OSError:
+        return ()
+    for folder in folders:
+        if not folder.is_dir() or folder.name in BY_ID:
+            # A downloaded skill may not shadow one that ships here: the shipped
+            # one is what the docs, the tools and the tests describe.
+            continue
+        if not name_is_valid(folder.name) or not (folder / "SKILL.md").is_file():
+            continue
+        found.append(SkillSpec(
+            id=folder.name,
+            title=folder.name.replace("-", " ").capitalize(),
+            category="downloaded",
+            summary=_downloaded_summary(folder / "SKILL.md"),
+        ))
+    return tuple(found)
+
+
+def _downloaded_summary(path) -> str:
+    """The `description` from a downloaded skill, or a line saying where it is."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return "Downloaded skill; its file could not be read."
+    stripped = text.lstrip()
+    if stripped.startswith("---"):
+        end = stripped.find("\n---", 3)
+        if end > 0:
+            for line in stripped[3:end].splitlines():
+                key, separator, value = line.partition(":")
+                if separator and key.strip() == "description" and value.strip():
+                    return value.strip().strip('"')[:400]
+    return "Downloaded skill; open it to read the procedure."
+
+
+def all_skills() -> tuple[SkillSpec, ...]:
+    """Everything on this machine: shipped first, then downloaded."""
+    return CATALOGUE + downloaded()
+
+
+def find(skill_id: str):
+    """One skill by id, shipped or downloaded, or `None`."""
+    if skill_id in BY_ID:
+        return BY_ID[skill_id]
+    for skill in downloaded():
+        if skill.id == skill_id:
+            return skill
+    return None
+
 #: The standard layout keeps every skill in `skills/<name>/SKILL.md`, so a
 #: whole folder can be copied into `.claude/skills/` or `.agents/skills/`.
 SKILLS_DIR = Path(__file__).with_name("skills")

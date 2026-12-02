@@ -304,6 +304,29 @@ export function createController({ store, api, i18n, toast }) {
     return api.request('/api/mcp/catalogue/add', { method: 'POST', body: { name } });
   }
 
+  async function skillSources(query) {
+    const answer = await api.request(`/api/skills/sources?q=${encodeURIComponent(query)}`);
+    store.update({ skillCandidates: answer.candidates || [],
+      skillFindError: answer.error || '' });
+    return answer;
+  }
+
+  async function skillInstall(repository, path) {
+    return api.request('/api/skills/downloaded', { method: 'POST',
+      body: { repository, path } });
+  }
+
+  async function loadDownloaded() {
+    const answer = await api.request('/api/skills/downloaded');
+    store.update({ downloadedSkills: answer.skills || [] });
+    return answer.skills || [];
+  }
+
+  async function skillRemove(name) {
+    return api.request(`/api/skills/downloaded/${encodeURIComponent(name)}`,
+      { method: 'DELETE' });
+  }
+
   async function mcpDisconnect(id) {
     return api.request('/api/mcp/disconnect', { method: 'POST', body: { id } });
   }
@@ -393,6 +416,7 @@ export function createController({ store, api, i18n, toast }) {
     switchTunnel, installCloudflared,
     loadSkills, openSkill, loadTools, installTool,
     loadMcp, mcpConnect, mcpCatalogue, mcpCatalogueAdd, mcpDisconnect, loadMcpTools, mcpCall,
+    skillSources, skillInstall, loadDownloaded, skillRemove,
     setUnlocked, toggleSandbox, listFiles, readFile, markDirty, writeFile, runSandbox,
     decide,
   };

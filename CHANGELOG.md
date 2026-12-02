@@ -2,6 +2,72 @@
 
 **English** · [Русский](docs/ru/CHANGELOG.md)
 
+## 8.6.0
+
+Skills stop being only the twelve that ship here. The Skills screen has a search
+that reaches GitHub, ranks what it finds, and installs the one you pick — and the
+ranking is the part worth explaining, because the interesting thing about a
+recommendation is disagreeing with it.
+
+### Three signals, and the cases that shaped them
+
+`toolkit/skillrank.py` weighs repository stars (6), the author's standing (4) and
+freshness (3). Three rules sit on top of those weights, each answering a case
+that actually happens in this ecosystem:
+
+- **The floor is absolute.** Under 100 stars a repository scores zero however
+  famous its author is. A hundred-thousand-follower account with a twenty-star
+  repository is not evidence of anything — and a brand-new repository from a
+  prolific account is what a compromised account looks like, too.
+- **The author lifts, never rescues.** The operator named this exception
+  directly: a first-time account whose repository is nevertheless well known is
+  completely normal here, and a rule that preferred authors over repositories
+  would throw it away. A 4,000-star repository with three followers scores 71,
+  above a 200-star one from an account with 100,000. The author term adds to a
+  real repository; it never supplies one.
+- **A giant repository's fame is damped.** 486,000 stars against 15,000
+  followers means the *project* is famous, not the person, and a thousand skills
+  inherit the number. Past twenty times the author's following and 10,000 stars,
+  the repository term loses up to a third. The damping can only lower, never
+  lift, so it cannot undo the floor.
+
+### Stars say "good", not "on topic"
+
+The first live run answered "malware triage" with a REST-API skill out of a
+half-million-star repository, at 97/100. It was a good source and not an answer.
+So the search now reads the file — at most eight per search, because each read
+is a GitHub call — and a file that does not mention the query's subject scores
+zero however famous it is. Words every skill shares ("skill", "mcp", "agent")
+are dropped before that comparison, since they cannot distinguish anything.
+
+### Discovery, and the two searches behind it
+
+`GET /api/skills/sources?q=` combines GitHub's code search (files that actually
+mention the words — precise) with its repository search (collections that
+mention them in a README — broad), inspects at most eight repositories, and
+caps a single repository at 25 skills so a thousand-file collection cannot
+crowd out everything else. A repository that cannot be read is one lost lead,
+not a failed search; the panel is told what was skipped.
+
+### Installing, and where it goes
+
+`POST /api/skills/downloaded` re-reads the file from GitHub rather than trusting
+the browser, checks its front matter against the spec (`name` present, valid,
+matching the folder; `description` present), and writes
+`<data>/skills/<name>/SKILL.md` atomically, with a `SOURCE` file recording the
+repository, path, stars, author's following, date and score.
+
+Outside the package on purpose: `pip install --upgrade` replaces the package
+directory, and a skill the operator fetched should survive that and an
+uninstall. Downloaded skills are listed beside the shipped ones with
+`source: "downloaded"`, can shadow nothing that ships here, and are removed with
+`DELETE /api/skills/downloaded/<name>` — which refuses a shipped skill.
+
+A downloaded skill is untrusted prose an agent will follow. That is why the
+file is re-fetched, size-capped at 256 KB, required to be UTF-8, validated
+before it is written, and written outside the package rather than into the
+library it is meant to extend.
+
 ## 8.5.0
 
 MCP catches up with the protocol, and the preset list stops being the only

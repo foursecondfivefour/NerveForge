@@ -49,18 +49,21 @@ def readiness(skill: skillcatalog.SkillSpec) -> dict:
         "installable": bool(missing_required) and all(
             row["downloadable"] for row in required if row["id"] in missing_required),
         "body_available": skillcatalog.skill_path(skill).is_file(),
+        # Downloaded skills are the operator's own additions: the panel marks
+        # them so they can be removed again without touching the shipped ones.
+        "source": "downloaded" if skill.category == "downloaded" else "shipped",
     }
     row["note"] = _advice(row)
     return row
 
 
 def listing() -> list[dict]:
-    return [readiness(skill) for skill in skillcatalog.CATALOGUE]
+    return [readiness(skill) for skill in skillcatalog.all_skills()]
 
 
 def get(skill_id: str) -> dict | None:
     """One skill with its full text, or ``None`` when the id is unknown."""
-    skill = skillcatalog.BY_ID.get(skill_id)
+    skill = skillcatalog.find(skill_id)
     if skill is None:
         return None
     row = readiness(skill)
@@ -78,7 +81,7 @@ def document(skill_id: str, *, version: str = "") -> str | None:
     or `.claude/skills/<id>/SKILL.md` and another agent has the same procedure,
     with the same name, description and declared tools.
     """
-    skill = skillcatalog.BY_ID.get(skill_id)
+    skill = skillcatalog.find(skill_id)
     if skill is None:
         return None
     return skillcatalog.document(skill, version=version)
@@ -88,7 +91,7 @@ def documents(*, version: str = "") -> list[dict]:
     """Every skill as a `SKILL.md`, for a one-shot export."""
     return [{"id": skill.id, "path": f"{skill.id}/SKILL.md",
              "content": skillcatalog.document(skill, version=version)}
-            for skill in skillcatalog.CATALOGUE]
+            for skill in skillcatalog.all_skills()]
 
 
 def validate(skill_id: str) -> list[str]:
@@ -99,7 +102,7 @@ def validate(skill_id: str) -> list[str]:
     characters or a folder that disagrees with the name means the file is
     rejected silently by the client that was supposed to read it.
     """
-    skill = skillcatalog.BY_ID.get(skill_id)
+    skill = skillcatalog.find(skill_id)
     if skill is None:
         return [f"unknown skill: {skill_id}"]
     problems = []
@@ -131,7 +134,14 @@ def _advice(row: dict) -> str:
 
 
 def search(query: str) -> list[dict]:
-    return [readiness(skill) for skill in skillcatalog.search(query)]
+    needle = (query or "").strip().lower()
+    rows = [readiness(skill) for skill in skillcatalog.all_skills()]
+    if not needle:
+        return rows
+    return [row for row in rows
+            if needle in " ".join((row["id"], row["title"], row["summary"],
+                                   " ".join(row.get("tags") or []),
+                                   row["category"])).lower()]
 
 
 def summary() -> dict:
