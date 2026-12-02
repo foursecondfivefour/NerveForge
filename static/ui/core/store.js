@@ -40,6 +40,16 @@ const initial = {
   events: [],
   requests: [],
 
+  /* skills */
+  skills: [],
+  skillsSummary: {},
+  openSkill: null,
+  skillState: '',
+  skillCandidates: [],
+  skillFindError: '',
+  downloadedSkills: [],
+  skillChecks: {},
+
   /* ui */
   theme: 'dark',
   density: 'comfortable',

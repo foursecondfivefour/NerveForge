@@ -2,7 +2,70 @@
 
 **English** · [Русский](docs/ru/CHANGELOG.md)
 
+## 8.8.0
+
+A downloaded skill was a copy that never learned it had an original. 8.6 made it
+easy to take one from GitHub; this release makes it possible to ask, later,
+whether the thing on this machine is still the thing upstream has — and to take
+the new one deliberately.
+
+### Check is a read, update is a write
+
+Two routes, and the gap between them is the feature:
+
+| Route | Effect |
+|---|---|
+| `GET /api/skills/downloaded/<name>/check-updates` | Compares the local file with the one it came from, by SHA-256. Changes nothing. |
+| `POST /api/skills/downloaded/<name>/update` | Fetches again, validates, replaces. Keeps `SKILL.md.bak`. |
+
+The update re-fetches instead of reusing the check. A check authorising a write
+is exactly the kind of permission worth re-earning: the file on GitHub can
+change between the two, and the one moment a skill is most dangerous is the
+moment it is being replaced.
+
+### Nothing checks on a timer
+
+The bridge reaches GitHub when a person presses *Check*, and never on its own.
+A receiver that polls a third party while the operator sleeps is a different
+product, and one this project does not want to be. The rule is not a comment
+either: `DownloadedSkillsPanelTests` reads `skills.js` and `controller.js` and
+fails if `skillCheck` or `skillSources` ever appears inside a timer.
+
+### Four answers, because "different" is not "better"
+
+The check answers one of four states, and each is a decision a person can make:
+
+- **`current`** — the same bytes as upstream;
+- **`update`** — upstream has a different file that would install;
+- **`broken`** — upstream changed, but the new file would not install: a
+  `name` that no longer matches the folder, no `description`. Staying on the
+  old version is the right answer, and the reason is shown rather than hidden
+  behind a generic failure;
+- **`unknown`** — no `SOURCE` was recorded, or GitHub could not be reached. The
+  message says which of the two, because the fixes are different.
+
+A file is compared by content, never by a version number: a skill has none, and
+a commit date says when someone edited, not what changed.
+
+### The old copy is kept
+
+An update writes the new file and leaves the previous one as `SKILL.md.bak` —
+one generation, not a history. A procedure may be something the operator edited
+by hand, and dropping that edit silently is a small, annoying data loss. A
+refused update puts the working file back, so a skill is never left missing
+because an upstream file turned out to be invalid.
+
+### In the panel
+
+Downloaded skills get their own panel above the finder, which previously did
+not exist at all: the screen could install a skill and then had no way to show
+it. Each row carries *Check*, *Update* (only after a check says there is
+something to take), *Remove*, and a link to the repository. A skill with a
+backup says so; a skill with no recorded source says that instead of offering a
+check that cannot work.
+
 ## 8.7.0
+
 
 The installer stops being three shell scripts that each grew their own answers
 and becomes one Python program with the same steps everywhere. That is a

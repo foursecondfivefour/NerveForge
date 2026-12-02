@@ -167,6 +167,109 @@ class SkillRouteWiringTests(unittest.TestCase):
         self.assertIsNone(routes.SKILL_VALIDATE_RE.match("/api/skills/a/b/validate"))
         self.assertIsNotNone(routes.SKILL_DOC_RE.match("/api/skills/a/SKILL.md"))
 
+    def test_check_and_update_are_their_own_two_routes(self):
+        """GET checks, POST updates; neither is answered by removal or by skills_one."""
+        table = self.table()
+        expected = {
+            ("/api/skills/downloaded/malware-triage/check-updates", "GET"):
+                "skills_check_updates",
+            ("/api/skills/downloaded/malware-triage/update", "POST"): "skills_update",
+            ("/api/skills/downloaded", "GET"): "skills_downloaded",
+            ("/api/skills/downloaded/malware-triage", "DELETE"):
+                "skills_downloaded_remove",
+        }
+        for (path, method), name in expected.items():
+            with self.subTest(path=path, method=method):
+                route = table.resolve(path, method)
+                self.assertIsNotNone(route, path)
+                self.assertEqual(route.name, name)
+
+    def test_a_name_that_is_not_a_skill_name_does_not_reach_the_route(self):
+        table = self.table()
+        for name in ("Bad Name", "a_b", "A" * 80):
+            path = f"/api/skills/downloaded/{name}/update"
+            with self.subTest(name=name):
+                route = table.resolve(path, "POST")
+                self.assertTrue(route is None or route.name != "skills_update")
+
+
+class SkillUpdateRouteTests(unittest.TestCase):
+    """The two routes end to end, with GitHub mocked and a real skills folder."""
+
+    VALID = "---\nname: example\ndescription: What it does.\n---\n\nProcedure.\n"
+    NEWER = "---\nname: example\ndescription: What it does.\n---\n\nBetter.\n"
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.root = Path(self.dir.name) / "skills"
+        for target in (skillsource, skillcatalog):
+            patcher = mock.patch.object(target, "skills_dir" if target is skillsource
+                                        else "downloaded_dir", return_value=self.root)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.item = skillrank.Candidate(repository="someone/thing",
+                                        path="skills/example/SKILL.md",
+                                        repo_stars=500, author_stars=200,
+                                        pushed_at="2026-11-20T00:00:00Z")
+        skillsource.install(self.item, self.VALID)
+
+    def get(self, name="example"):
+        handler = FakeHandler(app=app_with())
+        routes.get_skills_check_updates(
+            handler, f"/api/skills/downloaded/{name}/check-updates")
+        return handler
+
+    def post(self, name="example"):
+        handler = FakeHandler(app=app_with())
+        routes.post_skills_update(handler, f"/api/skills/downloaded/{name}/update")
+        return handler
+
+    def test_a_check_answers_the_state_and_the_two_hashes(self):
+        with mock.patch.object(skillsource, "fetch_document", return_value=self.NEWER):
+            handler = self.get()
+        self.assertEqual(handler.status, 200)
+        self.assertEqual(handler.payload["state"], "update")
+        self.assertEqual(len(handler.payload["local"]), 16)
+        self.assertNotEqual(handler.payload["local"], handler.payload["remote"])
+
+    def test_an_update_answers_the_new_skill_and_its_text(self):
+        with mock.patch.object(skillsource, "fetch_document", return_value=self.NEWER):
+            handler = self.post()
+        self.assertEqual(handler.status, 200)
+        self.assertTrue(handler.payload["changed"])
+        self.assertEqual(handler.payload["id"], "example")
+        self.assertIn("skill", handler.payload)
+
+    def test_checking_a_skill_that_is_not_installed_is_a_404(self):
+        with self.assertRaises(NotFound):
+            self.get("nothing-here")
+
+    def test_an_update_that_cannot_be_done_is_a_400_with_the_reason(self):
+        with mock.patch.object(skillsource, "fetch_document",
+                               side_effect=skillsource.SkillSourceError("rate limited")):
+            with self.assertRaises(BadRequest) as caught:
+                self.post()
+        self.assertIn("rate limited", str(caught.exception))
+
+    def test_a_body_never_decides_what_gets_installed(self):
+        """The route reads GitHub, not the request.
+
+        A body that names a different file is ignored: what is written comes
+        from the source recorded when the skill was installed, so a caller
+        cannot point an update at a file of its choosing.
+        """
+        handler = FakeHandler(app=app_with(), body={"path": "evil/SKILL.md",
+                                                    "content": "---\nname: example\n---\n"})
+        with mock.patch.object(skillsource, "fetch_document",
+                               return_value=self.NEWER) as fetch:
+            routes.post_skills_update(
+                handler, "/api/skills/downloaded/example/update")
+        self.assertEqual(fetch.call_count, 1)
+        asked = fetch.call_args[0][0]
+        self.assertEqual(asked.path, "skills/example/SKILL.md")
+        self.assertIn("Better", (self.root / "example" / "SKILL.md").read_text(encoding="utf-8"))
+
 
 class SkillDocumentTests(unittest.TestCase):
     """The portable `SKILL.md`: what another agent client would actually read."""

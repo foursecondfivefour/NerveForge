@@ -280,6 +280,76 @@ class TunnelAndPhraseUsabilityTests(unittest.TestCase):
             self.assertIn(f"'{key}'", self.js, key)
 
 
+class DownloadedSkillsPanelTests(unittest.TestCase):
+    """The update flow has to be reachable, honest, and impossible to trigger
+    by accident or by a timer.
+
+    These read the modules rather than run a browser, because the properties
+    that matter here are structural: which route a button calls, whether a
+    check can write anything, and whether any code path reaches the network
+    without a person pressing something.
+    """
+
+    def setUp(self):
+        self.view = (UI / "views" / "skills.js").read_text(encoding="utf-8")
+        self.controller = (UI / "core" / "controller.js").read_text(encoding="utf-8")
+        self.store = (UI / "core" / "store.js").read_text(encoding="utf-8")
+
+    def test_both_buttons_call_the_two_routes(self):
+        self.assertIn("/check-updates", self.controller)
+        self.assertIn("/update`", self.controller)
+        self.assertIn("skillCheck", self.view)
+        self.assertIn("skillUpdate", self.view)
+
+    def test_update_is_offered_only_after_a_check_says_so(self):
+        section = self.view.split("function paintDownloaded", 1)[1].split("/* Sources from GitHub", 1)[0]
+        self.assertIn("check.state === 'update'", section,
+                      "the update button must be gated on a check result")
+
+    def test_checking_cannot_write(self):
+        body = self.controller.split("async function skillCheck", 1)[1].split("async function skillUpdate", 1)[0]
+        self.assertNotIn("method: 'POST'", body)
+        self.assertNotIn("loadSkills", body)
+
+    def test_the_panel_never_checks_on_its_own(self):
+        """The controller polls the bridge for its own state; it must not poll GitHub.
+
+        `setInterval` is legitimate for `/api/quick` and the queues. What is not
+        legitimate is a timer that calls `skillCheck` or `skillSources`: those
+        are the two calls that leave the machine, and they belong behind a
+        button.
+        """
+        for path in (UI / "views" / "skills.js", UI / "core" / "controller.js"):
+            text = path.read_text(encoding="utf-8")
+            for timer in ("setInterval", "setTimeout"):
+                for line in text.splitlines():
+                    if timer in line:
+                        self.assertNotIn("skillCheck", line, f"{path.name}: {line.strip()}")
+                        self.assertNotIn("skillSources", line, f"{path.name}: {line.strip()}")
+        # And the view must not check while it paints.
+        view = (UI / "views" / "skills.js").read_text(encoding="utf-8")
+        paint = view.split("function paintDownloaded", 1)[1].split("/* Sources from GitHub", 1)[0]
+        self.assertNotIn("controller.skillCheck(", paint.split("addEventListener")[0])
+
+    def test_the_state_words_are_translated_in_both_languages(self):
+        i18n = (UI / "core" / "i18n.js").read_text(encoding="utf-8")
+        keys = ("skills.dlTitle", "skills.dlIntro", "skills.dlCheck", "skills.dlUpdate",
+                "skills.dlCurrent", "skills.dlAvailable", "skills.dlBroken",
+                "skills.dlUnknown", "skills.dlBackup", "skills.dlRemove")
+        for key in keys:
+            with self.subTest(key=key):
+                self.assertEqual(i18n.count(f"'{key}'"), 2,
+                                 f"{key} must exist in Russian and English")
+
+    def test_a_backup_and_a_missing_source_are_shown_not_hidden(self):
+        self.assertIn("skills.dlBackup", self.view)
+        self.assertIn("skills.dlNoSource", self.view)
+
+    def test_the_new_state_is_declared_in_the_store(self):
+        for key in ("downloadedSkills", "skillChecks", "openSkill", "skillState"):
+            self.assertIn(f"{key}:", self.store, key)
+
+
 class BootstrapAndAdminAccessTests(unittest.TestCase):
     """A fresh browser must be able to obtain a token on its own.
 

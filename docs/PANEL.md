@@ -84,6 +84,11 @@ and both are built around the same idea: show the obstacle, not just the button.
   present, struck through when not) and an install button only where the plan says a download
   exists. Opening a skill shows its body, so the text the agent would receive is readable to the
   operator too.
+- **Skills, downloaded** has its own panel above the finder: the skills this machine took from
+  GitHub, each with a *Check* button that reads the upstream file and changes nothing, and an
+  *Update* button that appears only once a check says there is something to take. The old file is
+  kept as `SKILL.md.bak` and the row says so. There is no timer: `skillCheck` is called by a click
+  and by nothing else, which `DownloadedSkillsPanelTests` pins by reading the module.
 - **MCP** lists connected sessions, the configured servers with an enable switch, and the twelve
   presets with the blockers the server computed (`tool:ghidra`, `runtime:uvx`, `server`). A preset
   that is not ready cannot be connected from here, and the reason is in the same row.
@@ -96,7 +101,8 @@ The layer behind both tabs is described in [TOOLKIT.md](TOOLKIT.md); the rule th
 mutation gate on the server side is [ADR 0006](ADR/0006-toolkit-safety.md).
 
 Both tabs read from the controller like every other screen: `loadSkills`, `openSkill`, `loadTools`,
-`installTool`, `loadMcp`, `mcpConnect`, `mcpDisconnect`, `loadMcpTools`, `mcpCall`. The views never
+`installTool`, `loadDownloaded`, `skillCheck`, `skillUpdate`, `skillRemove`, `loadMcp`,
+`mcpConnect`, `mcpDisconnect`, `loadMcpTools`, `mcpCall`. The views never
 call `fetch`, which is what keeps the "one network entry point" rule true after two more screens.
 
 ## How the panel gets its token

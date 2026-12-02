@@ -272,6 +272,18 @@ export function createController({ store, api, i18n, toast }) {
     return skill;
   }
 
+  /* Keep the open document in step after an update: a skill that changed on
+   * disk while the panel was showing the old text would be the one lie this
+   * screen exists to prevent. A re-read is cheap and local. */
+  async function reopenIfOpen(id) {
+    if (state().openSkill !== id) return;
+    try {
+      await openSkill(id);
+    } catch (error) {
+      store.update({ openSkill: null, skillsBody: null });
+    }
+  }
+
   async function loadTools() {
     const answer = await api.request('/api/tools');
     store.update({ tools: answer.tools || [], toolsSummary: answer.summary || {} });
@@ -325,6 +337,28 @@ export function createController({ store, api, i18n, toast }) {
   async function skillRemove(name) {
     return api.request(`/api/skills/downloaded/${encodeURIComponent(name)}`,
       { method: 'DELETE' });
+  }
+
+  /* Checking is a read and only happens on a click: the bridge has no timer
+   * that polls GitHub, and this is the only caller of the check route. */
+  async function skillCheck(name) {
+    const report = await api.request(
+      `/api/skills/downloaded/${encodeURIComponent(name)}/check-updates`);
+    const checks = { ...(state().skillChecks || {}), [name]: report };
+    store.update({ skillChecks: checks });
+    return report;
+  }
+
+  async function skillUpdate(name) {
+    const report = await api.request(
+      `/api/skills/downloaded/${encodeURIComponent(name)}/update`, { method: 'POST' });
+    const checks = { ...(state().skillChecks || {}) };
+    delete checks[name];
+    store.update({ skillChecks: checks });
+    await loadSkills();
+    await loadDownloaded();
+    await reopenIfOpen(name);
+    return report;
   }
 
   async function mcpDisconnect(id) {
@@ -416,7 +450,7 @@ export function createController({ store, api, i18n, toast }) {
     switchTunnel, installCloudflared,
     loadSkills, openSkill, loadTools, installTool,
     loadMcp, mcpConnect, mcpCatalogue, mcpCatalogueAdd, mcpDisconnect, loadMcpTools, mcpCall,
-    skillSources, skillInstall, loadDownloaded, skillRemove,
+    skillSources, skillInstall, loadDownloaded, skillRemove, skillCheck, skillUpdate,
     setUnlocked, toggleSandbox, listFiles, readFile, markDirty, writeFile, runSandbox,
     decide,
   };

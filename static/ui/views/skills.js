@@ -25,6 +25,8 @@ export function createSkills({ store, i18n, controller, toast }) {
   let findInput;
   let findRows;
   let findStatus;
+  let downloadedRows;
+  let downloadedStatus;
 
   const skills = () => store.get().skills || [];
   const tools = () => store.get().tools || [];
@@ -162,6 +164,130 @@ export function createSkills({ store, i18n, controller, toast }) {
     }
   }
 
+  /* Downloaded skills: the ones this machine took from someone else.
+   *
+   * Two buttons, and the difference between them is the whole point. "Check"
+   * reads GitHub and nothing else — it is the only call here that reaches the
+   * network, and it happens because a person pressed it, never on a timer.
+   * "Update" replaces the file, keeps the old one as SKILL.md.bak, and only
+   * appears once a check has said there is something to take.
+   *
+   * The state words are deliberately plain: "current", "update available",
+   * "upstream is broken", "not known". A person reading a list of procedures
+   * they did not write needs to know whether what they have is what upstream
+   * has, and needs to be able to say "not now".
+   */
+  const CHECK_BADGE = {
+    current: 'ready',
+    update: 'partial',
+    broken: 'blocked',
+    unknown: 'blocked',
+  };
+
+  function checkLine(row) {
+    const check = (store.get().skillChecks || {})[row.id];
+    if (!check) return '';
+    if (check.state === 'current') return t('skills.dlCurrent');
+    if (check.state === 'update') return t('skills.dlAvailable');
+    if (check.state === 'broken') return t('skills.dlBroken');
+    return t('skills.dlUnknown');
+  }
+
+  function paintDownloaded() {
+    const state = store.get();
+    fill(downloadedRows, []);
+    const rows = state.downloadedSkills || [];
+    if (!rows.length) {
+      setText(downloadedStatus, t('skills.dlEmpty'));
+      return;
+    }
+    setText(downloadedStatus, t('skills.dlCount', { n: rows.length }));
+    for (const row of rows) {
+      const check = (state.skillChecks || {})[row.id];
+      const children = [
+        el('div', { cls: 'head', children: [
+          el('span', { cls: 'title', text: row.id }),
+          check ? el('span', {
+            cls: 'badge', dataset: { state: CHECK_BADGE[check.state] || 'blocked' },
+            text: checkLine(row),
+          }) : el('span', { cls: 'badge', dataset: { state: 'partial' },
+            text: t('skills.dlUnchecked') }),
+        ] }),
+        el('p', { cls: 'meta mono', text: row.repository
+          ? `${row.repository} · ${row.source_path || ''}` : t('skills.dlNoSource') }),
+      ];
+      if (check && check.reason) children.push(el('p', { cls: 'meta', text: check.reason }));
+      if (row.edited) children.push(el('p', { cls: 'meta', text: t('skills.dlBackup') }));
+
+      const actions = [];
+      const checkButton = el('button', {
+        cls: 'btn', attrs: { type: 'button' }, dataset: { size: 'sm', variant: 'secondary' },
+        text: t('skills.dlCheck'),
+      });
+      checkButton.addEventListener('click', async () => {
+        checkButton.disabled = true;
+        setText(checkButton, t('skills.dlChecking'));
+        try {
+          const report = await controller.skillCheck(row.id);
+          if (report.state === 'update') toast(t('skills.dlFound', { name: row.id }));
+          if (report.state === 'broken') toast(report.reason, 'error');
+        } catch (error) {
+          toast(error.message, 'error');
+        }
+        paintDownloaded();
+      });
+      actions.push(checkButton);
+
+      if (check && check.state === 'update') {
+        const updateButton = el('button', {
+          cls: 'btn', attrs: { type: 'button' }, dataset: { size: 'sm' },
+          text: t('skills.dlUpdate'),
+        });
+        updateButton.addEventListener('click', async () => {
+          updateButton.disabled = true;
+          setText(updateButton, t('skills.dlUpdating'));
+          try {
+            const report = await controller.skillUpdate(row.id);
+            toast(report.changed ? t('skills.dlUpdated', { name: row.id })
+              : t('skills.dlUnchanged', { name: row.id }));
+            paintAll();
+          } catch (error) {
+            toast(error.message, 'error');
+            setText(updateButton, t('skills.dlUpdate'));
+            updateButton.disabled = false;
+          }
+        });
+        actions.push(updateButton);
+      }
+      const removeButton = el('button', {
+        cls: 'btn', attrs: { type: 'button' }, dataset: { size: 'sm', variant: 'secondary' },
+        text: t('skills.dlRemove'),
+      });
+      removeButton.addEventListener('click', async () => {
+        removeButton.disabled = true;
+        try {
+          await controller.skillRemove(row.id);
+          await controller.loadSkills();
+          await controller.loadDownloaded();
+          toast(t('skills.dlRemoved', { name: row.id }));
+        } catch (error) {
+          toast(error.message, 'error');
+          removeButton.disabled = false;
+        }
+        paintAll();
+      });
+      actions.push(removeButton);
+      if (row.repository) {
+        actions.push(el('a', {
+          cls: 'link', attrs: { href: `https://github.com/${row.repository}`,
+            target: '_blank', rel: 'noreferrer' }, text: t('skills.findOpen'),
+        }));
+      }
+      children.push(el('div', { cls: 'actions', children: actions }));
+      downloadedRows.appendChild(el('article', { cls: 'card', children }));
+    }
+  }
+
   /* Sources from GitHub. The panel's job is to show the numbers behind the
    * verdict, not just the verdict: a person who disagrees with "this one" needs
    * to see the stars, the author and the date it came from, and be able to pick
@@ -252,6 +378,7 @@ export function createSkills({ store, i18n, controller, toast }) {
     paintSkills();
     paintBody();
     paintTools();
+    paintDownloaded();
     paintFind();
   }
 
@@ -295,6 +422,15 @@ export function createSkills({ store, i18n, controller, toast }) {
       findStatus,
       findRows,
     ] });
+    downloadedRows = el('div', { cls: 'grid skills', attrs: { id: 'downloadedRows' } });
+    downloadedStatus = el('p', { cls: 'meta', attrs: { id: 'downloadedStatus' } });
+    const downloadedPanel = el('section', { cls: 'panel', attrs: { id: 'skillDownloaded' },
+      children: [
+        el('h3', { text: t('skills.dlTitle') }),
+        el('p', { cls: 'meta', text: t('skills.dlIntro') }),
+        downloadedStatus,
+        downloadedRows,
+      ] });
     toolList = el('div', { cls: 'stack tools', attrs: { id: 'toolList' } });
     bodyPanel = el('section', { cls: 'panel', attrs: { id: 'skillBody', hidden: '' }, children: [
       el('h3', { attrs: { id: 'skillBodyTitle' } }),
@@ -307,11 +443,15 @@ export function createSkills({ store, i18n, controller, toast }) {
      * download, so this view never shows a stale readiness badge. */
     controller.loadSkills().catch((error) => toast(error.message, 'error'));
     controller.loadTools().catch((error) => toast(error.message, 'error'));
+    // Downloaded skills are the ones an update can apply to, so they are read
+    // on open like the catalogue itself — still one GET, no polling.
+    controller.loadDownloaded().catch((error) => toast(error.message, 'error'));
 
     /* The finder sits under the skills it adds to, so a downloaded skill shows
      * up in the same list a moment after the toast. */
     const host = skillList.parentNode;
     if (host) host.insertBefore(findPanel, skillList.nextSibling);
+    if (host) host.insertBefore(downloadedPanel, findPanel);
 
     paintAll();
     return { paints: [paintAll] };

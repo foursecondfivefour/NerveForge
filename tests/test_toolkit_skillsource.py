@@ -332,6 +332,147 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(skillsource.remove("nothing-here"))
 
 
+class UpdateCheckTests(unittest.TestCase):
+    """Checking is a read, updating is a write, and the two stay separate.
+
+    The user asked for "check -> update" by hand, with a hash comparison, and no
+    background traffic. These tests hold that shape: nothing here reaches the
+    network except through `fetch_document`, which is mocked, and nothing is
+    written except by `update`.
+    """
+
+    VALID = "---\nname: example\ndescription: What it does.\n---\n\nProcedure.\n"
+    NEWER = "---\nname: example\ndescription: What it does.\n---\n\nBetter procedure.\n"
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.root = Path(self.dir.name) / "skills"
+        patcher = mock.patch.object(skillsource, "skills_dir", return_value=self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def install(self, text=None, repository="someone/thing"):
+        return skillsource.install(candidate(repository=repository), text or self.VALID)
+
+    def test_an_identical_file_is_current(self):
+        self.install()
+        with mock.patch.object(skillsource, "fetch_document", return_value=self.VALID):
+            report = skillsource.check_updates("example")
+        self.assertEqual(report["state"], "current")
+        self.assertEqual(report["local"], report["remote"])
+        self.assertEqual(report["repository"], "someone/thing")
+
+    def test_a_different_valid_file_is_an_offered_update(self):
+        self.install()
+        with mock.patch.object(skillsource, "fetch_document", return_value=self.NEWER):
+            report = skillsource.check_updates("example")
+        self.assertEqual(report["state"], "update")
+        self.assertNotEqual(report["local"], report["remote"])
+        self.assertTrue(report["fetched_at"])
+
+    def test_checking_writes_nothing(self):
+        self.install()
+        before = (self.root / "example" / "SKILL.md").read_text(encoding="utf-8")
+        with mock.patch.object(skillsource, "fetch_document", return_value=self.NEWER):
+            skillsource.check_updates("example")
+        self.assertEqual(
+            (self.root / "example" / "SKILL.md").read_text(encoding="utf-8"), before)
+        self.assertFalse((self.root / "example" / "SKILL.md.bak").exists())
+
+    def test_an_update_that_would_not_install_is_reported_as_broken(self):
+        self.install()
+        broken = "---\nname: some-other-name\ndescription: Renamed.\n---\n\nBody.\n"
+        with mock.patch.object(skillsource, "fetch_document", return_value=broken):
+            report = skillsource.check_updates("example")
+        self.assertEqual(report["state"], "broken")
+        self.assertIn("not installable", report["reason"])
+
+    def test_github_being_down_is_unknown_not_a_lie(self):
+        self.install()
+        with mock.patch.object(skillsource, "fetch_document",
+                               side_effect=skillsource.SkillSourceError("rate limited")):
+            report = skillsource.check_updates("example")
+        self.assertEqual(report["state"], "unknown")
+        self.assertIn("rate limited", report["reason"])
+
+    def test_a_skill_without_a_recorded_source_says_so(self):
+        self.install()
+        (self.root / "example" / "SOURCE").unlink()
+        report = skillsource.check_updates("example")
+        self.assertEqual(report["state"], "unknown")
+        self.assertIn("no source recorded", report["reason"])
+
+    def test_checking_a_skill_that_is_not_installed_is_an_error(self):
+        with self.assertRaises(skillsource.SkillSourceError):
+            skillsource.check_updates("nothing-here")
+
+    def test_an_unsafe_name_never_reaches_the_filesystem(self):
+        for name in ("../escape", "Bad Name", "", "a/b"):
+            with self.subTest(name=name):
+                with self.assertRaises(skillsource.SkillSourceError):
+                    skillsource.check_updates(name)
+
+    def test_updating_replaces_the_file_and_keeps_one_backup(self):
+        self.install()
+        with mock.patch.object(skillsource, "fetch_document", return_value=self.NEWER):
+            report = skillsource.update("example")
+        self.assertTrue(report["changed"])
+        self.assertIn("Better procedure",
+                      (self.root / "example" / "SKILL.md").read_text(encoding="utf-8"))
+        backup = self.root / "example" / "SKILL.md.bak"
+        self.assertTrue(backup.is_file())
+        self.assertIn("Procedure.", backup.read_text(encoding="utf-8"))
+
+    def test_a_second_update_keeps_the_newest_backup(self):
+        self.install()
+        third = self.NEWER.replace("Better", "Third")
+        with mock.patch.object(skillsource, "fetch_document", return_value=self.NEWER):
+            skillsource.update("example")
+        with mock.patch.object(skillsource, "fetch_document", return_value=third):
+            skillsource.update("example")
+        backups = list((self.root / "example").glob("SKILL.md.bak"))
+        self.assertEqual(len(backups), 1)
+        self.assertIn("Better procedure", backups[0].read_text(encoding="utf-8"))
+
+    def test_updating_to_the_same_file_changes_nothing(self):
+        self.install()
+        with mock.patch.object(skillsource, "fetch_document", return_value=self.VALID):
+            report = skillsource.update("example")
+        self.assertFalse(report["changed"])
+        self.assertFalse((self.root / "example" / "SKILL.md.bak").exists())
+
+    def test_an_update_that_fails_leaves_the_old_file_untouched(self):
+        self.install()
+        broken = "not even front matter"
+        with mock.patch.object(skillsource, "fetch_document", return_value=broken):
+            with self.assertRaises(skillsource.SkillSourceError):
+                skillsource.update("example")
+        self.assertIn("Procedure.",
+                      (self.root / "example" / "SKILL.md").read_text(encoding="utf-8"))
+        self.assertFalse((self.root / "example" / "SKILL.md.bak").exists())
+
+    def test_an_update_fetches_rather_than_trusting_a_cached_check(self):
+        """The file can change between the check and the click."""
+        self.install()
+        with mock.patch.object(skillsource, "fetch_document", return_value=self.NEWER) as fetch:
+            skillsource.check_updates("example")
+            skillsource.update("example")
+        self.assertEqual(fetch.call_count, 2)
+
+    def test_the_digest_is_stable_and_short(self):
+        first = skillsource.document_digest(self.VALID)
+        self.assertEqual(first, skillsource.document_digest(self.VALID))
+        self.assertEqual(len(first), 16)
+        self.assertNotEqual(first, skillsource.document_digest(self.NEWER))
+
+    def test_the_listing_carries_what_the_panel_needs_to_offer_a_check(self):
+        self.install()
+        row = skillsource.installed()[0]
+        self.assertEqual(row["digest"], skillsource.document_digest(self.VALID))
+        self.assertFalse(row["edited"])
+
+
 class WireTests(unittest.TestCase):
     """The GitHub calls, with the network replaced by an answer table."""
 

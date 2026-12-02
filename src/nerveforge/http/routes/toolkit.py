@@ -29,6 +29,12 @@ SKILL_DOC_RE = re.compile(r"^/api/skills/[^/]+/[Ss][Kk][Ii][Ll][Ll]\.md$")
 SKILL_VALIDATE_RE = re.compile(r"^/api/skills/[^/]+/validate$")
 #: A downloaded skill's removal, by exactly the name the spec allows.
 SKILL_DL_RE = re.compile(r"^/api/skills/downloaded/[a-z0-9][a-z0-9-]{0,63}$")
+#: `<id>/check-updates` and `<id>/update` for a downloaded skill. The name
+#: repeats the spec's shape so a path cannot reach the filesystem as anything
+#: but a skill folder.
+SKILL_DL_ACTION_RE = re.compile(
+    r"^/api/skills/downloaded/(?P<name>[a-z0-9][a-z0-9-]{0,63})"
+    r"/(?P<action>check-updates|update)$")
 TOOLS_PATH = "/api/tools"
 MCP_PATH = "/api/mcp"
 PRESETS_PATH = "/api/mcp/presets"
@@ -421,6 +427,49 @@ def get_skills_downloaded(handler, path):
     return handler.send_json({"skills": skillsource.installed()})
 
 
+def _download_name(path: str) -> str:
+    """The skill name out of `/api/skills/downloaded/<name>/<action>`."""
+    parts = path.rstrip("/").split("/")
+    return parts[-2] if len(parts) >= 2 else ""
+
+
+def get_skills_check_updates(handler, path):
+    """Does GitHub have a different file for this skill? Reads, never writes.
+
+    GET because that is what it is: the panel calls it when a person presses
+    "check", and no timer calls it at all. A bridge that polls GitHub while the
+    operator sleeps would be a different product.
+    """
+    name = _download_name(path)
+    try:
+        report = skillsource.check_updates(name)
+    except skillsource.SkillSourceError as exc:
+        raise NotFound(str(exc)) from None
+    return handler.send_json(report)
+
+
+def post_skills_update(handler, path):
+    """Replace one installed skill with what upstream has now.
+
+    The file is fetched and validated again here rather than trusted from the
+    request: a check is not a licence to run an update, and the thing on GitHub
+    may have changed between the two. The old file is kept as `SKILL.md.bak`.
+    """
+    name = _download_name(path)
+    # What gets installed comes from GitHub by way of the recorded source, never
+    # from this body, so there is nothing here to validate: a request may carry
+    # no body at all, and one that does is ignored.
+    try:
+        report = skillsource.update(name)
+    except skillsource.SkillSourceError as exc:
+        # A refused update is the operator's fault to fix or GitHub's to serve,
+        # never a bug in the bridge: 400 says "read this message".
+        raise BadRequest(str(exc)) from None
+    return handler.send_json({**report, "skill": skilldoc.get(name)})
+
+
+
+
 # -- the catalogue -----------------------------------------------------------
 def get_mcp_catalogue(handler, path):
     """Search the public registry. The one route here that reaches the network.
@@ -553,6 +602,10 @@ def register(table: RouteTable, ctx) -> None:
               exact=("/api/skills/downloaded",))
     table.add("skills_downloaded", get_skills_downloaded, methods=("GET",),
               exact=("/api/skills/downloaded",))
+    table.add("skills_check_updates", get_skills_check_updates, methods=("GET",),
+              pattern=SKILL_DL_ACTION_RE)
+    table.add("skills_update", post_skills_update, methods=("POST",),
+              pattern=SKILL_DL_ACTION_RE)
     table.add("skills_downloaded_remove", delete_skills_downloaded, methods=("DELETE", "POST"),
               pattern=SKILL_DL_RE)
     table.add("tools", get_tools, methods=("GET",), exact=(TOOLS_PATH,))
