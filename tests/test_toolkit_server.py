@@ -308,7 +308,8 @@ class InstallerTests(unittest.TestCase):
                                return_value={"tag_name": "v1", "assets": []}):
             with self.assertRaises(tunnel_install.InstallError):
                 installer._resolve(tools.BY_ID["jadx"])
-        with self.assertRaises(installer.ToolInstallError):
+        with mock.patch.object(tools, "_host_system", return_value="linux"), \
+                self.assertRaises(installer.ToolInstallError):
             installer._resolve(tools.BY_ID["yara"])   # no Linux asset
 
     def test_a_payload_without_assets_is_reported(self):
@@ -329,7 +330,8 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(installer.binary_name(tools.BY_ID["jadx"]), "jadx")
 
     def test_status_attaches_a_plan_to_every_row(self):
-        rows = installer.status()
+        with mock.patch.object(tools, "_host_system", return_value="linux"):
+            rows = installer.status()
         self.assertEqual({row["id"] for row in rows}, set(tools.BY_ID))
         self.assertTrue(all("install_plan" in row for row in rows))
 

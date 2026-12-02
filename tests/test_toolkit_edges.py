@@ -414,7 +414,8 @@ class InstallerExtraTests(unittest.TestCase):
 
     def test_a_binary_without_a_binary_name(self):
         spec = tools.ToolSpec(id="weird", label="Weird", category="re")
-        self.assertEqual(installer.binary_name(spec), "weird")
+        expected = "weird" + (".exe" if sys.platform == "win32" else "")
+        self.assertEqual(installer.binary_name(spec), expected)
 
     def test_two_dots_in_the_name_still_yield_a_suffix(self):
         blob = b"x"

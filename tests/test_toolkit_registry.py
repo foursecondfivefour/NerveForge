@@ -42,14 +42,15 @@ class AssetNameTests(unittest.TestCase):
                          "jadx-1.5.7.zip")
 
     def test_yara_has_no_linux_asset_and_says_so(self):
-        self.assertIsNone(tools.github_asset_for(tools.BY_ID["yara"]))
+        self.assertIsNone(tools.github_asset_for(tools.BY_ID["yara"], system="linux"))
         self.assertFalse(tools.BY_ID["yara"].download_available("linux"))
         self.assertTrue(tools.BY_ID["yara"].download_available("windows"))
 
     def test_a_tool_without_assets_is_not_downloadable_anywhere(self):
         for tool_id in ("ghidra", "ida", "sleuthkit", "binaryninja"):
-            with self.subTest(tool=tool_id):
-                self.assertFalse(tools.BY_ID[tool_id].download_available("linux"))
+            for system in ("linux", "windows", "android"):
+                with self.subTest(tool=tool_id, system=system):
+                    self.assertFalse(tools.BY_ID[tool_id].download_available(system))
 
     def test_an_unresolved_version_keeps_the_placeholder(self):
         self.assertIn("{version}", tools.github_asset_for(tools.BY_ID["jadx"]))
