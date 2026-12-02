@@ -114,8 +114,8 @@ def desktop_entry(root: Path, python: str) -> str:
         "Type=Application\n"
         "Name=NerveForge\n"
         "Comment=Start the bridge and its tunnel (Cloudflare or Tailscale)\n"
-        f"Exec={desktop_quote(python)} {desktop_quote(str(root / 'run.py'))}\n"
-        f"Path={root}\n"
+        f"Exec={desktop_quote(python)} {desktop_quote((root / 'run.py').as_posix())}\n"
+        f"Path={root.as_posix()}\n"
         + (f"Icon={icon}\n" if icon.is_file() else "")
         + "Terminal=true\n"
         "Categories=Network;Utility;\n"

@@ -217,7 +217,10 @@ class ShortcutTests(TempHome):
     def test_the_desktop_entry_quotes_paths_with_spaces(self):
         root = Path("/opt/my apps/Neuro")
         entry = apps.desktop_entry(root, "/usr/bin/python3")
-        self.assertIn((root / "run.py").as_posix(), entry)
+        # The entry is a Linux file, so the path inside it is written with
+        # forward slashes whatever produced it — a backslash is an escape in a
+        # .desktop Exec line, not a separator.
+        self.assertIn("/opt/my apps/Neuro/run.py", entry)
         exec_line = next(line for line in entry.splitlines() if line.startswith("Exec="))
         self.assertEqual(exec_line.count('"'), 4, exec_line)
 
@@ -239,8 +242,10 @@ class CommandStepTests(TempHome):
         self.assertIs(step.outcome, Outcome.DONE)
         text = target.read_text(encoding="utf-8")
         self.assertIn("runpy.run_module", text)
-        expected = Path(__file__).resolve().parents[1].as_posix()
-        self.assertIn(expected, text.replace("\\", "/"))
+        # A Python repr of the root, compared as the same repr — str() and
+        # as_posix() disagree about the separator on Windows.
+        root = Path(__file__).resolve().parents[1]
+        self.assertIn(f"ROOT = {str(root)!r}", text)
         if not sys.platform.startswith("win"):
             self.assertTrue(os.access(target, os.X_OK))
 
