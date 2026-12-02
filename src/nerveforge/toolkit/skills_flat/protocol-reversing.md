@@ -1,10 +1,3 @@
----
-id: protocol-reversing
-category: protocol
-tools: [tshark]
-optional: [scapy, strings]
----
-
 # Protocol reversing
 
 A capture is a recording, not a specification. The job is to turn it into a

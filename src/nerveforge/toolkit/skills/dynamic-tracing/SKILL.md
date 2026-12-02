@@ -1,8 +1,12 @@
 ---
-id: dynamic-tracing
-category: re
-tools: [gdb]
-optional: [x64dbg, frida]
+name: dynamic-tracing
+description: "Watch a program do the thing: breakpoints, syscall traces, and what to record while it runs. Use when working on: debugging, runtime."
+license: MIT
+metadata:
+  category: re
+  tags: debugging, runtime
+  tools: gdb
+  optional-tools: x64dbg, frida
 ---
 
 # Dynamic tracing

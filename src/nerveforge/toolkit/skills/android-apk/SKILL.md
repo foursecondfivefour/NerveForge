@@ -1,8 +1,12 @@
 ---
-id: android-apk
-category: mobile
-tools: [jadx]
-optional: [apktool, adb, frida]
+name: android-apk
+description: "Unpack an APK, read the manifest and smali, hook the parts that only work on a device. Use when working on: mobile, android, apk."
+license: MIT
+metadata:
+  category: mobile
+  tags: mobile, android, apk
+  tools: jadx
+  optional-tools: apktool, adb, frida
 ---
 
 # Android APK analysis

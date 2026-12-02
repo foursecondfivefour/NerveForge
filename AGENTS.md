@@ -132,6 +132,12 @@ say what is missing instead. `GET /api/tools/plan?id=<tool>` says whether a one-
 exists; if it does, tell the user to press it (or run
 `python3 -m nerveforge.toolkit --install <tool>`), and do not try to install anything yourself.
 
+Skills are standard `SKILL.md` files (`skills/<id>/SKILL.md`), so they also work outside this
+bridge: `GET /api/skills/<id>/SKILL.md` returns the same file as `text/markdown` with generated
+front matter, and `GET /api/skills/bundle` returns all of them for writing into
+`.agents/skills/`. Do not hand the `body` field to another agent when the file is what it needs —
+the file carries `name`, `description` and the tool list in the shape a client reads.
+
 ### Step 6 — use an MCP server, if one is configured
 
 `GET /api/mcp` lists sessions and `GET /api/mcp/presets` names what blocks each bridge. Call a tool

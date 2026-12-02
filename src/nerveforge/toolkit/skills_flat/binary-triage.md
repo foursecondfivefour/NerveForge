@@ -1,10 +1,3 @@
----
-id: binary-triage
-category: re
-tools: [strings, objdump]
-optional: [binwalk, yara, lief, capstone]
----
-
 # Binary triage
 
 The first ten minutes decide whether the next two hours are wasted. Do not open

@@ -38,6 +38,14 @@ nerveforge = "nerveforge.tunnel:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+# Skills are data, not code: `skills/<name>/SKILL.md` ships with the package so
+# an installed bridge has the same procedures, and the same exportable files,
+# as a repository checkout. Without this the catalogue would list twelve skills
+# whose bodies degrade to one-line summaries.
+[tool.setuptools.package-data]
+nerveforge = ["toolkit/skills/*/SKILL.md", "toolkit/skills_flat/*.md", "toolkit/skills/*/*",
+              "toolkit/skills/*/*/*"]
+
 [tool.setuptools.dynamic]
 version = {attr = "nerveforge._version.__version__"}
 

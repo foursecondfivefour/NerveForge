@@ -1,4 +1,4 @@
-# NerveForge 8.3.0 ⚡ Arena.ai ↔ PC & Android Bridge
+# NerveForge 8.4.0 ⚡ Arena.ai ↔ PC & Android Bridge
 
 ![NerveForge — Build boldly. Ship cleverly.](../../assets/nerveforge-lockup.png)
 
@@ -119,6 +119,11 @@ python3 -m nerveforge.tunnel.cli --install-cloudflared
 агент, прочитавший `read_skill`, не начнёт процедуру, которую не сможет докончить. В
 чистом контейнере три готовы, один лечится одним нажатием и восемь заблокированы; это честный
 ответ, а не ошибка.
+
+Каждый скилл — это стандартный `SKILL.md` в `skills/<name>/`, в раскладке Agent Skills, которую
+читают Claude Code, Cursor, Codex и Copilot, поэтому `GET /api/skills/<id>/SKILL.md` отдаёт ту же
+процедуру другому агенту файлом, который можно положить в `.agents/skills/`. Вердикт остаётся
+здесь, потому что только эта машина знает, что на ней установлено.
 
 **Инструменты** (`GET /api/tools`). 24 записи по реверсу, отладке, мобильным платформам,
 форензике и сети, у каждой — релизный ассет, который понадобится при скачивании. Кнопка
@@ -255,6 +260,7 @@ python3 -m nerveforge.toolkit --serve --allow-write # плюс workspace_write �
 | Метод / Эндпоинт | Заголовки | Описание |
 | :--- | :--- | :--- |
 | `GET /api/skills`, `GET /api/skills/<id>` | `Bearer <token>` | Каталог скиллов со статусом `ready`/`partial`/`blocked` и тело одного скилла |
+| `GET /api/skills/<id>/SKILL.md`, `/bundle` | `Bearer <token>` | Переносимые файлы Agent Skills со сгенерированным front matter |
 | `GET /api/tools` | `Bearer <token>` | Каталог инструментов: что установлено, чего нет, что можно скачать |
 | `POST /api/tools/install` | `Bearer <token>` | `{"id": "jadx"}` — скачать, сверить SHA-256, распаковать в data dir; `201` |
 | `GET /api/tools/plan?id=` | `Bearer <token>` | Что именно будет скачано и откуда |
@@ -263,7 +269,7 @@ python3 -m nerveforge.toolkit --serve --allow-write # плюс workspace_write �
 | `POST /api/mcp/connect`, `/call`, `/disconnect` | `Bearer <token>` | Работа с MCP-сервером; изменения требуют `allow_mutating` |
 | `GET /api/mcp/server/tools` | `Bearer <token>` | Этот мост как MCP-сервер: девять инструментов, запись и запуск помечены |
 
-Справочник покрывает все 63 маршрута; [docs/API.md](../../docs/API.md) генерируется из таблицы, поэтому разойтись с кодом не может.
+Справочник покрывает все 66 маршрутов; [docs/API.md](../../docs/API.md) генерируется из таблицы, поэтому разойтись с кодом не может.
 
 Полный allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; свои расширения — `NERVEFORGE_PUBLIC_UPLOAD_EXTRA`. Подробнее: [docs/PUBLIC_UPLOAD.md](../../docs/PUBLIC_UPLOAD.md).
 
@@ -271,10 +277,10 @@ python3 -m nerveforge.toolkit --serve --allow-write # плюс workspace_write �
 
 ## 🧪 Тестирование и качество кода
 
-Репозиторий покрыт полным набором из **1680 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
+Репозиторий покрыт полным набором из **1698 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
 
 ```bash
-# Запуск 1680 unit-тестов
+# Запуск 1698 unit-тестов
 python3 -m unittest discover -s tests -v
 
 # Проверка байткода Python
@@ -341,7 +347,7 @@ nerveforge/
 │   ├── uzhas_manager.py          # Универсальный запуск команд в любой оболочке
 │   └── workspace_manager.py      # Файловые операции, песочница bwrap, публичные загрузки
 ├── static/                       # Ассеты веб-панели (HTML, CSS, JS)
-├── tests/                        # Набор unit-тестов (1680 тестов)
+├── tests/                        # Набор unit-тестов (1698 тестов)
 ├── pyproject.toml                # Стандарт сборки PEP 517/518
 ├── run.py                        # Точка входа для запуска на месте
 ├── setup.sh                      # Установщик для Linux Mint / Ubuntu

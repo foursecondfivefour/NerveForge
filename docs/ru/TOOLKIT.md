@@ -10,7 +10,7 @@
 
 | Термин | Что это | Где лежит |
 |---|---|---|
-| **Скилл** | Написанная процедура плюс объявленный список инструментов | `src/nerveforge/toolkit/skills/*.md` |
+| **Скилл** | Написанная процедура плюс объявленный список инструментов | `src/nerveforge/toolkit/skills/<id>/SKILL.md` |
 | **Инструмент** | Внешняя программа или Python-модуль с именем релизного ассета | `src/nerveforge/toolkit/tools.py` |
 | **MCP-сервер** | Чужой сервер инструментов, с которым говорят по JSON-RPC | `src/nerveforge/toolkit/registry.py` |
 
@@ -22,26 +22,31 @@
 
 ## Скиллы
 
-Скилл — это Markdown-файл, имя которого и есть id (`binary-triage.md`). Метаданные живут в
-каталоге (`skillcatalog.CATALOGUE`), а файл — это текст, и тест сверяет одно с другим. Начало
-`binary-triage.md`:
+Скилл — это папка, имя которой и есть id, с файлом `SKILL.md`
+(`skills/binary-triage/SKILL.md`) — раскладка стандарта **Agent Skills**, которую читают Claude
+Code, Cursor, Codex, Copilot и другие клиенты [agentskills.io](https://agentskills.io). Список
+инструментов живёт в каталоге (`skillcatalog.CATALOGUE`), а файл — это YAML в начале и текст
+дальше, и тесты сверяют друг с другом всё три. Начало `binary-triage/SKILL.md`:
 
 ```
 ---
-id: binary-triage
-category: re
-tools: [strings, objdump]
-optional: [binwalk, yara, lief, capstone]
+name: binary-triage
+description: "First ten minutes with an unknown file: what it is, what it links, whether it is packed. Use when working on: reversing, triage, static."
+license: MIT
+metadata:
+  category: re
+  tags: reversing, triage, static
+  tools: strings, objdump
+  optional-tools: binwalk, yara, lief, capstone
 ---
-
-# Binary triage
-
-The first ten minutes decide whether the next two hours are wasted. ...
 ```
 
-Тело написано для агента, в повелительном наклонении, с командами, которые он реально
-набрал бы. Список `tools` — это контракт: `GET /api/skills` сверяет каждое имя с тем,
-что установлено здесь, и сообщает одно из трёх состояний.
+Два поля здесь из стандарта: `name` обязан совпадать с папкой и быть в нижнем регистре, а
+`description` — единственное, что другой агент прочитает до того, как решит открыть файл.
+Остальное лежит в `metadata`, куда спецификация кладёт всё, что клиент не интерпретирует:
+`category`, `tags` и список `tools`, который является контрактом уже этого моста:
+`GET /api/skills` сверяет каждое имя с тем, что установлено здесь, и сообщает одно из трёх
+состояний.
 
 | Состояние | Значение | Что делать агенту |
 |---|---|---|
@@ -66,7 +71,7 @@ The first ten minutes decide whether the next two hours are wasted. ...
 | `malware-static` | malware | strings | yara, binwalk, exiftool, ghidra | Индикаторы, ничего не запуская |
 | `protocol-reversing` | protocol | tshark | scapy, strings | Восстановить формат по перехваченному трафику |
 | `android-apk` | mobile | jadx | apktool, adb, frida | Манифест, разрешения, Java из APK |
-| `firmware-iOT` | forensics | binwalk | strings, ghidra, sleuthkit | Распаковать образ, найти корневую ФС |
+| `firmware-iot` | forensics | binwalk | strings, ghidra, sleuthkit | Распаковать образ, найти корневую ФС |
 | `disk-forensics` | forensics | sleuthkit | plaso, exiftool | Разделы, удалённые файлы, карвинг |
 | `memory-forensics` | forensics | volatility3 | yara | Процессы, соединения, внедрённый код из дампа |
 | `yara-authoring` | forensics | yara | strings | Превратить индикаторы в правило, которое можно прогнать снова |
@@ -79,6 +84,27 @@ The first ten minutes decide whether the next two hours are wasted. ...
 Добавить скилл — это один файл и одна запись в `skillcatalog.CATALOGUE`; тест
 проверяет, что каждый объявленный инструмент есть в каталоге, а каждый файл
 существует и не пуст.
+
+### Как забрать скилл с собой
+
+Смысл следования стандарту в том, что файл принадлежит не только нам. Скилл можно отдать
+другому агенту как есть:
+
+| Маршрут | Отдаёт | Для чего |
+|---|---|---|
+| `GET /api/skills/<id>` | JSON с `body` (процедура) и вердиктом | Собственные экраны моста |
+| `GET /api/skills/<id>/SKILL.md` | `text/markdown`, полный файл стандарта | Положить в `.agents/skills/<id>/` |
+| `GET /api/skills/bundle` | Все скиллы как `{path, content}` и версию | Установить все сразу |
+| `GET /api/skills/<id>/validate` | `{valid, problems}` по правилам спецификации | Перед публикацией |
+
+`/skill.md` в нижнем регистре отвечает тем же, что и `/SKILL.md`: имя файла — конвенция, и агент,
+держащий одно написание, не должен выяснять, что существует ещё и другое. Front matter
+генерируется `skillcatalog.front_matter()`, а не вписан в файлы, поэтому в копии остаётся версия
+моста, её выпустившего, и две репрезентации не могут разойтись в списке инструментов.
+
+Вердикт уходит с файлом лишь настолько, насколько хватает `metadata.tools`: другой клиент его
+прочитает, но не сможет проверить, потому что не знает, что установлено на этой машине. Эта
+проверка остаётся здесь, где ответ настоящий.
 
 ---
 

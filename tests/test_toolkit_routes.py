@@ -40,6 +40,15 @@ class FakeHandler:
         self.payload = obj
         return obj
 
+    def send_bytes(self, data, content_type, status=200, extra_headers=None):
+        # The skill export answers Markdown, so the double has to carry bytes
+        # and a content type the way the real handler does.
+        self.status = status
+        self.raw = data
+        self.content_type = content_type
+        self.payload = data.decode("utf-8") if isinstance(data, bytes) else data
+        return self.payload
+
 
 class FakeService:
     def __init__(self):
@@ -98,6 +107,105 @@ def app_with(service=None):
     app = mock.MagicMock()
     app.mcp = service if service is not None else FakeService()
     return app
+
+
+class SkillRouteWiringTests(unittest.TestCase):
+    """The real route table, because a mocked one would have hidden the bug.
+
+    `skills_one` is registered with the prefix `/api/skills/`, and a prefix
+    cannot say where a path ends: before the router learned to prefer the more
+    specific rule, `/api/skills/bundle` was answered by the handler for one
+    skill, with `bundle` as its id.
+    """
+
+    def table(self):
+        from nerveforge.http.app import build_routes_only
+
+        return build_routes_only()
+
+    def test_each_skill_path_reaches_its_own_handler(self):
+        table = self.table()
+        expected = {
+            "/api/skills": "skills",
+            "/api/skills/binary-triage": "skills_one",
+            "/api/skills/binary-triage/SKILL.md": "skills_document",
+            "/api/skills/binary-triage/skill.md": "skills_document",
+            "/api/skills/bundle": "skills_bundle",
+            "/api/skills/binary-triage/validate": "skills_validate",
+        }
+        for path, name in expected.items():
+            with self.subTest(path=path):
+                route = table.resolve(path, "GET")
+                self.assertIsNotNone(route, path)
+                self.assertEqual(route.name, name)
+
+    def test_a_path_that_only_looks_like_a_skill_does_not_resolve_to_one(self):
+        table = self.table()
+        for path in ("/api/skills/a/b/SKILL.md", "/api/skills/a/b/c"):
+            with self.subTest(path=path):
+                # It falls through to `skills_one`, which refuses an id with a
+                # slash in it: the route says "some skill", the handler says
+                # "not this one".
+                route = table.resolve(path, "GET")
+                self.assertEqual(route.name, "skills_one", path)
+                with self.assertRaises(NotFound):
+                    routes.get_skill(FakeHandler(app=app_with(), path=path), path)
+
+    def test_a_skill_document_route_never_matches_two_segments(self):
+        self.assertIsNone(routes.SKILL_DOC_RE.match("/api/skills/a/b/SKILL.md"))
+        self.assertIsNone(routes.SKILL_VALIDATE_RE.match("/api/skills/a/b/validate"))
+        self.assertIsNotNone(routes.SKILL_DOC_RE.match("/api/skills/a/SKILL.md"))
+
+
+class SkillDocumentTests(unittest.TestCase):
+    """The portable `SKILL.md`: what another agent client would actually read."""
+
+    def test_the_document_route_answers_markdown(self):
+        handler = FakeHandler(app=app_with(), path="/api/skills/binary-triage/SKILL.md")
+        routes.get_skill_document(handler, handler.path)
+        self.assertEqual(handler.content_type, "text/markdown; charset=utf-8")
+        self.assertTrue(handler.payload.startswith("---\nname: binary-triage\n"))
+        self.assertIn("  version: ", handler.payload)
+
+    def test_both_spellings_of_the_suffix_work(self):
+        for suffix in ("SKILL.md", "skill.md"):
+            with self.subTest(suffix=suffix):
+                path = f"/api/skills/yara-authoring/{suffix}"
+                handler = FakeHandler(app=app_with(), path=path)
+                routes.get_skill_document(handler, path)
+                self.assertIn("name: yara-authoring", handler.payload)
+
+    def test_an_unknown_skill_is_a_404(self):
+        for path in ("/api/skills/nope/SKILL.md", "/api/skills/a/b/SKILL.md",
+                     "/api/skills//SKILL.md"):
+            with self.subTest(path=path):
+                with self.assertRaises(NotFound):
+                    routes.get_skill_document(FakeHandler(app=app_with(), path=path), path)
+
+    def test_the_bundle_carries_every_skill_once(self):
+        handler = FakeHandler(app=app_with())
+        routes.get_skills_bundle(handler, "/api/skills/bundle")
+        rows = handler.payload["skills"]
+        self.assertEqual(len(rows), 12)
+        self.assertEqual(len({row["id"] for row in rows}), 12)
+        for row in rows:
+            self.assertTrue(row["path"].endswith("/SKILL.md"))
+            self.assertTrue(row["content"].startswith("---\nname: "))
+
+    def test_validation_names_the_problem_or_says_it_is_fine(self):
+        ok = FakeHandler(app=app_with(), path="/api/skills/binary-triage/validate")
+        routes.get_skill_validate(ok, ok.path)
+        self.assertTrue(ok.payload["valid"])
+        self.assertEqual(ok.payload["problems"], [])
+        with self.assertRaises(NotFound):
+            routes.get_skill_validate(FakeHandler(app=app_with(), path="/api/skills/x/validate"),
+                                      "/api/skills/x/validate")
+
+    def test_a_skill_body_does_not_repeat_its_metadata(self):
+        handler = FakeHandler(app=app_with(), path="/api/skills/binary-triage")
+        routes.get_skill(handler, handler.path)
+        self.assertFalse(handler.payload["body"].lstrip().startswith("---"))
+        self.assertEqual(handler.payload["name"], "binary-triage")
 
 
 class SkillsRouteTests(unittest.TestCase):
@@ -493,8 +601,7 @@ class DocumentationTests(unittest.TestCase):
         """The sample in the guide must be copyable, not a plausible invention."""
         from nerveforge.toolkit import skillcatalog
 
-        real = (skillcatalog.SKILLS_DIR / "binary-triage.md").read_text(encoding="utf-8")
-        head = real.split("---", 2)[1].strip()
+        head = skillcatalog.front_matter(skillcatalog.BY_ID["binary-triage"]).split("---", 2)[1].strip()
         for path in (ROOT / "docs" / "TOOLKIT.md", ROOT / "docs" / "ru" / "TOOLKIT.md"):
             with self.subTest(document=path.name):
                 text = path.read_text(encoding="utf-8")
@@ -512,10 +619,12 @@ class RouteRegistrationTests(unittest.TestCase):
         table = mock.Mock()
         routes.register(table, mock.Mock())
         names = {call.args[0] for call in table.add.call_args_list}
-        self.assertTrue({"skills", "skills_one", "tools", "tool_install",
+        self.assertTrue({"skills", "skills_one", "skills_document", "skills_bundle",
+                         "skills_validate", "tools", "tool_install",
                          "mcp_status", "mcp_call", "mcp_server_call"} <= names)
         for call in table.add.call_args_list:
-            self.assertTrue(call.kwargs.get("exact") or call.kwargs.get("prefixes"))
+            self.assertTrue(call.kwargs.get("exact") or call.kwargs.get("prefixes")
+                            or call.kwargs.get("pattern"), call.args[0])
 
 
 if __name__ == "__main__":

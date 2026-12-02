@@ -1,8 +1,12 @@
 ---
-id: function-recovery
-category: re
-tools: [ghidra]
-optional: [radare2, ida, binaryninja, capstone]
+name: function-recovery
+description: "Rebuild a function map from a stripped binary, then name things until the code reads. Use when working on: reversing, decompiler, symbols."
+license: MIT
+metadata:
+  category: re
+  tags: reversing, decompiler, symbols
+  tools: ghidra
+  optional-tools: radare2, ida, binaryninja, capstone
 ---
 
 # Function and symbol recovery

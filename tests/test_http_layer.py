@@ -15,6 +15,34 @@ from nerveforge.service.state import ReceiverState
 
 
 class RouteTableTests(unittest.TestCase):
+    def test_a_specific_route_wins_over_a_prefix_that_also_covers_it(self):
+        """`/api/skills/*` must not swallow `/api/skills/bundle`.
+
+        A prefix cannot say where a path ends, so registration order decided
+        this before — and a route added underneath an existing prefix silently
+        went to the wrong handler.
+        """
+        import re
+
+        table = RouteTable()
+        table.add("one", lambda h, p: "one", methods=("GET",), prefixes=("/api/skills/",))
+        table.add("bundle", lambda h, p: "bundle", methods=("GET",), exact=("/api/skills/bundle",))
+        table.add("doc", lambda h, p: "doc", methods=("GET",),
+                  pattern=re.compile(r"^/api/skills/[^/]+/SKILL\.md$"))
+        self.assertEqual(table.resolve("/api/skills/binary-triage").name, "one")
+        self.assertEqual(table.resolve("/api/skills/bundle", "GET").name, "bundle")
+        self.assertEqual(table.resolve("/api/skills/binary-triage/SKILL.md", "GET").name, "doc")
+
+    def test_a_pattern_with_the_wrong_method_still_beats_a_prefix(self):
+        """405 for the right resource, not 200 from the wrong handler."""
+        import re
+
+        table = RouteTable()
+        table.add("one", lambda h, p: None, methods=("GET",), prefixes=("/api/skills/",))
+        table.add("doc", lambda h, p: None, methods=("GET",),
+                  pattern=re.compile(r"^/api/skills/[^/]+/SKILL\.md$"))
+        self.assertEqual(table.resolve("/api/skills/x/SKILL.md", "POST").name, "doc")
+
     def test_exact_prefix_and_pattern_matching(self):
         table = RouteTable()
         table.add("a", lambda h, p: None, methods=("GET",), exact=("/api/a",))

@@ -1,8 +1,12 @@
 ---
-id: firmware-iOT
-category: forensics
-tools: [binwalk]
-optional: [strings, ghidra, sleuthkit]
+name: firmware-iot
+description: "Find the filesystem inside a firmware blob, then the interesting binaries inside that. Use when working on: firmware, iot, embedded."
+license: MIT
+metadata:
+  category: forensics
+  tags: firmware, iot, embedded
+  tools: binwalk
+  optional-tools: strings, ghidra, sleuthkit
 ---
 
 # Firmware and embedded images

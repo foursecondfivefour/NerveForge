@@ -37,14 +37,48 @@ class RouteTable:
         return route
 
     def resolve(self, path: str, method: str | None = None) -> Route | None:
-        path_match = None
-        for route in self.routes:
-            if not route.matches(path):
+        """The most specific route for this path, in three passes.
+
+        Exact paths come before patterns, and patterns before prefixes, because
+        a prefix is the only rule that cannot say where a path ends:
+        `/api/skills/*` matches `/api/skills/bundle`. Registration order used to
+        decide that, which worked only for as long as nobody added a route
+        underneath an existing prefix — and then it failed silently, sending a
+        request for one resource to a handler for another. The passes keep the
+        old behaviour for everything that was unambiguous and give the specific
+        rule the right to exist.
+        """
+        prefix_match = None
+        for group in (self._exact, self._pattern, self._prefix):
+            path_match = None
+            for route in group:
+                if not route.matches(path):
+                    continue
+                if method is None or method in route.methods:
+                    return route
+                path_match = path_match or route
+            if group is self._prefix:
+                prefix_match = path_match
                 continue
-            if method is None or method in route.methods:
-                return route
-            path_match = path_match or route
-        return path_match
+            if path_match is not None:
+                # A pattern that matches the path but not the method still
+                # beats a prefix: the caller asked for this resource and used
+                # the wrong verb, which is a 405, not somebody else's handler.
+                return path_match
+        return prefix_match
+
+    @property
+    def _exact(self) -> list[Route]:
+        return [route for route in self.routes if route.exact]
+
+    @property
+    def _pattern(self) -> list[Route]:
+        return [route for route in self.routes if route.pattern]
+
+    @property
+    def _prefix(self) -> list[Route]:
+        return [route for route in self.routes
+                if route.prefixes and not route.exact and not route.pattern]
 
     def names(self) -> list[str]:
         return [route.name for route in self.routes]
