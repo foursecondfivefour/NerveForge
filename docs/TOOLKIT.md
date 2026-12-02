@@ -108,6 +108,31 @@ it writes `<data>/skills/<name>/SKILL.md`, outside the package, so `pip install 
 not replace it and an uninstall does not take the operator's skills with it. A removed one is
 gone with `DELETE /api/skills/downloaded/<name>`, which refuses a skill that ships here.
 
+### Keeping a downloaded skill current
+
+A downloaded skill is a copy of a file someone else owns, and that file changes. Two routes and
+one rule:
+
+| Route | Effect |
+|---|---|
+| `GET /api/skills/downloaded/<name>/check-updates` | Compares the local file with the one it came from, by SHA-256. Reads only. |
+| `POST /api/skills/downloaded/<name>/update` | Fetches again, validates, replaces. Keeps the previous file as `SKILL.md.bak`. |
+
+**Nothing checks on a timer.** The bridge reaches GitHub when a person presses *Check*, and at no
+other time: a receiver that polls a third party while the operator sleeps is a different product.
+The check answers one of four states, and each one is a decision the operator can act on:
+
+- `current` — the same bytes as upstream;
+- `update` — upstream has a different file that would install;
+- `broken` — upstream changed but the new file would not install (a renamed `name`, no
+  `description`). Staying on the old version is the right answer and the reason is shown;
+- `unknown` — no `SOURCE` was recorded, or GitHub could not be reached. The message says which.
+
+A file is compared by content, never by a version number, because a skill has none. The update
+re-fetches rather than reusing the check: the file can change between the two, and a check is not
+a licence to write. The old copy is kept for one generation — a procedure may be something a
+person edited by hand, and dropping that edit silently is a small data loss.
+
 The ranking (`toolkit/skillrank.py`) is deliberately explainable, because the interesting part
 is disagreeing with it. Three things are weighed:
 

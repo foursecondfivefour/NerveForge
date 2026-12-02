@@ -192,6 +192,26 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
                                               "star count and date recorded at install time.",
                          "Скачанные скиллы", "Что установлено с GitHub, с репозиторием, числом звёзд "
                                             "и датой, записанными при установке."),
+    "skills_check_updates": ("Check a downloaded skill for updates",
+                             "Compares `<data>/skills/<name>/SKILL.md` with the file it came from, "
+                             "by SHA-256. Changes nothing and is called only when a person asks: "
+                             "there is no background check. Answers `current`, `update`, `broken` "
+                             "(upstream changed but would not install) or `unknown` (no source, or "
+                             "GitHub unreachable).",
+                             "Проверить скачанный скилл на обновление",
+                             "Сравнивает `<data>/skills/<name>/SKILL.md` с файлом, из которого он "
+                             "взят, по SHA-256. Ничего не меняет и вызывается только по нажатию: "
+                             "фоновых проверок нет. Отвечает `current`, `update`, `broken` (на GitHub "
+                             "изменение, которое не установится) или `unknown` (нет источника или "
+                             "GitHub недоступен)."),
+    "skills_update": ("Update a downloaded skill",
+                      "Fetches the file from GitHub again, validates it and replaces the local copy, "
+                      "keeping the previous one as `SKILL.md.bak`. A refused update leaves the "
+                      "working file untouched.",
+                      "Обновить скачанный скилл",
+                      "Заново читает файл с GitHub, проверяет его и заменяет локальную копию, "
+                      "сохраняя прежнюю как `SKILL.md.bak`. Отклонённое обновление оставляет "
+                      "рабочий файл нетронутым."),
     "skills_downloaded_remove": ("Remove a downloaded skill", "Deletes `<data>/skills/<name>/`. A skill "
                                                              "that ships with the bridge is never removed "
                                                              "this way.",
@@ -354,6 +374,7 @@ SECTIONS = (
     ("Skills and tools", "Навыки и инструменты",
      ("skills", "skills_one", "skills_document", "skills_bundle", "skills_validate",
       "skills_sources", "skills_download", "skills_downloaded", "skills_downloaded_remove",
+      "skills_check_updates", "skills_update",
       "tools", "tool_plan", "tool_install")),
     ("MCP client", "MCP-клиент", ("mcp_status", "mcp_presets", "mcp_docs", "mcp_docs_call",
                                  "mcp_connect", "mcp_disconnect", "mcp_tools", "mcp_call",

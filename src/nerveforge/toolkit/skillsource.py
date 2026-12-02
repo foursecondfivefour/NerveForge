@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import base64
 import dataclasses
+import hashlib
 import json
 import os
 import urllib.error
@@ -373,6 +374,167 @@ def check_document(text: str, *, expected_name: str) -> tuple[str, str]:
     return text, ""
 
 
+def document_digest(text: str) -> str:
+    """A short, stable fingerprint of a skill file.
+
+    SHA-256 of the bytes as written, so the same file gives the same answer
+    whether it came from GitHub a second ago or from disk a month ago. Sixteen
+    hex characters: long enough that two procedures colliding is not something
+    to think about, short enough to read out loud.
+    """
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _read_origin(folder: Path) -> dict[str, str]:
+    source = folder / "SOURCE"
+    origin: dict[str, str] = {}
+    if not source.is_file():
+        return origin
+    lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
+    # The first two lines are the bare repository and path, written that way so
+    # a person can read the file without knowing the format.
+    if lines:
+        origin["repository"] = lines[0].strip()
+    if len(lines) > 1:
+        origin["path"] = lines[1].strip()
+    for line in lines[2:]:
+        key, separator, value = line.partition("=")
+        if separator:
+            origin[key.strip()] = value.strip()
+    return origin
+
+
+def check_updates(name: str) -> dict:
+    """Compare one installed skill with the file it came from. No writes.
+
+    Nothing here changes the machine and nothing here is called on its own: the
+    panel asks when a person presses the button. That is deliberate — a bridge
+    that reaches GitHub on a timer is a bridge that phones home while the
+    operator is asleep, and this one does not.
+
+    The answer is one of four states, and each one says what to do next:
+
+    * ``current`` — the same bytes as upstream; nothing to do;
+    * ``update`` — upstream has a different, *valid* file; the panel can offer
+      the update, and nothing is replaced until it is accepted;
+    * ``broken`` — upstream changed but the new file would not install (a bad
+      name, no description); staying on the old version is the right answer,
+      and the reason is shown;
+    * ``unknown`` — no `SOURCE`, or GitHub could not be reached.
+
+    A file is compared by content, never by a version number: a skill has no
+    version, and a commit date says when someone edited, not what changed.
+    """
+    from . import skillcatalog
+
+    if not skillcatalog.name_is_valid(name):
+        raise SkillSourceError(f"{name!r} is not a valid skill name")
+    folder = skills_dir() / name
+    local_file = folder / "SKILL.md"
+    if not local_file.is_file():
+        raise SkillSourceError(f"no installed skill named {name}")
+    local_text = local_file.read_text(encoding="utf-8", errors="replace")
+    origin = _read_origin(folder)
+    repository, path = origin.get("repository", ""), origin.get("path", "")
+    result = {"id": name, "repository": repository, "path": path,
+              "state": "unknown", "reason": "", "local": document_digest(local_text),
+              "remote": "", "fetched_at": ""}
+    if not repository or not path:
+        result["reason"] = "no source recorded; reinstall it from the finder to start tracking"
+        return result
+
+    candidate = skillrank.Candidate(repository=repository, path=path,
+                                    repo_stars=_int(origin.get("stars")),
+                                    author_stars=_int(origin.get("author_stars")),
+                                    pushed_at=origin.get("pushed_at", ""))
+    try:
+        remote_text = fetch_document(candidate)
+    except SkillSourceError as exc:
+        result["reason"] = f"GitHub could not be read: {exc}"
+        return result
+    result["remote"] = document_digest(remote_text)
+    result["fetched_at"] = _now_iso()
+    if result["remote"] == result["local"]:
+        result["state"] = "current"
+        return result
+
+    clean, why = check_document(remote_text, expected_name=name)
+    if why:
+        result["state"] = "broken"
+        result["reason"] = f"the newer file upstream is not installable: {why}"
+        return result
+    result["state"] = "update"
+    result["reason"] = (f"{repository} has a different file now; "
+                        "the local copy is unchanged until you update it")
+    return result
+
+
+def update(name: str) -> dict:
+    """Replace one installed skill with the current upstream file.
+
+    Fetched and validated again here, not reused from `check_updates`: the file
+    on GitHub can change between the check and the click, and a check that
+    authorises an update is exactly the kind of permission that is worth
+    re-earning.
+
+    The old file is kept as `SKILL.md.bak` — one generation, not a history —
+    because a procedure is a thing a person may have edited by hand, and an
+    update that silently discards that edit is a small, annoying data loss.
+    """
+    from . import skillcatalog
+
+    if not skillcatalog.name_is_valid(name):
+        raise SkillSourceError(f"{name!r} is not a valid skill name")
+    folder = skills_dir() / name
+    local_file = folder / "SKILL.md"
+    if not local_file.is_file():
+        raise SkillSourceError(f"no installed skill named {name}")
+    origin = _read_origin(folder)
+    repository, path = origin.get("repository", ""), origin.get("path", "")
+    if not repository or not path:
+        raise SkillSourceError(f"{name} has no recorded source to update from")
+
+    candidate = skillrank.Candidate(repository=repository, path=path,
+                                    repo_stars=_int(origin.get("stars")),
+                                    author_stars=_int(origin.get("author_stars")),
+                                    pushed_at=origin.get("pushed_at", ""))
+    remote_text = fetch_document(candidate)
+    before = document_digest(local_file.read_text(encoding="utf-8", errors="replace"))
+    after = document_digest(remote_text)
+    if before == after:
+        return {"ok": True, "id": name, "changed": False,
+                "reason": "already up to date", "digest": after}
+
+    # install() validates the name and the front matter and writes atomically.
+    backup = folder / "SKILL.md.bak"
+    if backup.exists():
+        backup.unlink()
+    os.replace(local_file, backup)
+    try:
+        report = install(candidate, remote_text)
+    except SkillSourceError:
+        # Put the working version back: a refused update must leave the skill
+        # exactly as it was, not missing.
+        os.replace(backup, local_file)
+        raise
+    return {"ok": True, "id": name, "changed": True, "digest": after,
+            "before": before, "repository": repository, "path": path,
+            "backup": str(backup), **report}
+
+
+def _int(value: str | None) -> int:
+    try:
+        return int(str(value or "").strip() or 0)
+    except ValueError:
+        return 0
+
+
+def _now_iso() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
 def install(candidate: skillrank.Candidate, text: str) -> dict:
     """Write one validated skill under `<data>/skills/<name>/`, atomically.
 
@@ -419,26 +581,16 @@ def installed() -> list[dict]:
         file = folder / "SKILL.md"
         if not folder.is_dir() or not file.is_file():
             continue
-        source = folder / "SOURCE"
-        origin: dict[str, str] = {}
-        if source.is_file():
-            lines = source.read_text(encoding="utf-8", errors="replace").splitlines()
-            # The first two lines are the bare repository and path, written that
-            # way so a person can read the file without knowing the format.
-            if lines:
-                origin["repository"] = lines[0].strip()
-            if len(lines) > 1:
-                origin["path"] = lines[1].strip()
-            for line in lines[2:]:
-                key, separator, value = line.partition("=")
-                if separator:
-                    origin[key.strip()] = value.strip()
+        origin = _read_origin(folder)
         rows.append({"id": folder.name, "path": str(file),
                      "repository": origin.get("repository", ""),
                      "source_path": origin.get("path", ""),
                      "stars": origin.get("stars", ""),
                      "score": origin.get("score", ""),
-                     "pushed_at": origin.get("pushed_at", "")})
+                     "pushed_at": origin.get("pushed_at", ""),
+                     "digest": document_digest(
+                         file.read_text(encoding="utf-8", errors="replace")),
+                     "edited": (folder / "SKILL.md.bak").is_file()})
     return rows
 
 
