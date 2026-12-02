@@ -27,19 +27,6 @@ from nerveforge.installer import actions, apps, cli, detect, menu, render  # noq
 from nerveforge.installer.steps import Outcome, Report, Step, StepContext  # noqa: E402
 
 
-def _skip_if_permissions_are_not_enforced(case: unittest.TestCase) -> None:
-    """Read-only directory tests need a filesystem that has read-only directories.
-
-    Windows has no ``geteuid`` at all, and on an NTFS volume ``chmod`` does not
-    make a folder unwritable for its owner, so the premise of the test cannot be
-    built there. Root on POSIX ignores the bits for the same reason.
-    """
-    if not hasattr(os, "geteuid"):
-        case.skipTest("platform has no POSIX permission bits")
-    if os.geteuid() == 0:
-        case.skipTest("running as root, which can write anywhere")
-
-
 class TempHome(unittest.TestCase):
     """Every test gets its own HOME, so nothing touches the real one."""
 
@@ -80,6 +67,8 @@ class PythonStepTests(TempHome):
         self.assertFalse(detect._probe_python("/nonexistent/python").supported)
 
     def test_a_fake_interpreter_is_probed_by_running_it(self):
+        if sys.platform.startswith("win"):
+            self.skipTest("the fake interpreter is a POSIX shell script")
         fake = self.root / "python3.9"
         fake.write_text("#!/bin/sh\necho 3.9.1\n", encoding="utf-8")
         fake.chmod(0o755)
@@ -179,13 +168,13 @@ class WorkspaceStepTests(TempHome):
         self.assertIn("--workspace", step.remedy)
 
     def test_an_unwritable_folder_is_refused_before_the_agent_needs_it(self):
+        # A mock rather than chmod: "writable" is not a property NTFS lets its
+        # owner take away, so a chmod-based test cannot exist on Windows.
         blocked = self.root / "blocked"
         blocked.mkdir()
-        blocked.chmod(0o500)
-        self.addCleanup(blocked.chmod, 0o700)
-        _skip_if_permissions_are_not_enforced(self)
-        step = actions.prepare_workspace(self.ctx(workspace=str(blocked)),
-                                         Step("workspace", "Folder"))
+        with mock.patch.object(detect, "writable_directory", return_value=False):
+            step = actions.prepare_workspace(self.ctx(workspace=str(blocked)),
+                                             Step("workspace", "Folder"))
         self.assertIs(step.outcome, Outcome.FAIL)
         self.assertIn("cannot be written", step.detail)
 
@@ -247,17 +236,21 @@ class CommandStepTests(TempHome):
         self.assertIs(step.outcome, Outcome.DONE)
         text = target.read_text(encoding="utf-8")
         self.assertIn("runpy.run_module", text)
-        self.assertIn(str(Path(__file__).resolve().parents[1]), text)
+        self.assertIn(str(Path(__file__).resolve().parents[1]).replace("\\", "/"), text)
         if not sys.platform.startswith("win"):
             self.assertTrue(os.access(target, os.X_OK))
 
     def test_only_a_user_directory_on_path_is_chosen(self):
-        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}), \
+        local = self.root / ".local" / "bin"
+        system = self.root / "usr" / "bin"
+        system.mkdir(parents=True)
+        with mock.patch.dict(os.environ, {"PATH": str(system)}), \
                 mock.patch.object(Path, "home", return_value=self.root):
             self.assertIsNone(apps.command_targets())
-        local = self.root / ".local" / "bin"
         local.mkdir(parents=True)
-        with mock.patch.dict(os.environ, {"PATH": f"/usr/bin:{local}"}):
+        on_path = os.pathsep.join([str(system), str(local)])
+        with mock.patch.dict(os.environ, {"PATH": on_path}), \
+                mock.patch.object(Path, "home", return_value=self.root):
             self.assertEqual(apps.command_targets(), local / "nerveforge")
 
 
@@ -337,14 +330,13 @@ class DetectTests(TempHome):
         with mock.patch.dict(os.environ, {"PREFIX": "/usr"}, clear=False):
             self.assertFalse(detect.is_termux())
 
-    def test_an_unwritable_home_is_a_named_problem_not_a_crash(self):
+    def test_an_unwritable_directory_answers_false_instead_of_raising(self):
         self.assertTrue(detect.writable_directory(self.root))
         blocked = self.root / "readonly"
         blocked.mkdir()
-        blocked.chmod(0o500)
-        self.addCleanup(blocked.chmod, 0o700)
-        _skip_if_permissions_are_not_enforced(self)
-        self.assertFalse(detect.writable_directory(blocked))
+        with mock.patch.object(Path, "mkdir", side_effect=PermissionError("denied")), \
+                mock.patch("builtins.open", side_effect=PermissionError("denied")):
+            self.assertFalse(detect.writable_directory(blocked))
 
 
 class RunTests(TempHome):
@@ -621,8 +613,12 @@ class UninstallTests(TempHome):
         binary.parent.mkdir(parents=True)
         binary.write_bytes(b"#!/bin/sh\n")
 
+        # The name the uninstaller deletes must be the name the downloader
+        # writes: .exe on Windows, bare here.
         with mock.patch.object(apps, "command_targets", return_value=None), \
                 mock.patch.object(actions, "bin_dir", return_value=self.root / "bin"), \
+                mock.patch.object(actions, "cloudflared_path",
+                                  return_value=binary), \
                 mock.patch("builtins.print"):
             report = cli.uninstall()
         self.assertFalse(binary.exists())

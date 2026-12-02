@@ -70,31 +70,30 @@ def make_executable(path: Path) -> None:
 def command_targets() -> Path | None:
     """The first per-user directory on `PATH` where a `nerveforge` command belongs.
 
-    Only a directory that already exists and belongs to this user is chosen. The
-    alternative — creating one and editing `~/.bashrc` — is how installers break
-    shells, and this one will not do it.
+    "Belongs to this user" is a short list, not "anywhere under home": a folder
+    called `bin` inside a project is `~/repo/src/bin`, and dropping a launcher in
+    a project's build output is a surprise, not an install. Only the conventional
+    per-user directories count, and only if they are already on `PATH` — editing
+    a shell profile is how installers break shells, and this one will not do it.
     """
     import os
 
     name = "nerveforge.exe" if os.name == "nt" else "nerveforge"
     home = Path.home()
-    on_path = [Path(entry) for entry in os.environ.get("PATH", "").split(os.pathsep) if entry]
-    for candidate in on_path:
+    candidates = [home / ".local" / "bin", home / "bin"]
+    if os.name == "nt":
+        # %LOCALAPPDATA%\Microsoft\WindowsApps is the per-user shim folder.
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            candidates.insert(0, Path(local) / "Microsoft" / "WindowsApps")
+    on_path = {path.expanduser() for path in
+               (Path(entry) for entry in os.environ.get("PATH", "").split(os.pathsep) if entry)}
+    for candidate in candidates:
         try:
-            resolved = candidate.expanduser()
-            if not resolved.is_dir():
-                continue
-            # Refuse system directories: writing there needs root and surprises
-            # whoever looks after the machine.
-            if home not in resolved.parents and resolved != home / ".local" / "bin":
-                continue
-            if resolved.name in ("bin", "sbin") and home in resolved.parents:
-                return resolved / name
+            if candidate in on_path and candidate.is_dir():
+                return candidate / name
         except OSError:
             continue
-    local_bin = home / ".local" / "bin"
-    if local_bin in [path.expanduser() for path in on_path] and local_bin.is_dir():
-        return local_bin / name
     return None
 
 
