@@ -135,10 +135,17 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual(set(rows), set(mcpserver.TOOLS_BY_NAME))
 
     def test_every_advertised_tool_is_actually_callable(self):
-        toolbox = mcpserver.Toolbox(workspace=FakeWorkspace(), full_access=FakeFullAccess())
+        mcps = mock.MagicMock()
+        mcps.docs.return_value = [{"name": "resolve-library-id"}]
+        mcps.call.return_value = {"content": [{"type": "text", "text": "docs"}], "server": "context7"}
+        # `mcp_servers` json.dumps its answer, so the status has to be real data.
+        mcps.status.return_value = {"connected": [], "configured": [], "presets": []}
+        toolbox = mcpserver.Toolbox(workspace=FakeWorkspace(), full_access=FakeFullAccess(),
+                                    mcps=mcps)
         handle = mcpserver.McpRequestHandler(toolbox)
         arguments = {
             "list_skills": {}, "read_skill": {"id": "binary-triage"}, "list_tools": {},
+            "docs": {"library": "fastapi"},
             "workspace_list": {"path": "."}, "workspace_read": {"path": "a"},
             "workspace_write": {"path": "a", "content": "b"}, "run_command": {"command": "ls"},
             "mcp_servers": {},

@@ -54,6 +54,19 @@ TOOL_SPECS: tuple[dict, ...] = (
         "mutating": False,
     },
     {
+        "name": "docs",
+        "description": "Current documentation for a library or framework, from the hosted "
+                       "Context7 index. Use it before writing code that depends on an API you "
+                       "only know from training data.",
+        "inputSchema": {"type": "object", "properties": {
+            "library": {"type": "string", "description": "Library name, e.g. 'fastapi'"},
+            "query": {"type": "string", "description": "What to look up"},
+            "tool": {"type": "string", "description": "Call this Context7 tool instead of the "
+                                                      "one chosen for you"},
+        }, "required": ["library"]},
+        "mutating": False,
+    },
+    {
         "name": "workspace_list",
         "description": "List a directory inside the NerveForge workspace.",
         "inputSchema": {"type": "object", "properties": {
@@ -183,6 +196,27 @@ class Toolbox:
             payload["timeout_seconds"] = int(timeout_seconds)
         return self.full_access.run(payload)
 
+    def docs(self, library: str = "", query: str = "", tool: str = "") -> dict:
+        """Ask the always-on documentation server; never guess its names.
+
+        Neither the tool name nor its arguments are hard-coded, because both
+        have moved between Context7 releases: the reader is preferred over the
+        resolver, and the arguments are named the way the chosen tool's own
+        `inputSchema` names them. Hard-coding `get-library-docs` with
+        `context7CompatibleLibraryID` would work until the day it did not, and
+        fail in the one path that is meant never to fail.
+        """
+        if not str(library).strip():
+            raise ValueError("library is required")
+        if self.mcps is None:
+            raise RuntimeError("the MCP service is not available in this process")
+        rows = self.mcps.docs()
+        name = tool or _pick_docs_tool(rows)
+        if not name:
+            raise RuntimeError("the documentation server advertises no tools")
+        spec = next((row for row in rows if isinstance(row, dict) and row.get("name") == name), {})
+        return self.mcps.call("context7", name, _docs_arguments(spec, library, query))
+
     def mcp_servers(self) -> dict:
         if self.mcps is None:
             return {"connected": [], "configured": [], "presets": []}
@@ -193,6 +227,54 @@ class Toolbox:
                                for item in state["configured"]],
                 "presets": [{"id": item["id"], "ready": item["ready"]}
                             for item in state["presets"]]}
+
+
+def _pick_docs_tool(rows: list[dict]) -> str:
+    """The tool that actually returns documentation, then anything else.
+
+    Context7 ships a resolver and a reader, and their names have moved between
+    releases: resolving gives you an id, reading gives you the page. The reader
+    is what a caller asking for documentation wants, so it wins; a resolver is
+    only used when the server has nothing better, because its answer is still
+    more useful than an error.
+    """
+    names = [str(row.get("name")) for row in rows if isinstance(row, dict) and row.get("name")]
+    readers = [n for n in names
+               if ("doc" in n.lower() or "query" in n.lower())
+               and "resolve" not in n.lower() and "library-id" not in n.lower()]
+    if readers:
+        return readers[0]
+    resolvers = [n for n in names if "resolve" in n.lower() or "library-id" in n.lower()]
+    if resolvers:
+        return resolvers[0]
+    return names[0] if names else ""
+
+
+def _docs_arguments(spec: dict, library: str, query: str) -> dict:
+    """Name the arguments the way this tool's schema names them.
+
+    Context7 has used `context7CompatibleLibraryID`/`topic` and `libraryId`/
+    `query` for what is the same request. The schema is the authority, so the
+    properties are matched by role instead of being assumed; when a tool
+    declares nothing usable, the shape most of them accept is the fallback.
+    """
+    schema = spec.get("inputSchema") if isinstance(spec, dict) else None
+    properties = schema.get("properties") if isinstance(schema, dict) else None
+    if not isinstance(properties, dict) or not properties:
+        return {"libraryName": library, "query": query or library}
+
+    arguments: dict = {}
+    for key in properties:
+        lowered = str(key).lower()
+        if key in arguments:
+            continue
+        if "query" in lowered or "topic" in lowered or "question" in lowered or "prompt" in lowered:
+            arguments[key] = query or library
+        elif "library" in lowered or lowered in ("id", "name"):
+            arguments[key] = library
+    # A schema with no recognisable role still gets the common shape: the
+    # server's own error message is a better explanation than a made-up one.
+    return arguments or {"libraryName": library, "query": query or library}
 
 
 def _text(body: str, is_error: bool = False) -> dict:

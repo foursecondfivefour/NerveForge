@@ -135,11 +135,12 @@ MCP is JSON-RPC 2.0. The handshake is `initialize` (protocol `2025-06-18`) →
   when somebody presses connect. Nothing is spawned at startup, and nothing is respawned in the
   background.
 
-Twelve presets ship with the address or argv each expects, and `probe()` names exactly what is
+Thirteen presets ship with the address or argv each expects, and `probe()` names exactly what is
 missing:
 
 | Preset | Transport | Blocked by |
 |---|---|---|
+| `context7` | http `mcp.context7.com/mcp` (hosted) | nothing: no install, no token |
 | `ida-pro-mcp` | http `127.0.0.1:13337/mcp` | IDA 9.4+ and the plugin listening |
 | `ghidra-mcp` | http `127.0.0.1:8080/mcp` | a Ghidra window with the extension, a JVM |
 | `ghidra-headless-mcp` | stdio `uvx pyghidra-mcp` | `uvx`, Ghidra |
@@ -155,7 +156,35 @@ missing:
 
 `probe()` reports three separate blockers, because they need three different fixes: a missing tool
 (`tool:ghidra`), a missing runtime (`runtime:uvx`), and a server that is not listening (`server`) —
-the last one only applies to the HTTP presets.
+the last one only applies to HTTP presets that are not **hosted**. A hosted preset points at
+somebody else's HTTPS endpoint, so there is no local process to be missing and no blocker to
+report.
+
+### Context7: documentation, on by default
+
+`context7` is the one preset that is **always on**. It is hosted
+(`https://mcp.context7.com/mcp`, Streamable HTTP), needs no token and no install, and the bridge
+opens it when the MCP state is first read rather than waiting for a connect click. Nothing is
+spawned — it is one HTTPS request — and the one cost of an offline machine is a failed request
+that is reported in `/api/mcp` instead of raised.
+
+Two things follow from "always on", and both are the point:
+
+- **The agent is told to use it, not merely allowed to.** `/llms.txt`, `GET /api/docs` and
+  `GET /api/agent-prompt` say that library documentation comes from Context7 before code that
+  depends on a third-party API is written, and `docs` is a tool on the bridge's own MCP server,
+  so an IDE agent sees it in `tools/list` without being told anything.
+- **The tool name is discovered, not hard-coded.** Context7 has shipped both
+  `get-library-docs`/`resolve-library-id` and newer names; the `docs` tool asks `tools/list`
+  and picks the tool that returns pages over the one that only resolves an id. A name written
+  into this file would be a bug waiting for someone else's release.
+
+`GET /api/mcp/docs` lists the server's tools and connects it on first use;
+`POST /api/mcp/docs/call` with `{"id": "context7", "tool": "...", "arguments": {...}}` calls one
+without a prior listing, which is the call an agent makes after a reconnect when nothing is
+cached. A free API key from `context7.com/dashboard` raises the rate limits and is optional; if
+configured, it is passed as an `Authorization` header and redacted in the audit log like every
+other secret.
 
 ### What is audited, and what is refused
 
@@ -182,12 +211,13 @@ python3 -m nerveforge.toolkit --serve                # read-only
 python3 -m nerveforge.toolkit --serve --allow-write  # adds write and run
 ```
 
-It speaks `2025-06-18` over stdio and advertises eight tools:
+It speaks `2025-06-18` over stdio and advertises nine tools:
 
 | Tool | Mutating | What it does |
 |---|---|---|
 | `list_skills`, `read_skill` | no | The catalogue and one skill's body, with its verdict |
 | `list_tools` | no | The tool catalogue for this machine |
+| `docs` | no | Current library documentation from Context7; tool name and arguments are discovered |
 | `workspace_list`, `workspace_read` | no | The workspace, through the same sandbox as the API |
 | `workspace_write` | **yes** | Write a file; needs `--allow-write` |
 | `run_command` | **yes** | Run a command; needs `--allow-write` **and** armed full access |

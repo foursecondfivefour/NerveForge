@@ -121,15 +121,35 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
                                               "данных с правами `0700`. `409`, если скачивание сорвалось "
                                               "или нет digest; недокачанный файл не остаётся. Так "
                                               "ставятся только инструменты с отдельным ассетом."),
-    "mcp_status": ("MCP overview", "Connected sessions, configured servers and the preset catalogue with "
-                                   "`ready`, `blockers` and `missing_tools` per preset. Starting a process "
-                                   "never happens here.",
-                   "Обзор MCP", "Подключённые сессии, настроенные серверы и каталог пресетов с `ready`, "
-                                "`blockers` и `missing_tools`. Процессы здесь не запускаются."),
-    "mcp_presets": ("MCP presets", "The shipped presets (IDA, Ghidra, radare2, x64dbg, jadx, Frida, "
-                                   "Volatility, Sleuth Kit, YARA, nmap) mapped to this host.",
-                    "Пресеты MCP", "Поставляемые пресеты (IDA, Ghidra, radare2, x64dbg, jadx, Frida, "
-                                   "Volatility, Sleuth Kit, YARA, nmap) для этой машины."),
+    "mcp_status": ("MCP overview", "Connected sessions, configured servers, the `always_on` ids and the "
+                                   "preset catalogue with `ready`, `blockers` and `missing_tools` per "
+                                   "preset. Reading this opens the always-on hosted documentation server "
+                                   "(Context7); no local process is started.",
+                   "Обзор MCP", "Подключённые сессии, настроенные серверы, список `always_on` и каталог "
+                                "пресетов с `ready`, `blockers` и `missing_tools`. Чтение открывает "
+                                "всегда включённый хостинговый сервер документации (Context7); локальные "
+                                "процессы не запускаются."),
+    "mcp_presets": ("MCP presets", "The shipped presets (Context7, IDA, Ghidra, radare2, x64dbg, jadx, "
+                                   "Frida, Volatility, Sleuth Kit, YARA, nmap) mapped to this host.",
+                    "Пресеты MCP", "Поставляемые пресеты (Context7, IDA, Ghidra, radare2, x64dbg, jadx, "
+                                   "Frida, Volatility, Sleuth Kit, YARA, nmap) для этой машины."),
+    "mcp_docs": ("Documentation tools", "`?id=` lists the tools of the always-on documentation server "
+                                        "(Context7 by default). Connects it on first use: it is hosted "
+                                        "over HTTPS, so nothing is installed or spawned.",
+                 "Инструменты документации", "`?id=` перечисляет инструменты всегда включённого сервера "
+                                             "документации (по умолчанию Context7). Подключает его при "
+                                             "первом обращении: он хостится по HTTPS, поэтому ничего не "
+                                             "устанавливается и не запускается."),
+    "mcp_docs_call": ("Look up library documentation",
+                      "`{\"id\": \"context7\", \"tool\", \"arguments\"}` calls a documentation tool "
+                      "without listing first, so a name survived from an earlier session still works. "
+                      "Arguments are passed through unchanged; failures map to `404`/`409`/`400` like "
+                      "any other MCP call.",
+                      "Запрос документации библиотеки",
+                      "`{\"id\": \"context7\", \"tool\", \"arguments\"}` вызывает инструмент "
+                      "документации без предварительного перечисления, поэтому имя, запомненное в "
+                      "прошлой сессии, продолжает работать. Аргументы передаются как есть; ошибки "
+                      "превращаются в `404`/`409`/`400`, как у любого вызова MCP."),
     "mcp_connect": ("Connect an MCP server", "`{\"id\": \"ghidra-mcp\", \"force\": false}`. Starts a stdio "
                                              "server or opens the HTTP endpoint, runs the MCP handshake and "
                                              "answers `201` with the session. `409` when the server cannot be "
@@ -168,7 +188,7 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
     "mcp_delete": ("Remove an MCP server", "Deletes the configured entry and closes any live session.",
                    "Удалить MCP-сервер", "Удаляет запись и закрывает живую сессию, если она была."),
     "mcp_server_tools": ("This bridge as an MCP server", "The tools NerveForge exposes to other MCP clients: "
-                                                         "`list_skills`, `read_skill`, `list_tools`, "
+                                                         "`list_skills`, `read_skill`, `list_tools`, `docs`, "
                                                          "`workspace_{list,read,write}`, `run_command`, "
                                                          "`mcp_servers`. Read tools are safe; write and run "
                                                          "are annotated as mutating.",
@@ -268,9 +288,9 @@ SECTIONS = (
      ("quick", "limits_get", "limits_set", "state", "events", "requests", "system_report")),
     ("Tunnel", "Туннель", ("tunnel", "tunnel_config", "tunnel_provider", "tunnel_install")),
     ("Skills and tools", "Навыки и инструменты", ("skills", "skills_one", "tools", "tool_plan", "tool_install")),
-    ("MCP client", "MCP-клиент", ("mcp_status", "mcp_presets", "mcp_connect", "mcp_disconnect",
-                                 "mcp_tools", "mcp_call", "mcp_config_get", "mcp_config_set",
-                                 "mcp_enable", "mcp_delete")),
+    ("MCP client", "MCP-клиент", ("mcp_status", "mcp_presets", "mcp_docs", "mcp_docs_call",
+                                 "mcp_connect", "mcp_disconnect", "mcp_tools", "mcp_call",
+                                 "mcp_config_get", "mcp_config_set", "mcp_enable", "mcp_delete")),
     ("MCP server", "MCP-сервер", ("mcp_server_tools", "mcp_server_call")),
     ("Configurations and system actions", "Конфигурации и системные действия",
      ("configs", "configs_scan", "config_edit", "system_action")),

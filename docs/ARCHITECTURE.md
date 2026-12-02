@@ -77,7 +77,7 @@
      `tools/call`, timeouts, one pending map keyed by request id;
    * `registry.py` / `mcpservice.py` — twelve presets with the reason each is blocked, live sessions,
      a 120 s tool cache, the mutation gate and the JSONL audit;
-   * `mcpserver.py` — the same bridge as an MCP server (eight tools, `allow_writes` off by default);
+   * `mcpserver.py` — the same bridge as an MCP server (nine tools, `allow_writes` off by default);
    * `cli.py` — `python -m nerveforge.toolkit [--serve | --list-skills | --list-tools | --install]`.
 
    **Two rules worth stating.** A skill is knowledge, not a runner: it declares the tools it needs

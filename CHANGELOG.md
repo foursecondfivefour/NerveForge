@@ -2,6 +2,62 @@
 
 **English** · [Русский](docs/ru/CHANGELOG.md)
 
+## 8.3.0
+
+Context7, on by default. The bridge has spoken MCP in both directions since
+8.2.0, and the one server it should never have to be asked about is the one
+that knows what the libraries on this machine actually look like today.
+`context7` is now a preset, the only preset that opens itself, and the agent is
+told to use it before writing code rather than merely allowed to.
+
+### Context7: documentation that is not from memory
+
+A model's memory of an API is a snapshot, and the code it writes against that
+snapshot compiles until it does not. Context7 indexes current documentation for
+libraries and frameworks and serves it over MCP; the bridge connects to it at
+`https://mcp.context7.com/mcp` over Streamable HTTP with **no token and no local
+install**. It is the first preset to be **hosted**: it points at somebody else's
+HTTPS endpoint, so `probe()` has no `server` blocker to report and no runtime to
+look for — either the network is there or it is not.
+
+Two new fields carry that: `Preset.hosted` (no local process to be missing) and
+`Preset.auto_connect` (open without a click). `GET /api/mcp` now lists
+`always_on` and opens those servers on first read; failures are returned in the
+payload instead of raised, because a bridge with no internet is a normal state
+and the rest of the API must keep working.
+
+"Always available" had to mean three things, or it would have been a sentence in
+a README:
+
+- **The agent is told.** `/llms.txt`, `GET /api/docs` and `GET /api/agent-prompt`
+  say that library documentation is looked up before code depending on a
+  third-party API is written — on every such task, not after a failure.
+- **The tools are one call away.** `GET /api/mcp/docs` lists the server's tools
+  and connects it; `POST /api/mcp/docs/call` calls one without a prior listing,
+  which is the request an agent makes after a reconnect when its cache is empty.
+- **An IDE agent sees it without being told.** The bridge's own MCP server gained
+  a ninth tool, `docs`, which discovers Context7's tool names at call time
+  instead of hard-coding them: `get-library-docs` and `query-docs` have both
+  shipped, and a name written into this repository would be a bug waiting for
+  someone else's release. A reader that returns pages is preferred over a
+  resolver that only finds an id, and the arguments are named the way the
+  chosen tool's own `inputSchema` names them, so `context7CompatibleLibraryID`
+  and `libraryId` both work without either being in the code.
+
+A free key from `context7.com/dashboard` raises the rate limits and stays
+optional; if one is configured it travels as an `Authorization` header and is
+redacted in the audit log like every other secret.
+
+### Everything else
+
+- `GET /api/mcp` answers with `always_on` alongside the sessions and presets.
+- The MCP client presets went from twelve to thirteen, and the bridge's own MCP
+  server from eight tools to nine; README, `docs/API.md` (generated), TOOLKIT,
+  ARCHITECTURE and the Russian mirrors follow.
+- Reading `/api/mcp` now makes one HTTPS request when Context7 is not connected.
+  It is the module's only exception to "reading never causes anything to
+  happen", and the module docstring says so.
+
 ## 8.2.0
 
 8.2.0 collects everything that had accumulated under `Unreleased`: the public

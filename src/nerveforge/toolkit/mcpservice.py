@@ -94,6 +94,12 @@ class McpService:
                 return existing
             if existing is not None:
                 self._shutdown(existing)
+                if not force:
+                    # Worth a line: a hosted session that dropped is the one
+                    # case where the caller did nothing wrong, and the audit
+                    # is the only place it will show up.
+                    self.audit.write("mcp.reconnect", server=server_id,
+                                     reason="the previous session stopped answering")
             entry = self._resolve(server_id)
             if entry is None:
                 raise McpServiceError(f"unknown MCP server: {server_id}")
@@ -153,6 +159,38 @@ class McpService:
         except OSError:
             pass
 
+    def always_on(self) -> list[str]:
+        """Ids that should open by themselves whenever the service is usable.
+
+        Only presets that say `auto_connect` get this, and only HTTP ones:
+        nothing is spawned and no process starts, so a machine with no network
+        pays one failed request and moves on. It exists so that "the agent
+        should always have current documentation" is a property of the bridge
+        rather than a paragraph of advice.
+        """
+        return [preset.id for preset in registry.PRESETS if preset.auto_connect]
+
+    def ensure_always_on(self) -> list[dict]:
+        """Open the always-on servers once; report rather than raise.
+
+        Called when the panel or an agent first asks about MCP, not at import:
+        importing a module must not reach the network. A failure is recorded
+        and returned, because a bridge without internet is a normal state and
+        must not stop the rest of the API from working.
+        """
+        results = []
+        for server_id in self.always_on():
+            session = self.sessions.get(server_id)
+            if session is not None and session.client.transport.alive:
+                results.append({"id": server_id, "ok": True, "reused": True})
+                continue
+            try:
+                self.connect(server_id, force=session is not None)
+                results.append({"id": server_id, "ok": True, "reused": False})
+            except McpServiceError as exc:
+                results.append({"id": server_id, "ok": False, "error": str(exc)})
+        return results
+
     def shutdown(self) -> int:
         """Close everything; returns how many sessions were closed."""
         with self._lock:
@@ -176,11 +214,24 @@ class McpService:
             session.tools_at = time.time()
             return session.tools
 
+    def docs(self, server_id: str = "context7") -> list[dict]:
+        """The documentation tools of `server_id`, opening it if needed.
+
+        A generic `tools/call` first checks the cached list and refuses an
+        unknown name, which is right for a disassembler and wrong for the one
+        server that is supposed to be always available: after a reconnect the
+        cache is empty and the name the agent has used for weeks is suddenly
+        unknown. This returns the list, connecting if necessary, so the caller
+        can hand a tool through without knowing its name in advance.
+        """
+        return self.tools(server_id)
+
     def status(self) -> dict:
         with self._lock:
             sessions = [session.info() for session in self.sessions.values()]
         configured = registry.load()
         return {
+            "always_on": self.always_on(),
             "connected": sessions,
             "configured": sorted(configured.values(), key=lambda item: item.get("id", "")),
             "presets": registry.preset_list(),

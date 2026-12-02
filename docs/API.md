@@ -56,8 +56,10 @@ the public uploads are reachable. Bodies are JSON objects; errors are
 
 | Method | Path | Token | Purpose |
 |---|---|---|---|
-| `GET` | `/api/mcp` | Bearer | **MCP overview.** Connected sessions, configured servers and the preset catalogue with `ready`, `blockers` and `missing_tools` per preset. Starting a process never happens here. |
-| `GET` | `/api/mcp/presets` | Bearer | **MCP presets.** The shipped presets (IDA, Ghidra, radare2, x64dbg, jadx, Frida, Volatility, Sleuth Kit, YARA, nmap) mapped to this host. |
+| `GET` | `/api/mcp` | Bearer | **MCP overview.** Connected sessions, configured servers, the `always_on` ids and the preset catalogue with `ready`, `blockers` and `missing_tools` per preset. Reading this opens the always-on hosted documentation server (Context7); no local process is started. |
+| `GET` | `/api/mcp/presets` | Bearer | **MCP presets.** The shipped presets (Context7, IDA, Ghidra, radare2, x64dbg, jadx, Frida, Volatility, Sleuth Kit, YARA, nmap) mapped to this host. |
+| `GET` | `/api/mcp/docs` | Bearer | **Documentation tools.** `?id=` lists the tools of the always-on documentation server (Context7 by default). Connects it on first use: it is hosted over HTTPS, so nothing is installed or spawned. |
+| `POST` | `/api/mcp/docs/call` | Bearer | **Look up library documentation.** `{"id": "context7", "tool", "arguments"}` calls a documentation tool without listing first, so a name survived from an earlier session still works. Arguments are passed through unchanged; failures map to `404`/`409`/`400` like any other MCP call. |
 | `POST` | `/api/mcp/connect` | Bearer | **Connect an MCP server.** `{"id": "ghidra-mcp", "force": false}`. Starts a stdio server or opens the HTTP endpoint, runs the MCP handshake and answers `201` with the session. `409` when the server cannot be reached. |
 | `POST` | `/api/mcp/disconnect` | Bearer | **Disconnect an MCP server.** Closes the session and kills the process tree. |
 | `GET` | `/api/mcp/tools` | Bearer | **MCP tools.** `?id=` lists the tools a connected server exposes; `&refresh=1` bypasses the cache. |
@@ -71,7 +73,7 @@ the public uploads are reachable. Bodies are JSON objects; errors are
 
 | Method | Path | Token | Purpose |
 |---|---|---|---|
-| `GET` | `/api/mcp/server/tools` | Bearer | **This bridge as an MCP server.** The tools NerveForge exposes to other MCP clients: `list_skills`, `read_skill`, `list_tools`, `workspace_{list,read,write}`, `run_command`, `mcp_servers`. Read tools are safe; write and run are annotated as mutating. |
+| `GET` | `/api/mcp/server/tools` | Bearer | **This bridge as an MCP server.** The tools NerveForge exposes to other MCP clients: `list_skills`, `read_skill`, `list_tools`, `docs`, `workspace_{list,read,write}`, `run_command`, `mcp_servers`. Read tools are safe; write and run are annotated as mutating. |
 | `POST` | `/api/mcp/server/call` | Bearer | **Call this bridge's own MCP tool.** `{"tool", "arguments"}`. Runs the same handler a local MCP client would reach, without starting a second process. |
 
 ## Configurations and system actions
