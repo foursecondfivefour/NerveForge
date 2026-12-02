@@ -236,11 +236,16 @@ class CommandStepTests(TempHome):
         self.assertIn("--command", step.detail)
 
     def test_a_launcher_is_a_python_file_with_an_absolute_root(self):
-        target = self.root / ".local" / "bin" / "nerveforge"
+        target = self.root / ".local" / "bin" / (
+            "nerveforge.exe" if sys.platform.startswith("win") else "nerveforge")
         with mock.patch.object(apps, "command_targets", return_value=target):
             step = actions.install_command(self.ctx(command=True), Step("command", "Command"))
         self.assertIs(step.outcome, Outcome.DONE)
-        text = target.read_text(encoding="utf-8")
+        # On Windows the thing a person runs is the .cmd shim and the Python
+        # half sits beside it; elsewhere the launcher itself is the Python file.
+        script = target.with_suffix(".py") if target.suffix else target
+        self.assertTrue(script.is_file(), f"{script} was not written")
+        text = script.read_text(encoding="utf-8")
         self.assertIn("runpy.run_module", text)
         # A Python repr of the root, compared as the same repr — str() and
         # as_posix() disagree about the separator on Windows.
@@ -295,7 +300,7 @@ class WindowsLauncherTests(TempHome):
         self.assertTrue(script.is_file())
         text = script.read_text(encoding="utf-8")
         self.assertIn("runpy.run_module", text)
-        self.assertIn(str(Path(__file__).resolve().parents[1]), text)
+        self.assertIn(f"ROOT = {str(Path(__file__).resolve().parents[1])!r}", text)
 
 
 class SelfCheckTests(TempHome):
