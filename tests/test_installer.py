@@ -215,8 +215,11 @@ class ShortcutTests(TempHome):
         self.assertIn("Terminal=true", text)
 
     def test_the_desktop_entry_quotes_paths_with_spaces(self):
-        entry = apps.desktop_entry(Path("/opt/my apps/Neuro"), "/usr/bin/python3")
-        self.assertIn('"/opt/my apps/Neuro/run.py"', entry)
+        root = Path("/opt/my apps/Neuro")
+        entry = apps.desktop_entry(root, "/usr/bin/python3")
+        self.assertIn((root / "run.py").as_posix(), entry)
+        exec_line = next(line for line in entry.splitlines() if line.startswith("Exec="))
+        self.assertEqual(exec_line.count('"'), 4, exec_line)
 
     def test_a_desktop_entry_without_an_icon_does_not_invent_one(self):
         entry = apps.desktop_entry(self.root, "/usr/bin/python3")
@@ -236,7 +239,8 @@ class CommandStepTests(TempHome):
         self.assertIs(step.outcome, Outcome.DONE)
         text = target.read_text(encoding="utf-8")
         self.assertIn("runpy.run_module", text)
-        self.assertIn(str(Path(__file__).resolve().parents[1]).replace("\\", "/"), text)
+        expected = Path(__file__).resolve().parents[1].as_posix()
+        self.assertIn(expected, text.replace("\\", "/"))
         if not sys.platform.startswith("win"):
             self.assertTrue(os.access(target, os.X_OK))
 
@@ -249,9 +253,10 @@ class CommandStepTests(TempHome):
             self.assertIsNone(apps.command_targets())
         local.mkdir(parents=True)
         on_path = os.pathsep.join([str(system), str(local)])
+        expected = local / ("nerveforge.exe" if os.name == "nt" else "nerveforge")
         with mock.patch.dict(os.environ, {"PATH": on_path}), \
                 mock.patch.object(Path, "home", return_value=self.root):
-            self.assertEqual(apps.command_targets(), local / "nerveforge")
+            self.assertEqual(apps.command_targets(), expected)
 
 
 class WindowsLauncherTests(TempHome):
