@@ -18,7 +18,15 @@ python3 -m unittest discover -s tests -v
 python3 -m compileall -q src tests run.py
 find static -name '*.js' -print0 | xargs -0 -n1 node --check
 bash -n setup.sh
+python3 scripts/gen_api_doc.py --check         # docs/API.md актуален
+python3 scripts/bump_version.py --check        # версия одна на все артефакты
+python3 scripts/check_docs.py                  # EN/RU не разъехались
 ```
+
+Скачивание в CI не проверить: песочница блокирует `release-assets.githubusercontent.com`. Поэтому
+установщик тестируется офлайн — на локальных архивах и подменённом `urlopen`: zip с каталогом
+внутри, тарбол, неверный хеш, отсутствующий член. Если трогаете `toolkit/installer.py`, добавляйте
+такой же случай, а не живое скачивание.
 
 На Windows запускайте Python- и Node-проверки из PowerShell. GitHub Actions
 (`.github/workflows/ci.yml`) выполняет те же проверки на Linux (Python 3.10/3.12) и Windows; при этом
@@ -36,6 +44,10 @@ python3 -m coverage run -m unittest discover -s tests && python3 -m coverage rep
 У версии один источник истины (`src/nerveforge/_version.py`); используйте
 `python3 scripts/bump_version.py X.Y.Z` вместо ручной правки строк версии. Тот же скрипт сверяет все
 артефакты сразу: `python3 scripts/bump_version.py --check`.
+
+У инструментария есть свой справочник — скиллы, каталог инструментов, установщик и MCP — в
+[docs/TOOLKIT.md](../TOOLKIT.md). Его запись о решении —
+[docs/ADR/0006-toolkit-safety.md](../ADR/0006-toolkit-safety.md).
 
 `docs/API.md` и `docs/ru/API.md` генерируются из живой таблицы маршрутов:
 

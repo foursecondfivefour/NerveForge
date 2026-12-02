@@ -6,10 +6,11 @@
 > version 7.0.7). The analysis covered `src/`, `static/`, `tests/`, the installers and the
 > documentation. Test suite at the time of analysis: **66/66 green**.
 >
-> **Status: all eight stages are done. The project ships as 8.1.0 with 301 tests.**
-> The "before" numbers below are kept as the record of what motivated each stage.
+> **Status: all eight stages are done. Eight releases later the project is at 8.2.0 with 1660
+> tests.** The "before" numbers below are kept as the record of what motivated each stage; the
+> tables say what each stage started from, not what the suite contains today.
 >
-> A later pass (8.1.0) measured coverage and duplication, and removed what the
+> A later pass measured coverage and duplication, and removed what the
 > stages themselves left behind: dead
 > module-level facades in `bridge.py`, three duplicate `PUBLIC_PATHS` constants,
 > eight unused CSS classes, six unused design tokens and two orphaned translation
@@ -132,7 +133,8 @@ The panel is a new application, not a patched one; see `docs/PANEL.md`.
   `/static/*` and `/assets/*` are now contained prefixes instead of two
   hardcoded filenames (traversal, absolute paths, escaping symlinks and unknown
   extensions rejected, with tests).
-- Interface rebuilt: navigation rail, six screens, one component vocabulary,
+- Interface rebuilt: navigation rail, six screens at the time (eight today — Skills and MCP came
+  later), one component vocabulary,
   design tokens for both themes, compact density, responsive down to a phone.
 - Bilingual: English by default, Russian mirrored, a test for missing keys.
 - Rendering became structural (`textContent`, never interpolated markup), so the

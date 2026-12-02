@@ -52,7 +52,27 @@
 6. **Локальная веб-панель (`static/`):**
    * Локальный дашборд разработчика с мониторингом подключений, веб-терминалом, файловым менеджером, переключателем туннелей и журналом событий.
 
-7. **Инфраструктурные сервисы (`src/nerveforge/core/`):**
+7. **Инструментарий (`src/nerveforge/toolkit/`):**
+   * `tools.py` — 24 записи `ToolSpec` (реверс, отладка, мобильные, форензика, сеть) с релизным
+     ассетом, который понадобится при скачивании, и способом обнаружить инструмент здесь;
+   * `skillcatalog.py` / `skilldoc.py` — двенадцать файлов скиллов и их готовность (`ready`,
+     `partial`, `blocked`), посчитанная по установленному, а не объявленная;
+   * `installer.py` — скачать один ассет релиза GitHub, сверить SHA-256 из того же ответа API,
+     распаковать один член, `chmod 0700` в data dir; `PATH` не трогается;
+   * `mcp.py` — MCP 2025-06-18 через stdio и Streamable HTTP: рукопожатие, пагинация
+     `tools/list`, `tools/call`, таймауты, одна карта ожидающих по id запроса;
+   * `registry.py` / `mcpservice.py` — двенадцать пресетов с причиной блокировки, живые сессии,
+     кеш инструментов на 120 с, гейт мутаций и аудит в JSONL;
+   * `mcpserver.py` — тот же мост как MCP-сервер (восемь инструментов, `allow_writes` выключен);
+   * `cli.py` — `python -m nerveforge.toolkit [--serve | --list-skills | --list-tools | --install]`.
+
+   **Два правила, которые стоит проговорить.** Скилл — это знание, а не запускатор: он объявляет
+   нужные инструменты, а `read_skill` возвращает вердикт вместе с телом, чтобы агент не начал
+   процедуру, которую не докончит. И MCP — это клиент *и* сервер: клиент не запускает stdio-сервер
+   при старте, а серверной половине нужен `--allow-write`, иначе `workspace_write` и `run_command`
+   даже не появятся как вызываемые. См. `docs/TOOLKIT.md` и `docs/ADR/0006-toolkit-safety.md`.
+
+8. **Инфраструктурные сервисы (`src/nerveforge/core/`):**
    * `audit.py` — единый `AuditLog` (JSONL, ротация 512 KiB, `tail(limit)`); используется журналами `yolo`, `workspace`, `uzhas`.
    * `ratelimit.py` — `FixedWindowRateLimiter` для публичных загрузок, workspace и YOLO-запросов.
    * `jobstore.py` — `JobStore` с автоматической эвикцией завершённых задач; используется очередями `commands`, `workspace_jobs`, `uzhas_jobs`.
@@ -74,6 +94,7 @@ bridge.py (composition root: порт, токен, серверы, запуск)
    └── service/state.py ReceiverState: лимиты, JobStore, аудит, лимитеры, флаги
    └── config/monitor.py ConfigMonitor: снапшоты systemd/autostart, события дрейфа
    └── tunnel/          cli.py · manager.py · providers.py · commands.py
+   └── toolkit/         скиллы · инструменты · установщик · клиент MCP · сервер MCP · реестр
    └── core/            AuditLog · RateLimiter · JobStore · Limits · ApiError · logging
                         safe_path: единая проверка «путь внутри разрешённого корня»
                         process: process_options · signal_tree · terminate_all
@@ -86,7 +107,10 @@ bridge.py (composition root: порт, токен, серверы, запуск)
 * состояние изменяется только через методы `ReceiverState` под одним `RLock`;
 * добавление эндпоинта = новый `table.add(...)` в нужном домене, без правки хендлера;
 * эндпоинт без описания в `scripts/gen_api_doc.py` ломает тест — `docs/API.md` всегда актуален;
-* туннелем владеет отдельный процесс, приёмник только ставит заявку (см. `docs/ADR/0002-tunnel-ownership.md`).
+* туннелем владеет отдельный процесс, приёмник только ставит заявку (см. `docs/ADR/0002-tunnel-ownership.md`);
+* инструментарий выходит за пределы процесса только по просьбе: `GET` ничего не скачивает и не
+  запускает, установка пишет один файл в data dir, а stdio-сервер MCP поднимается по «подключить»
+  (см. `docs/ADR/0006-toolkit-safety.md`).
 
 Публичные (без токена) роуты объявлены флагом `public=True` в таблице маршрутов:
 панель, `/docs`, `/llms.txt`, `/api/agent-prompt`, `/api/health` и POST на `/api/public/*`.

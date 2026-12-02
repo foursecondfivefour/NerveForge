@@ -119,7 +119,46 @@ nothing to commit, working tree clean
 
 ---
 
-### Шаг 5: Быстрая загрузка файлов (Без токена)
+### Шаг 5: Спросить, что эта машина умеет (`/api/skills`, `/api/tools`)
+
+Прежде чем начинать реверс или форензику, спросите мост, а не угадывайте:
+
+```bash
+curl -H "Authorization: Bearer <TOKEN>" https://<TUNNEL_URL>/api/skills?state=ready
+curl -H "Authorization: Bearer <TOKEN>" https://<TUNNEL_URL>/api/tools
+```
+
+```json
+{
+  "skills": [
+    {"id": "binary-triage", "state": "ready", "missing": [],
+     "tools": ["objdump", "strings"], "summary": "What a file is before you run it"}
+  ],
+  "summary": {"total": 12, "by_state": {"ready": 3, "partial": 2, "blocked": 7}}
+}
+```
+
+`state` — это `ready`, `partial` или `blocked`, посчитанное по тому, что реально установлено.
+`GET /api/skills/<id>` отдаёт тело **вместе** с вердиктом: по `ready` идите по процедуре, `partial`
+начинайте только до того места, где нужен инструмент из `missing`, а `blocked` не начинайте —
+скажите, чего не хватает. `GET /api/tools/plan?id=<инструмент>` говорит, есть ли установка одной
+кнопкой; если есть — попросите пользователя нажать её (или выполнить
+`python3 -m nerveforge.toolkit --install <инструмент>`) и не пытайтесь устанавливать сами.
+
+### Шаг 6: Вызвать MCP-инструмент, если сервер настроен
+
+`GET /api/mcp` перечисляет сессии, `GET /api/mcp/presets` называет, что мешает каждому мосту.
+Вызов инструмента:
+
+```json
+{"id": "ghidra-mcp", "tool": "decompile_function", "arguments": {"address": "0x401000"}}
+```
+
+Инструмент, чьё имя намекает на изменение (`rename_`, `patch_`, `run_*`, …), отклоняется с `409`
+`"changes state"`; пересылайте с `"allow_mutating": true` **только после того, как пользователь
+подтвердил это в панели**. Просить `allow_mutating` для чтения — это дефект, а не оптимизация.
+
+### Шаг 7: Быстрая загрузка файлов (Без токена)
 
 Если требуется только создать новый текстовый файл (скрипт, конфиг, скрипт сборки, C#/шейдер) в корне рабочей папки:
 * `POST /api/public/scripts` — создание `.cs` скрипта: `{"filename": "PlayerController.cs", "content": "..."}`
@@ -171,7 +210,15 @@ print(f"Exit code: {exit_code}\nOutput:\n{output}")
 
 ---
 
-## 4. Встроенные эндпоинты самодокументирования
+## 4. Когда мост сам является MCP-сервером
+
+Оператор может запустить `python3 -m nerveforge.toolkit --serve`, и тогда *этот* мост становится
+MCP-сервером для другого агента. Он предлагает `list_skills`, `read_skill`, `list_tools`,
+`workspace_list`, `workspace_read`, `workspace_write`, `run_command` и `mcp_servers`. Запись и
+запуск отсутствуют, если он не запущен с `--allow-write`, а `run_command` дополнительно требует
+включённого полного доступа — `403` там означает «попросите пользователя включить», а не «повторите».
+
+## 5. Встроенные эндпоинты самодокументирования
 
 * `GET /api/docs` или `GET /llms.txt` — открытый текстовый манифест и руководство для агентов в Markdown.
 * `GET /api/agent-prompt` — структурированный JSON с системным промптом и картой эндпоинтов.

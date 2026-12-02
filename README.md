@@ -1,4 +1,4 @@
-# NerveForge 8.1.0 ⚡ Arena.ai ↔ PC & Android Bridge
+# NerveForge 8.2.0 ⚡ Arena.ai ↔ PC & Android Bridge
 
 ![NerveForge — Build boldly. Ship cleverly.](assets/nerveforge-lockup.png)
 
@@ -33,6 +33,11 @@ edit files, build projects and run arbitrary toolchains.
 - **Three platforms in one:** native support for **Linux**, **Windows 10/11** and **Android (Termux)**.
 - **Direct Arena.ai integration:** the agent connects over a secure HTTPS tunnel and can write
   code, build, read logs and fix errors autonomously.
+- **Skills and a tool catalogue:** twelve reverse-engineering and forensics skills, each tied to
+  the tools it needs, plus 24 catalogued tools with a one-press installer. The panel lists what is
+  `ready`, what a single download would fix and what is blocked on this machine.
+- **MCP in both directions:** twelve presets (IDA, Ghidra, radare2, jadx, Frida, Volatility, …) as a
+  client, and this bridge itself as an MCP server for another agent.
 - **Self-documenting:** `/api/docs`, `/llms.txt` and `/api/agent-prompt` let a fresh agent learn
   the protocol without any manual briefing.
 - **Async engine:** worker pool (`ThreadPoolExecutor`), `TCP_NODELAY` sockets, buffered I/O.
@@ -46,7 +51,9 @@ edit files, build projects and run arbitrary toolchains.
   adjustable at runtime via `GET/POST /api/limits`.
 - **Full access:** unlocked with the passphrase `yesiknow`; no artificial throttling and no
   lock against parallel runs.
-- **Zero dependencies:** pure Python 3.10+ standard library, no third-party `pip` packages.
+- **Zero runtime dependencies:** pure Python 3.10+ standard library, no third-party `pip` packages.
+  Tools the toolbox can install (radare2, jadx, …) are separate programs in the data directory; the
+  Python packages it can detect (capstone, LIEF, Volatility) are never imported by the bridge.
 
 ---
 
@@ -111,11 +118,56 @@ Downloads are on request only; nothing is fetched at startup. If the digest does
 not match, or the connection drops, the partial file is deleted and nothing is
 installed.
 
+### Skills, tools and MCP (optional)
+
+Above the terminal the panel now has a toolbox. It is the same idea three times: tell the agent
+what this machine can do, and let it ask for what is missing.
+
+**Skills** (`Skills` tab, `GET /api/skills`). A skill is a written procedure — binary triage,
+function recovery, native debugging, malware static analysis, YARA authoring, dependency audit,
+protocol reversing, Android APK, firmware/IoT, disk forensics, memory forensics, dynamic tracing —
+with an explicit list of the tools it needs. Each one reports `ready`, `partial` or `blocked`
+from what is actually installed, so an agent reading `read_skill` never starts a procedure it
+cannot finish. On a clean container three are ready, one is one button away and eight are
+blocked; that is the honest answer, not a bug.
+
+**Tools** (`GET /api/tools`). 24 entries across reverse engineering, debugging, mobile, forensics
+and networking, each with the GitHub release asset a download would use. The **install** button
+and the CLI follow the same rule as cloudflared: release asset only, SHA-256 from the same API
+response, into `<data dir>/tools/` with mode `0700`, no `PATH` and no root. Ghidra, IDA, Binary
+Ninja and the Sleuth Kit publish no standalone Linux binary, so they say "use a package manager"
+instead of offering a button that would fail.
+
+```bash
+python3 -m nerveforge.toolkit --list-skills     # what is ready here
+python3 -m nerveforge.toolkit --list-tools      # what is installed, what is missing
+python3 -m nerveforge.toolkit --install jadx    # download, verify, unpack, chmod
+```
+
+**MCP** (`MCP` tab, `GET /api/mcp`). As a client, a preset names the bridge *and* what blocks it:
+`ida-pro-mcp` and `ghidra-mcp` want a server you already run, `ghidra-headless-mcp` wants
+`uvx`, `radare2-mcp` shells out to `npx`. HTTP presets connect to a running server; stdio presets
+start a child process only when you press connect, never at startup. Every call lands in
+`<data dir>/mcp-audit.jsonl` with secret-looking arguments redacted, and a tool whose name says it
+changes something (`rename_`, `patch_`, `run_*`, …) is refused with `409` until the panel asks you
+and resends it with `allow_mutating`.
+
+As a server, the same code exposes this bridge to somebody else's agent:
+
+```bash
+python3 -m nerveforge.toolkit --serve               # read-only tools
+python3 -m nerveforge.toolkit --serve --allow-write # adds workspace_write and run_command
+```
+
+It speaks MCP `2025-06-18` over stdio and offers eight tools — `list_skills`, `read_skill`,
+`list_tools`, `workspace_list`, `workspace_read`, `workspace_write`, `run_command`,
+`mcp_servers`. Write and run are annotated as mutating and need the second flag.
+
 ### Step 2 — read the connection details
 
 ```
 ================================================================
-  NERVEFORGE 8.1.0 READY
+  NERVEFORGE 8.2.0 READY
   Public address:   https://sample-subdomain-1234.trycloudflare.com
   Local panel:      http://127.0.0.1:8766/
   Token:            <YOUR_TOKEN>
@@ -173,6 +225,14 @@ Every protected call needs `Authorization: Bearer <token>`.
 | `POST /api/workspace/write` | bearer | `{"path": "file.txt", "content": "..."}` (previous version is backed up) |
 | `POST /api/public/scripts` | public | Create a new `.cs` file (legacy) in the workspace root |
 | `POST /api/public/assets` | public | Create a text file with an allowlisted extension |
+| `GET /api/skills`, `GET /api/skills/<id>` | bearer | Skill catalogue with `ready`/`partial`/`blocked` and the body of one skill |
+| `GET /api/tools` | bearer | Tool catalogue: what is installed, what is missing, what can be downloaded |
+| `POST /api/tools/install` | bearer | `{"id": "jadx"}` — download, verify the SHA-256, unpack into the data dir; `201` |
+| `GET /api/mcp/presets` | bearer | Twelve MCP bridges and what blocks each one |
+| `POST /api/mcp/connect`, `/call`, `/disconnect` | bearer | Drive an MCP server; mutations need `allow_mutating` |
+| `GET /api/mcp/server/tools` | bearer | This bridge as an MCP server: eight tools, write and run annotated |
+
+The reference lists all 61 routes; [docs/API.md](docs/API.md) is generated from the table, so it cannot drift.
 
 Full allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; add your own with
 `NERVEFORGE_PUBLIC_UPLOAD_EXTRA`. Details: [docs/PUBLIC_UPLOAD.md](docs/PUBLIC_UPLOAD.md).
@@ -181,11 +241,11 @@ Full allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; ad
 
 ## 🧪 Tests and code quality
 
-The repository ships **1657 automated unit tests** (Linux, Windows, Android/Termux, API, security,
+The repository ships **1660 automated unit tests** (Linux, Windows, Android/Termux, API, security,
 tunnels). CI runs them on Linux and Windows:
 
 ```bash
-python3 -m unittest discover -s tests -v      # 1657 tests
+python3 -m unittest discover -s tests -v      # 1660 tests
 python3 -m compileall -q src tests run.py     # Python bytecode
 find static -name '*.js' -print0 | xargs -0 -n1 node --check    # JavaScript syntax  # JS syntax
 bash -n setup.sh && bash -n setup_termux.sh   # shell installers
@@ -205,7 +265,8 @@ Bump the version with `python3 scripts/bump_version.py X.Y.Z`.
 | [docs/API.md](docs/API.md) | Endpoint reference (generated from the code) |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, state owners, tunnels, sandbox |
 | [docs/PANEL.md](docs/PANEL.md) | Panel modules, data flow, design tokens, adding a screen |
-| [docs/ADR/](docs/ADR/README.md) | Decisions that are expensive to reverse (0001–0005) |
+| [docs/TOOLKIT.md](docs/TOOLKIT.md) | Skills, the tool catalogue, the installer and MCP |
+| [docs/ADR/](docs/ADR/README.md) | Decisions that are expensive to reverse (0001–0006) |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Checks, test layout, change checklist |
 | [docs/PUBLIC_UPLOAD.md](docs/PUBLIC_UPLOAD.md) | Public upload: allowlist and quotas |
 | [SECURITY.md](SECURITY.md) | Trust boundaries and what must not be weakened |
@@ -227,6 +288,7 @@ nerveforge/
 │   ├── PANEL.md                  # Panel architecture (ES modules)
 │   ├── DEVELOPMENT.md            # Development process and checks
 │   ├── PUBLIC_UPLOAD.md          # Anonymous upload (extension allowlist)
+│   ├── TOOLKIT.md                # Skills, tool catalogue, installer and MCP
 │   ├── REFACTORING_PLAN.md       # Refactoring plan and status
 │   ├── ADR/                      # Architecture decision records
 │   └── ru/                       # Russian translation of every document
@@ -246,7 +308,7 @@ nerveforge/
 │   ├── uzhas_manager.py          # Shell runner with timeout and tree cancellation
 │   └── workspace_manager.py      # File operations, bwrap sandbox, public uploads
 ├── static/                       # Web panel assets (HTML, CSS, JS)
-├── tests/                        # Unit tests (1657 tests)
+├── tests/                        # Unit tests (1660 tests)
 ├── pyproject.toml                # PEP 517/518 build metadata
 ├── run.py                        # Run in place
 ├── setup.sh / setup_windows.ps1 / setup_termux.sh

@@ -380,6 +380,63 @@ class CliTests(unittest.TestCase):
         self.assertEqual(cli.parse_args(["--install", "jadx"]).install, "jadx")
 
 
+class DocumentationTests(unittest.TestCase):
+    """docs/TOOLKIT.md names real skills, real presets and their real tools.
+
+    A hand-written table is the first thing to go stale: it looks right while
+    the code moves under it. This compares both languages against the code.
+    """
+
+    def table(self, text, header):
+        lines = text.splitlines()
+        for index, line in enumerate(lines):
+            if line.startswith(header):
+                rows = []
+                for row in lines[index + 2:]:
+                    if not row.startswith("|"):
+                        break
+                    rows.append(row)
+                return rows
+        self.fail(f"таблица не найдена: {header!r}")
+
+    def test_every_skill_and_preset_is_named_and_matches_its_tools(self):
+        from nerveforge.toolkit import registry, skillcatalog
+
+        for path, skill_header, preset_header in (
+                (ROOT / "docs" / "TOOLKIT.md", "| Skill |", "| Preset |"),
+                (ROOT / "docs" / "ru" / "TOOLKIT.md", "| Скилл |", "| Пресет |")):
+            with self.subTest(document=path.name):
+                text = path.read_text(encoding="utf-8")
+                skill_rows = self.table(text, skill_header)
+                self.assertEqual({row.split("`")[1] for row in skill_rows},
+                                 {spec.id for spec in skillcatalog.CATALOGUE})
+                self.assertEqual({row.split("`")[1] for row in self.table(text, preset_header)},
+                                 {preset.id for preset in registry.PRESETS})
+                for row in skill_rows:
+                    cells = [cell.strip() for cell in row.strip("|").split("|")]
+                    spec = next(s for s in skillcatalog.CATALOGUE if s.id == cells[0].strip("`"))
+                    stated = [name.strip() for name in cells[2].split(",")
+                              if name.strip() not in ("", "—")]
+                    self.assertEqual(stated, list(spec.tools), spec.id)
+
+    def test_the_front_matter_example_matches_a_real_file(self):
+        """The sample in the guide must be copyable, not a plausible invention."""
+        from nerveforge.toolkit import skillcatalog
+
+        real = (skillcatalog.SKILLS_DIR / "binary-triage.md").read_text(encoding="utf-8")
+        head = real.split("---", 2)[1].strip()
+        for path in (ROOT / "docs" / "TOOLKIT.md", ROOT / "docs" / "ru" / "TOOLKIT.md"):
+            with self.subTest(document=path.name):
+                text = path.read_text(encoding="utf-8")
+                self.assertIn(head, text)
+
+    def test_the_document_is_linked_from_both_readmes(self):
+        for path, target in ((ROOT / "README.md", "docs/TOOLKIT.md"),
+                             (ROOT / "docs" / "ru" / "README.md", "../../docs/TOOLKIT.md")):
+            with self.subTest(readme=path.name):
+                self.assertIn(target, path.read_text(encoding="utf-8"))
+
+
 class RouteRegistrationTests(unittest.TestCase):
     def test_every_route_is_registered_with_its_methods(self):
         table = mock.Mock()
