@@ -11,6 +11,7 @@ from ..http.router import RouteTable, dispatch
 from ..http.routes import commands as commands_routes
 from ..http.routes import configs as configs_routes
 from ..http.routes import full_access as full_access_routes
+from ..http.routes import install as install_routes
 from ..http.routes import public_upload as public_upload_routes
 from ..http.routes import system as system_routes
 from ..http.routes import workspace as workspace_routes
@@ -37,7 +38,8 @@ class AppContext:
 
     def build_routes(self) -> RouteTable:
         for module in (system_routes, commands_routes, full_access_routes,
-                       workspace_routes, public_upload_routes, configs_routes):
+                       workspace_routes, public_upload_routes, configs_routes,
+                       install_routes):
             module.register(self.table, self)
         return self.table
 

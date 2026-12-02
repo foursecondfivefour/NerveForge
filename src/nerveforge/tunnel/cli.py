@@ -72,6 +72,9 @@ def parse_args(argv=None) -> argparse.Namespace:
                         help="do not reset Tailscale Funnel on exit")
     parser.add_argument("--verbose-http", action="store_true",
                         help="also mirror HTTP request log to the terminal")
+    parser.add_argument("--install-cloudflared", action="store_true",
+                        help="download cloudflared into the user data dir and exit; "
+                             "no root, no PATH change")
     return parser.parse_args(argv)
 
 
@@ -198,8 +201,34 @@ def _check_provider(mode: str) -> str | None:
     if mode == "tailscale" and not TailscaleProvider.available():
         return "tailscale не найден. Используйте --tunnel cloudflared или none."
     if mode == "cloudflared" and not CloudflaredProvider.available():
-        return "cloudflared не найден. Используйте --tunnel tailscale или none."
+        return ("cloudflared не найден. Запустите с --install-cloudflared или "
+                "используйте --tunnel tailscale или none.")
     return None
+
+
+def install_cloudflared() -> int:
+    """Download cloudflared and report where it went.
+
+    Separate from the tunnel start: a 40 MB download should be something the
+    operator asked for, and a failure here should not look like a tunnel that
+    failed to come up.
+    """
+    from . import install as installer
+
+    try:
+        release = installer.resolve_release()
+    except installer.InstallError as exc:
+        print(f"Не удалось определить версию cloudflared: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+    print(f"Скачиваю cloudflared {release.tag} ({release.name})…", flush=True)
+    try:
+        result = installer.install(release=release)
+    except installer.InstallError as exc:
+        print(f"Не удалось скачать cloudflared: {exc}", file=sys.stderr)
+        return EXIT_FAILURE
+    print(f"Готово: {result['path']} (SHA-256 проверен)", flush=True)
+    print("PATH менять не нужно: программа находит эту копию сама.", flush=True)
+    return EXIT_OK
 
 
 def _banner(local_url: str, tunnel_url: str | None, error: str | None) -> None:
@@ -224,6 +253,8 @@ def main(argv=None) -> int:
     if not confirm_elevated_run():
         print("Запуск с правами администратора отменён.", file=sys.stderr)
         return EXIT_USAGE
+    if args.install_cloudflared:
+        return install_cloudflared()
 
     mode = choose_mode(args.tunnel)
     problem = _check_provider(mode)

@@ -9,6 +9,7 @@ from .. import platform_support as host
 from .. import workspace_manager as ws
 from .._version import __version__
 from ..http.routes.public_upload import public_kinds
+from ..tunnel import install
 from ..tunnel.commands import TunnelCommands
 
 AGENT_DOCS_MARKDOWN = """# NerveForge AI Agent Gateway
@@ -135,9 +136,8 @@ class SystemService:
         only after the panel has already waited on it. The binaries are looked
         up exactly as the providers do, so the two cannot disagree.
         """
-        if mode == "cloudflared" and not (shutil.which("cloudflared")
-                                          or shutil.which("cloudflared.exe")):
-            return "cloudflared не найден в PATH"
+        if mode == "cloudflared" and not install.find_binary():
+            return "cloudflared не найден: скачайте его в панели или установите в PATH"
         if mode == "tailscale" and not (shutil.which("tailscale")
                                         or shutil.which("tailscale.exe")):
             return "tailscale не найден в PATH"
@@ -162,7 +162,7 @@ class SystemService:
             "pending": pending,
             "capabilities": {
                 "tailscale": bool(shutil.which("tailscale") or shutil.which("tailscale.exe")),
-                "cloudflared": bool(shutil.which("cloudflared") or shutil.which("cloudflared.exe")),
+                "cloudflared": bool(install.find_binary()),
                 "bubblewrap": bool(shutil.which("bwrap")),
                 "public_upload": {
                     # The JSON drop box is unchanged; the streaming endpoints

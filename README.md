@@ -91,6 +91,26 @@ bash setup_termux.sh
 
 Or on any OS with Python 3.10+: `python3 run.py`.
 
+### No cloudflared? Let the panel fetch it
+
+A tunnel needs `cloudflared`. You do not have to find it, unpack it or put it on
+`PATH`: open the panel, and when the binary is missing a **Download
+cloudflared** button appears next to the tunnel switch. One press downloads the
+newest release from GitHub, checks the SHA-256 GitHub publishes for that asset
+and writes it to `~/.local/share/nerveforge/bin/cloudflared` (mode `0700`) — no
+root, no system install, no `PATH` edit. NerveForge prefers that copy over
+anything on `PATH`, so the next start just works.
+
+From a terminal, the same thing:
+
+```bash
+python3 -m nerveforge.tunnel.cli --install-cloudflared
+```
+
+Downloads are on request only; nothing is fetched at startup. If the digest does
+not match, or the connection drops, the partial file is deleted and nothing is
+installed.
+
 ### Step 2 — read the connection details
 
 ```
@@ -161,11 +181,11 @@ Full allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; ad
 
 ## 🧪 Tests and code quality
 
-The repository ships **1362 automated unit tests** (Linux, Windows, Android/Termux, API, security,
+The repository ships **1425 automated unit tests** (Linux, Windows, Android/Termux, API, security,
 tunnels). CI runs them on Linux and Windows:
 
 ```bash
-python3 -m unittest discover -s tests -v      # 1362 tests
+python3 -m unittest discover -s tests -v      # 1425 tests
 python3 -m compileall -q src tests run.py     # Python bytecode
 find static -name '*.js' -print0 | xargs -0 -n1 node --check    # JavaScript syntax  # JS syntax
 bash -n setup.sh && bash -n setup_termux.sh   # shell installers
@@ -225,7 +245,7 @@ nerveforge/
 │   ├── uzhas_manager.py          # Shell runner with timeout and tree cancellation
 │   └── workspace_manager.py      # File operations, bwrap sandbox, public uploads
 ├── static/                       # Web panel assets (HTML, CSS, JS)
-├── tests/                        # Unit tests (1362 tests)
+├── tests/                        # Unit tests (1425 tests)
 ├── pyproject.toml                # PEP 517/518 build metadata
 ├── run.py                        # Run in place
 ├── setup.sh / setup_windows.ps1 / setup_termux.sh

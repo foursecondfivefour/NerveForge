@@ -244,6 +244,16 @@ export function createController({ store, api, i18n, toast }) {
     throw new Error(t('tunnel.failed', { error: t('tunnel.timeout') }));
   }
 
+  async function installCloudflared(force = false) {
+    // A 40 MB download, so the caller has to have asked for it. The server
+    // verifies the SHA-256 it got from GitHub before the file is renamed into
+    // place; a mismatch comes back as a 409 with the reason.
+    const result = await api.request('/api/tunnel/install',
+      { method: 'POST', body: { force: Boolean(force) } });
+    store.update({ capabilities: { ...state().capabilities, cloudflared: true } });
+    return result;
+  }
+
   /* -------------------------------------------------------------- files */
   function setUnlocked(unlocked) {
     store.update({ unlocked });
@@ -313,7 +323,7 @@ export function createController({ store, api, i18n, toast }) {
     startSession, setToken, forgetSession,
     armFullAccess, disarmFullAccess,
     runCommand, stopEverything,
-    switchTunnel,
+    switchTunnel, installCloudflared,
     setUnlocked, toggleSandbox, listFiles, readFile, markDirty, writeFile, runSandbox,
     decide,
   };

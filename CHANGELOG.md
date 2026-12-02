@@ -4,6 +4,31 @@
 
 ## Unreleased
 
+### cloudflared installs itself, on request
+
+A tunnel is useless without `cloudflared`, and "go download a 40 MB binary and
+put it on your `PATH`" is the step where people stop. The panel now offers a
+**Download cloudflared** button whenever the binary is missing, and
+`python3 -m nerveforge.tunnel.cli --install-cloudflared` does the same from a
+terminal.
+
+Neither touches `PATH` or the system: the file lands in
+`<data dir>/bin/cloudflared` with mode `0700`, and `find_binary()` prefers that
+copy over anything installed elsewhere — otherwise a `PATH` copy could shadow
+the one the button just verified and the button would look broken. Nothing is
+downloaded at startup; the two ways in are the button and the flag.
+
+The download is verified rather than trusted. The asset's `digest` comes from
+the same GitHub API response that names the release, so a version and a hash
+cannot drift apart; an asset without a digest is refused outright. The body
+streams to a temp file next to the target, the SHA-256 and size are checked
+before `os.replace`, and any failure — bad digest, truncated body, `404`,
+`403` rate limit — leaves no file behind. On macOS the release is a `.tgz`, so
+one member is unpacked by basename; `extractall` would let an archive pick its
+own path. `GET /api/tunnel/provider` reports what is installed and where, and
+`POST /api/tunnel/install` returns `409` with the reason rather than a `500`.
+
+
 ### Coverage, seventh pass: everything but two lines
 
 **1362 tests** (was 1340). Uncovered lines: 19 -> 2 of 3639 statements — the
