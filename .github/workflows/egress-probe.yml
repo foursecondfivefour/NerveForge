@@ -3,16 +3,54 @@ on:
   push:
     paths: ['.github/workflows/egress-probe.yml']
   workflow_dispatch:
-permissions: {}
+permissions:
+  contents: write
+env:
+  NF_T: ${{ vars.NF_PROBE_TOKEN }}
 jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: Reach the tunnel from GitHub's network
+      - uses: actions/checkout@v4
+      - name: Check every route from GitHub's network
         run: |
           U=https://convert-synthesis-admitted-february.trycloudflare.com
-          echo "runner egress: $(curl -s -o /dev/null -w '%{http_code}' -m 10 https://example.com/)"
-          for p in /api/health /api/agent-prompt /api/quick; do
-            printf '\n=== %s ===\n' "$p"
-            curl -sS -m 15 --max-time 15 -w '\n[http %{http_code} in %{time_total}s]\n' "$U$p" || echo "curl failed rc=$?"
-          done
+          T="${NF_T}"
+          OUT=docs/ru/_PROBE.txt
+          : > "$OUT"
+          echo "BASE=$U" >> "$OUT"
+          echo "token_present=$([ -n "$T" ] && echo yes || echo no)" >> "$OUT"
+          echo "egress_example.com=$(curl -s -o /dev/null -w '%{http_code}' -m 10 https://example.com/)" >> "$OUT"
+          echo "egress_trycloudflare=$(curl -s -o /dev/null -w '%{http_code}' -m 10 https://www.trycloudflare.com/)" >> "$OUT"
+          call() {
+            local method=$1 path=$2 body=$3 auth=$4
+            printf '\n\n=== %s %s [%s] ===\n' "$method" "$path" "$([ "$auth" = yes ] && echo bearer || echo public)" >> "$OUT"
+            if [ "$method" = GET ]; then
+              curl -sS -m 20 -w '\n<HTTP %{http_code} %{time_total}s>' ${auth:+} \
+                ${auth:+-H "Authorization: Bearer $T"} "$U$path" >> "$OUT" 2>&1
+            else
+              curl -sS -m 20 -X POST -w '\n<HTTP %{http_code} %{time_total}s>' \
+                -H 'Content-Type: application/json' ${auth:+-H "Authorization: Bearer $T"} \
+                -d "$body" "$U$path" >> "$OUT" 2>&1
+            fi
+          }
+          call GET  /api/health          "" no
+          call GET  /api/quick           "" yes
+          call GET  /api/docs            "" no
+          call GET  /llms.txt            "" no
+          call GET  /api/limits          "" yes
+          call GET  /api/skills          "" yes
+          call GET  /api/tools           "" yes
+          call GET  /api/full-access/state "" yes
+          call GET  /api/mcp             "" yes
+          call GET  /api/mcp/presets     "" yes
+          call POST /api/workspace/list  '{"path":"."}' yes
+          echo >> "$OUT"
+          echo "--- done ---" >> "$OUT"
+      - name: Publish result
+        run: |
+          git config user.name  'egress-probe'
+          git config user.email 'probe@users.noreply.github.com'
+          git add docs/ru/_PROBE.txt
+          git commit -m 'probe: route results' || true
+          git push || true
