@@ -165,12 +165,17 @@ MCP — это JSON-RPC 2.0. Рукопожатие: `initialize` (проток�
   он происходит только когда нажали «подключить». При старте не запускается ничего
   и ничего не перезапускается в фоне.
 
-Тринадцать пресетов идут с адресом или argv, который они ожидают, а `probe()`
+Восемнадцать пресетов идут с адресом или argv, который они ожидают, а `probe()`
 называет ровно то, чего не хватает:
 
 | Пресет | Транспорт | Чем заблокирован |
 |---|---|---|
 | `context7` | http `mcp.context7.com/mcp` (хостится) | ничем: ни установки, ни токена |
+| `deepwiki` | http `mcp.deepwiki.com/mcp` (хостится) | ничем; только публичные репозитории |
+| `serena-mcp` | stdio `pip install serena-agent` | `python3`; установка с этого экрана |
+| `github-mcp` | http `127.0.0.1:8082/mcp` | `github-mcp-server` и токен в `headers` |
+| `adb-mcp` | stdio `npx -y android-mcp` | `npx`, подключённый и авторизованный телефон |
+| `ios-mcp` | stdio `npx -y ios-mcp` | `npx`, pymobiledevice3, доверенная пара |
 | `ida-pro-mcp` | http `127.0.0.1:13337/mcp` | IDA 9.4+ и слушающий плагин |
 | `ghidra-mcp` | http `127.0.0.1:8080/mcp` | окно Ghidra с расширением, JVM |
 | `ghidra-headless-mcp` | stdio `uvx pyghidra-mcp` | `uvx`, Ghidra |

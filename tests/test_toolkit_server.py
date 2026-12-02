@@ -11,7 +11,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from nerveforge.toolkit import installer, mcpserver, tools  # noqa: E402
+from nerveforge.toolkit import installer, mcp, mcpserver, tools  # noqa: E402
 from nerveforge.tunnel import install as tunnel_install  # noqa: E402
 
 
@@ -297,9 +297,22 @@ class InstallerTests(unittest.TestCase):
         self.assertTrue(plan["downloadable"])
         self.assertEqual(plan["repo"], "skylot/jadx")
         self.assertIn("jadx", plan["asset"])
-        refused = installer.plan(tools.BY_ID["volatility3"])
+        # A Python tool has no release asset, and used to be "not downloadable"
+        # with a pointer at pip. Now the bridge runs that pip itself, so the
+        # plan says which package and where it goes.
+        python_tool = installer.plan(tools.BY_ID["volatility3"])
+        self.assertTrue(python_tool["downloadable"])
+        self.assertEqual(python_tool["via"], "pip")
+        self.assertEqual(python_tool["package"], "volatility3")
+
+        # A tool with neither an asset nor a package stays refused, and names
+        # the package managers it does know about.
+        from dataclasses import replace
+
+        from nerveforge.toolkit import tools as _tools
+        refused = installer.plan(replace(_tools.BY_ID["ghidra"], packages={}))
         self.assertFalse(refused["downloadable"])
-        self.assertIn("pip", refused["packages"])
+        self.assertIn("package manager", refused["reason"])
 
     def test_resolve_picks_the_asset_from_a_live_shaped_payload(self):
         payload = {"tag_name": "v1.5.7",
@@ -341,6 +354,81 @@ class InstallerTests(unittest.TestCase):
             rows = installer.status()
         self.assertEqual({row["id"] for row in rows}, set(tools.BY_ID))
         self.assertTrue(all("install_plan" in row for row in rows))
+
+
+class DualEraTests(unittest.TestCase):
+    """One handler that answers both a 2026-07-28 client and an older one."""
+
+    def setUp(self):
+        self.handler = mcpserver.McpRequestHandler(mcpserver.Toolbox(allow_writes=False))
+
+    def call(self, method, params=None, message_id=1):
+        return self.handler.handle({"jsonrpc": "2.0", "id": message_id,
+                                    "method": method, "params": params or {}})
+
+    def test_discover_answers_versions_capabilities_and_identity(self):
+        answer = self.call("server/discover", {"_meta": {mcp.META_VERSION: mcp.PROTOCOL_VERSION}})
+        result = answer["result"]
+        self.assertEqual(result["resultType"], "complete")
+        self.assertEqual(result["supportedVersions"], list(mcp.SUPPORTED_PROTOCOL_VERSIONS))
+        self.assertIn(mcp.PROTOCOL_VERSION, result["supportedVersions"])
+        self.assertIn("tools", result["capabilities"])
+        self.assertEqual(result["_meta"][mcp.META_SERVER_INFO]["name"], mcpserver.SERVER_NAME)
+        self.assertIn("ttlMs", result)
+        self.assertIn(result["cacheScope"], ("public", "private"))
+
+    def test_a_version_we_do_not_speak_is_an_error_that_lists_ours(self):
+        answer = self.call("server/discover", {"_meta": {mcp.META_VERSION: "1900-01-01"}})
+        error = answer["error"]
+        self.assertEqual(error["code"], mcp.CODE_UNSUPPORTED_VERSION)
+        self.assertEqual(error["data"]["requested"], "1900-01-01")
+        self.assertEqual(error["data"]["supported"], list(mcp.SUPPORTED_PROTOCOL_VERSIONS))
+
+    def test_the_handshake_still_answers_in_a_legacy_revision(self):
+        answer = self.call("initialize", {"protocolVersion": "1900-01-01"})
+        self.assertEqual(answer["result"]["protocolVersion"], mcp.LEGACY_PROTOCOL_VERSION)
+        self.assertNotIn("resultType", answer["result"])
+        self.assertIn("serverInfo", answer["result"])
+
+    def test_tool_lists_do_not_grow_a_result_type_for_a_legacy_client(self):
+        legacy = self.call("tools/list", {"_meta": {}})["result"]
+        self.assertNotIn("resultType", legacy)
+        self.assertTrue(legacy["tools"])
+
+    def test_handle_http_returns_the_status_the_revision_requires(self):
+        body = {"jsonrpc": "2.0", "id": 1, "method": "server/discover",
+                "params": {"_meta": {mcp.META_VERSION: "1900-01-01"}}}
+        # The header agrees with the body here: both name a version we do not
+        # speak, so the answer must be the version error, not a mismatch.
+        status, answer = mcpserver.handle_http(
+            self.handler.toolbox, body,
+            headers={"mcp-protocol-version": "1900-01-01"})
+        self.assertEqual(status, 400)
+        self.assertEqual(answer["error"]["code"], mcp.CODE_UNSUPPORTED_VERSION)
+
+    def test_handle_http_answers_404_for_a_missing_method_only_to_modern(self):
+        body = {"jsonrpc": "2.0", "id": 1, "method": "no/such/method",
+                "params": {"_meta": {mcp.META_VERSION: mcp.PROTOCOL_VERSION}}}
+        status, answer = mcpserver.handle_http(self.handler.toolbox, body)
+        self.assertEqual(status, 404)
+        self.assertEqual(answer["error"]["code"], -32601)
+
+        legacy = {"jsonrpc": "2.0", "id": 1, "method": "no/such/method", "params": {}}
+        status, _ = mcpserver.handle_http(self.handler.toolbox, legacy)
+        self.assertEqual(status, 200)
+
+    def test_a_header_that_disagrees_with_the_body_is_a_400(self):
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list",
+                "params": {"_meta": {mcp.META_VERSION: mcp.PROTOCOL_VERSION}}}
+        status, answer = mcpserver.handle_http(
+            self.handler.toolbox, body, headers={"mcp-protocol-version": "2025-06-18"})
+        self.assertEqual(status, 400)
+        self.assertEqual(answer["error"]["message"], "HeaderMismatch")
+
+    def test_a_notification_is_202(self):
+        status, answer = mcpserver.handle_http(
+            self.handler.toolbox, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+        self.assertEqual((status, answer), (202, {}))
 
 
 if __name__ == "__main__":

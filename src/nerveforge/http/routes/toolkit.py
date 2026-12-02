@@ -16,7 +16,7 @@ import re
 
 from ..._version import __version__
 from ...core.errors import BadRequest, Conflict, NotFound, TooManyRequests
-from ...toolkit import installer, mcpserver, mcpservice, registry, skillcatalog, skilldoc, tools
+from ...toolkit import catalog, installer, mcpserver, mcpservice, registry, skillcatalog, skilldoc, tools
 from ..router import RouteTable
 
 SKILLS_PATH = "/api/skills"
@@ -30,6 +30,8 @@ SKILL_VALIDATE_RE = re.compile(r"^/api/skills/[^/]+/validate$")
 TOOLS_PATH = "/api/tools"
 MCP_PATH = "/api/mcp"
 PRESETS_PATH = "/api/mcp/presets"
+CATALOGUE_PATH = "/api/mcp/catalogue"
+CATALOGUE_ADD_PATH = "/api/mcp/catalogue/add"
 
 
 def _service(handler) -> mcpservice.McpService:
@@ -324,6 +326,72 @@ def delete_mcp_server(handler, path):
     return handler.send_json({"ok": True, "id": server_id})
 
 
+# -- the catalogue -----------------------------------------------------------
+def get_mcp_catalogue(handler, path):
+    """Search the public registry. The one route here that reaches the network.
+
+    It is a GET because it changes nothing, and it is *not* called by any other
+    route: the panel asks when a person opens the search box, not before.
+    """
+    query = _query(handler, "q")
+    limit = _query(handler, "limit") or catalog.DEFAULT_LIMIT
+    try:
+        limit = int(limit)
+    except ValueError:
+        raise BadRequest("limit must be a number") from None
+    entries, error = catalog.search(query, limit=limit)
+    return handler.send_json({
+        "servers": [entry.as_dict() for entry in catalog.ranked(entries)],
+        "error": error,
+        "query": query,
+        "registry": catalog.REGISTRY_URL,
+    })
+
+
+def post_mcp_catalogue_add(handler, path):
+    """Add one catalogue entry to the operator's own list, and say what it is.
+
+    Adding is not connecting: this writes an entry in `servers.json` and returns
+    the preset the bridge would use, so the panel can show the argv or the URL
+    to a person before anything runs. A second POST to `/api/mcp/connect` is
+    what starts it, and that route has its own confirmation for writes.
+    """
+    data = handler.read_json()
+    _only(data, {"name", "id"})
+    name = str(data.get("name") or data.get("id") or "")
+    if not name:
+        raise BadRequest("name is required")
+
+    # The entry is re-read from the registry rather than trusted from the body:
+    # an argv in a request body would be a way to add any command to the config
+    # file, which is exactly what the parser exists to prevent.
+    entries, error = catalog.search(name, limit=50)
+    if error:
+        raise BadRequest(error)
+    match = next((entry for entry in entries if entry.name == name), None)
+    if match is None:
+        raise NotFound(f"the registry has no server named {name}")
+    if not match.startable:
+        raise BadRequest(f"{name} cannot be started here: {match.blocked_by}")
+
+    preset = match.as_preset()
+    spec = {"id": preset.id, "title": preset.title, "transport": preset.transport,
+            "kind": preset.kind}
+    if preset.transport == "stdio":
+        spec["command"] = list(preset.command)
+        if preset.extra_env:
+            spec["env"] = dict(preset.extra_env)
+    else:
+        spec["url"] = preset.url
+    try:
+        entry = registry.upsert(registry.from_spec(spec, preset=preset.id))
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from None
+    return handler.send_json({"ok": True, "server": entry, "preset": preset.id,
+                              "blocked_by": match.blocked_by,
+                              "next": "POST /api/mcp/connect with this id to start it"})
+
+
 # -- the server half ---------------------------------------------------------
 def get_mcp_server_tools(handler, path):
     """What this bridge would expose if another tool connected to it."""
@@ -390,6 +458,9 @@ def register(table: RouteTable, ctx) -> None:
     table.add("tool_plan", get_tool_plan, methods=("GET",), exact=("/api/tools/plan",))
     table.add("mcp_status", get_mcp, methods=("GET",), exact=(MCP_PATH,))
     table.add("mcp_presets", get_presets, methods=("GET",), exact=(PRESETS_PATH,))
+    table.add("mcp_catalogue", get_mcp_catalogue, methods=("GET",), exact=(CATALOGUE_PATH,))
+    table.add("mcp_catalogue_add", post_mcp_catalogue_add, methods=("POST",),
+              exact=(CATALOGUE_ADD_PATH,))
     table.add("mcp_docs", get_mcp_docs, methods=("GET",), exact=("/api/mcp/docs",))
     table.add("mcp_docs_call", post_mcp_docs_call, methods=("POST",),
               exact=("/api/mcp/docs/call",))

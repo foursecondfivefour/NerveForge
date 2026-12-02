@@ -3,8 +3,26 @@
 A small, boring implementation of JSON-RPC 2.0 over two transports: `stdio`
 (a child process, one JSON message per line) and Streamable HTTP (one POST per
 message). It is deliberately not a framework. NerveForge needs four methods —
-`initialize`, `tools/list`, `tools/call`, and `ping` — and everything else in
-the spec can wait until something needs it.
+`server/discover`, `tools/list`, `tools/call` and `initialize` — and everything
+else in the spec can wait until something needs it.
+
+**Two protocol eras, one client.** Revision `2026-07-28` removed the handshake:
+there is no `initialize`, no session header, and every request carries its
+version, identity and capabilities in `_meta`. Anything older still opens with
+`initialize`. Every server in the wild is one of the two, and the bridge has to
+speak to both, so it probes:
+
+* **stdio** — send `server/discover` first. A modern server answers; a legacy
+  one fails in a way that is not a modern error code, and the client falls back
+  to the handshake, exactly as the spec's own compatibility rule says.
+* **HTTP** — send a modern request. A modern server that dislikes the version
+  answers `400` with `UnsupportedProtocolVersionError`; a modern server that
+  does not know the method answers `404` with `-32601`; anything else (a bare
+  `400`, a `406`, a connection reset) means the endpoint only speaks the
+  handshake.
+
+The era is a property of the server, not of a request, so it is remembered per
+process or per URL for the life of the client.
 
 Two decisions worth the words:
 
@@ -30,8 +48,25 @@ from typing import Any
 
 from ..core import process as core_process
 
-#: The revision this client speaks. Servers negotiate down if they must.
-PROTOCOL_VERSION = "2025-06-18"
+#: The revision this client prefers. A server that cannot speak it is probed
+#: for the older one rather than refused: the ecosystem moves slower than the
+#: specification, and a decompiler plugin does not update on our schedule.
+PROTOCOL_VERSION = "2026-07-28"
+#: The last revision that opens with a handshake. Still what most published
+#: servers implement, so falling back to it is the normal path, not an error.
+LEGACY_PROTOCOL_VERSION = "2025-06-18"
+#: Every revision this client can hold a conversation in.
+SUPPORTED_PROTOCOL_VERSIONS = (PROTOCOL_VERSION, "2025-11-25", LEGACY_PROTOCOL_VERSION)
+
+#: `_meta` keys of the modern era, verbatim from the specification.
+META_VERSION = "io.modelcontextprotocol/protocolVersion"
+META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo"
+META_CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
+META_SERVER_INFO = "io.modelcontextprotocol/serverInfo"
+
+#: `UnsupportedProtocolVersionError` and "that method does not exist".
+CODE_UNSUPPORTED_VERSION = -32022
+CODE_METHOD_NOT_FOUND = -32601
 CLIENT_NAME = "nerveforge"
 CLIENT_VERSION = "1.0"
 
@@ -44,7 +79,19 @@ class McpError(RuntimeError):
 
 
 class TransportError(McpError):
-    """The connection is gone; the server may need a restart."""
+    """The connection is gone; the server may need a restart.
+
+    `status` and `code` are filled in when the failure came back as an HTTP
+    answer rather than a dead socket: telling a version mismatch apart from a
+    missing method is the whole of the era probe, and both arrive as a 4xx.
+    """
+
+    def __init__(self, message: str, *, status: int | None = None,
+                 code: int | None = None, supported: list[str] | None = None):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.supported = supported or []
 
 
 class ProtocolError(McpError):
@@ -232,20 +279,27 @@ class HttpTransport(Transport):
 
     name = "http"
 
-    def __init__(self, url: str, headers: dict | None = None):
+    def __init__(self, url: str, headers: dict | None = None,
+                 protocol: str = PROTOCOL_VERSION):
         if not url.startswith(("http://", "https://")):
             raise ValueError("an HTTP MCP endpoint must be an absolute URL")
         self.url = url
+        self.protocol = protocol
         self.headers = {"Content-Type": "application/json",
-                        "Accept": "application/json, text/event-stream",
-                        "MCP-Protocol-Version": PROTOCOL_VERSION}
+                        "Accept": "application/json, text/event-stream"}
+        # The header is required from 2025-06-18 on and must equal the `_meta`
+        # field the body carries; older servers were sent it too and ignored it.
+        self.headers["MCP-Protocol-Version"] = protocol
         self.headers.update(headers or {})
-        self._session: str | None = None
+        #: Only the legacy era has a session. The modern one is stateless by
+        #: definition, and sending a header the server does not expect is how a
+        # 400 gets diagnosed as the wrong thing.
+        self._session: str | None = None if protocol >= "2026-07-28" else None
 
     def _post(self, message: dict, timeout: float) -> tuple[int, dict, str]:
         data = json.dumps(message, ensure_ascii=False).encode("utf-8")
         headers = dict(self.headers)
-        if self._session:
+        if self._session and self.protocol < "2026-07-28":
             headers["Mcp-Session-Id"] = self._session
         request = urllib.request.Request(self.url, data=data, headers=headers, method="POST")
         try:
@@ -256,7 +310,8 @@ class HttpTransport(Transport):
                     self._session = session
                 return response.status, dict(response.headers), body.decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
-            return exc.code, dict(exc.headers or {}), (exc.read() or b"").decode("utf-8", "replace")
+            body = (exc.read() or b"").decode("utf-8", "replace")
+            return exc.code, dict(exc.headers or {}), body
         except (urllib.error.URLError, OSError) as exc:
             raise TransportError(f"cannot reach {self.url}: {exc}") from exc
 
@@ -289,7 +344,24 @@ class HttpTransport(Transport):
         if status == 202:                       # accepted notification, no body
             return {"jsonrpc": "2.0", "id": request_id, "result": {}}
         if status >= 400:
-            raise TransportError(f"{self.url} answered HTTP {status}: {body[:200]}")
+            # A 4xx that carries JSON-RPC is an answer, not a dead connection:
+            # it is how a modern server reports a wrong version or a method it
+            # does not have, and the era probe has to read both.
+            code = supported = None
+            if body.strip().startswith("{"):
+                try:
+                    parsed = decode(body)
+                except ProtocolError:
+                    parsed = None
+                if isinstance(parsed, dict):
+                    error = parsed.get("error") if isinstance(parsed.get("error"), dict) else {}
+                    code = error.get("code")
+                    data = error.get("data") if isinstance(error.get("data"), dict) else {}
+                    supported = data.get("supported") if isinstance(data.get("supported"), list) else None
+                    if parsed.get("result") is not None and parsed.get("error") is None:
+                        return parsed
+            raise TransportError(f"{self.url} answered HTTP {status}: {body[:200]}",
+                                 status=status, code=code, supported=supported)
         found = self._from_body(body, request_id)
         if found is None:
             content_type = headers.get("Content-Type", "")
@@ -307,13 +379,42 @@ class HttpTransport(Transport):
         self._session = None
 
 
-class Client:
-    """One session with one MCP server."""
+def http_status(exc: BaseException) -> int | None:
+    """The HTTP status behind an error, wherever it was wrapped."""
+    seen = 0
+    while exc is not None and seen < 5:
+        status = getattr(exc, "status", None)
+        if isinstance(status, int):
+            return status
+        exc = exc.__cause__ or exc.__context__   # type: ignore[assignment]
+        seen += 1
+    return None
 
-    def __init__(self, transport: Transport, info: dict | None = None):
+
+def http_code(exc: BaseException) -> int | None:
+    """The JSON-RPC error code behind an error, if it kept one."""
+    seen = 0
+    while exc is not None and seen < 5:
+        code = getattr(exc, "code", None)
+        if isinstance(code, int):
+            return code
+        exc = exc.__cause__ or exc.__context__   # type: ignore[assignment]
+        seen += 1
+    return None
+
+
+class Client:
+    """One conversation with one MCP server, in whichever era it speaks."""
+
+    def __init__(self, transport: Transport, info: dict | None = None,
+                 protocol: str | None = None):
         self.transport = transport
         self.server_info: dict = info or {}
-        self.protocol: str | None = None
+        #: `None` until `open()` has found out; then the revision in use.
+        self.protocol: str | None = protocol
+        self.era = "unknown"                 # modern | legacy | unknown
+        self.capabilities: dict = {}
+        self.instructions = ""
         self._next_id = 0
 
     # -- framing ----------------------------------------------------------
@@ -321,30 +422,137 @@ class Client:
         self._next_id += 1
         return self._next_id
 
+    def _meta(self) -> dict:
+        """Per-request metadata; the modern era has no session to carry it."""
+        return {
+            META_VERSION: self.protocol or PROTOCOL_VERSION,
+            META_CLIENT_INFO: {"name": CLIENT_NAME, "version": CLIENT_VERSION},
+            META_CLIENT_CAPABILITIES: {},
+        }
+
     def _call(self, method: str, params: dict | None = None,
               timeout: float = DEFAULT_TIMEOUT) -> Any:
         message = {"jsonrpc": "2.0", "id": self._id(), "method": method}
+        if self.era == "modern":
+            params = dict(params or {})
+            params["_meta"] = self._meta()
         if params is not None:
             message["params"] = params
         answer = self.transport.request(message, timeout=timeout)
         if "error" in answer:
             error = answer["error"] if isinstance(answer["error"], dict) else {}
-            raise McpError(f"{method}: {error.get('message') or answer['error']} "
-                           f"(code {error.get('code', '?')})")
+            data = error.get("data") if isinstance(error.get("data"), dict) else {}
+            supported = data.get("supported") if isinstance(data.get("supported"), list) else None
+            raise TransportError(
+                f"{method}: {error.get('message') or answer['error']} "
+                f"(code {error.get('code', '?')})",
+                code=error.get("code"), supported=supported)
         return answer.get("result")
 
     # -- handshake --------------------------------------------------------
     def initialize(self, timeout: float = 30.0) -> dict:
+        """The legacy opening: exchange capabilities once, then announce it."""
         result = self._call("initialize", {
-            "protocolVersion": PROTOCOL_VERSION,
+            "protocolVersion": LEGACY_PROTOCOL_VERSION,
             "capabilities": {},
             "clientInfo": {"name": CLIENT_NAME, "version": CLIENT_VERSION},
         }, timeout=timeout)
         result = result if isinstance(result, dict) else {}
-        self.protocol = result.get("protocolVersion")
+        self.protocol = result.get("protocolVersion") or LEGACY_PROTOCOL_VERSION
+        self.era = "legacy"
         self.server_info = result.get("serverInfo") or {}
+        self.capabilities = result.get("capabilities") or {}
+        self.instructions = str(result.get("instructions") or "")
         self.transport.notify({"method": "notifications/initialized"})
         return result
+
+    def discover(self, timeout: float = 30.0) -> dict:
+        """`server/discover`: versions, capabilities and identity in one call."""
+        result = self._call("server/discover", {}, timeout=timeout)
+        result = result if isinstance(result, dict) else {}
+        self.era = "modern"
+        self.capabilities = result.get("capabilities") or {}
+        self.instructions = str(result.get("instructions") or "")
+        meta = result.get("_meta") if isinstance(result.get("_meta"), dict) else {}
+        self.server_info = meta.get(META_SERVER_INFO) or result.get("serverInfo") or {}
+        return result
+
+    def open(self, timeout: float = 30.0) -> dict:
+        """Work out which era this server speaks, and open it.
+
+        The probe order is the one the specification prescribes, and it matters:
+        asking a legacy server for `server/discover` costs one round trip and
+        a clean failure, while skipping the probe would cost a session that
+        hangs waiting for a handshake nobody wants.
+        """
+        if isinstance(self.transport, HttpTransport):
+            return self._open_http(timeout)
+        return self._open_stdio(timeout)
+
+    def _open_stdio(self, timeout: float) -> dict:
+        # A modern stdio server has no status code to read, so the probe is the
+        # only way to tell the eras apart. Any error that is not a modern one
+        # means "legacy", per the spec's stdio compatibility rule.
+        self.era = "modern"
+        self.protocol = PROTOCOL_VERSION
+        try:
+            result = self.discover(timeout=timeout)
+            self.protocol = _pick_version(result.get("supportedVersions"))
+            return result
+        except McpError as exc:
+            if http_code(exc) is not None and http_code(exc) not in (CODE_METHOD_NOT_FOUND,):
+                # A modern server that answered a modern error: retry with the
+                # version it says it supports instead of falling back.
+                supported = _supported_versions(exc)
+                if supported:
+                    self.protocol = supported[0]
+                    return self.discover(timeout=timeout)
+            self.era = "legacy"
+            self.protocol = LEGACY_PROTOCOL_VERSION
+            return self.initialize(timeout=timeout)
+
+    def _open_http(self, timeout: float) -> dict:
+        self.era = "modern"
+        self.protocol = PROTOCOL_VERSION
+        transport = self.transport
+        assert isinstance(transport, HttpTransport)
+        try:
+            transport.protocol = self.protocol
+            transport.headers["MCP-Protocol-Version"] = self.protocol
+            result = self.discover(timeout=timeout)
+            self.protocol = _pick_version(result.get("supportedVersions")) or self.protocol
+            return result
+        except McpError as exc:
+            status = http_status(exc)
+            code = http_code(exc)
+            supported = _supported_versions(exc)
+            if status == 400 and code == CODE_UNSUPPORTED_VERSION and supported:
+                # The endpoint is modern and will talk once we ask for a
+                # revision it has. Asking for the one it names is the fix.
+                self.protocol = _pick_version(supported) or supported[0]
+                transport.protocol = self.protocol
+                transport.headers["MCP-Protocol-Version"] = self.protocol
+                return self.discover(timeout=timeout)
+            if status == 404 and code == CODE_METHOD_NOT_FOUND:
+                # Modern server, older revision: the method exists in
+                # 2026-07-28 only, so this is where a legacy endpoint lands.
+                pass
+            # Everything else — a bare 4xx, a 406, a reset — is what an
+            # endpoint that only knows the handshake answers.
+            self.era = "legacy"
+            self.protocol = LEGACY_PROTOCOL_VERSION
+            transport.protocol = self.protocol
+            transport.headers["MCP-Protocol-Version"] = self.protocol
+            return self.initialize(timeout=timeout)
+
+    def end(self) -> None:
+        """Close in the era's own way.
+
+        The modern revision has no `shutdown`; closing the transport is the
+        whole of it. The legacy one has no shutdown either, but keeping the
+        method means a future revision that adds one has somewhere to go.
+        """
+        self.transport.close()
 
     # -- tools ------------------------------------------------------------
     def list_tools(self, timeout: float = 30.0) -> list[dict]:
@@ -370,14 +578,43 @@ class Client:
         return result if isinstance(result, dict) else {"content": []}
 
     def ping(self, timeout: float = 10.0) -> bool:
+        """Liveness, in whichever way this era allows.
+
+        `ping` was removed in 2026-07-28, so asking for it there is a guaranteed
+        error; listing the tools is the cheapest request that a modern server
+        must answer and a dead one cannot.
+        """
+        method = "ping" if self.era == "legacy" else "tools/list"
         try:
-            self._call("ping", {}, timeout=timeout)
+            self._call(method, {}, timeout=timeout)
             return True
         except McpError:
             return False
 
     def close(self) -> None:
         self.transport.close()
+
+
+def _supported_versions(exc: BaseException) -> list[str]:
+    """The revisions a server lists inside an UnsupportedProtocolVersionError."""
+    seen = 0
+    while exc is not None and seen < 5:
+        supported = getattr(exc, "supported", None)
+        if isinstance(supported, list) and supported:
+            return [str(item) for item in supported if str(item) in SUPPORTED_PROTOCOL_VERSIONS]
+        exc = exc.__cause__ or exc.__context__   # type: ignore[assignment]
+        seen += 1
+    return []
+
+
+def _pick_version(versions: Any) -> str | None:
+    """The newest revision both sides can speak."""
+    if not isinstance(versions, list):
+        return None
+    for version in (PROTOCOL_VERSION, "2025-11-25", LEGACY_PROTOCOL_VERSION):
+        if version in [str(item) for item in versions]:
+            return version
+    return None
 
 
 def make_client(spec: dict, command: list[str] | None = None,

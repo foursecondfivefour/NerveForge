@@ -294,6 +294,16 @@ export function createController({ store, api, i18n, toast }) {
     return session;
   }
 
+  async function mcpCatalogue(query) {
+    const answer = await api.request(`/api/mcp/catalogue?q=${encodeURIComponent(query || '')}`);
+    store.update({ mcpCatalogue: answer.servers || [], mcpCatalogueError: answer.error || '' });
+    return answer;
+  }
+
+  async function mcpCatalogueAdd(name) {
+    return api.request('/api/mcp/catalogue/add', { method: 'POST', body: { name } });
+  }
+
   async function mcpDisconnect(id) {
     return api.request('/api/mcp/disconnect', { method: 'POST', body: { id } });
   }
@@ -382,7 +392,7 @@ export function createController({ store, api, i18n, toast }) {
     runCommand, stopEverything,
     switchTunnel, installCloudflared,
     loadSkills, openSkill, loadTools, installTool,
-    loadMcp, mcpConnect, mcpDisconnect, loadMcpTools, mcpCall,
+    loadMcp, mcpConnect, mcpCatalogue, mcpCatalogueAdd, mcpDisconnect, loadMcpTools, mcpCall,
     setUnlocked, toggleSandbox, listFiles, readFile, markDirty, writeFile, runSandbox,
     decide,
   };

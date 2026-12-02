@@ -2,6 +2,82 @@
 
 **English** · [Русский](docs/ru/CHANGELOG.md)
 
+## 8.5.0
+
+MCP catches up with the protocol, and the preset list stops being the only
+source of servers.
+
+### 2026-07-28, and the revision before it
+
+The bridge speaks the **2026-07-28** revision, which removes the handshake:
+there is no `initialize`, no `ping`, no session. A server advertises its
+versions and capabilities through `server/discover`, and every request carries
+`_meta` with the protocol version, the client's identity and its capabilities.
+
+Rather than break every 2025-06-18 server still in the wild, the client is
+**dual-era**. It probes with `server/discover` first — the revision asks stdio
+clients to, precisely so that an older server can answer "method not found" and
+be recognised — and falls back to `initialize` when the answer is not modern.
+On HTTP the probe is the same question with a different tell: `400` with
+`-32022` names the versions the server does speak and is retried with one of
+them, `404` with `-32601` means this endpoint only knows the handshake, and a
+bare `400` means the same thing less politely. The era is then a property of
+the session: `_meta` is added only in the modern one, and `Mcp-Session-Id` is
+sent only in the legacy one, because the new revision has no sessions to resume.
+
+The server half answers both. `server/discover` returns `supportedVersions`,
+capabilities, instructions, `ttlMs` and `resultType: "complete"`; `initialize`
+still answers with `2025-06-18`; and `handle_http()` returns the status codes
+the revision makes meaningful — `400` with `UnsupportedProtocolVersionError`
+listing what it speaks, `404` with `-32601` for a method it does not have (the
+new revision needs that to be distinguishable from an old SSE endpoint), `400
+HeaderMismatch` when the `MCP-Protocol-Version` header disagrees with `_meta`,
+and `202` for a notification.
+
+`nerveforge --serve --http 127.0.0.1:8765` is the self-serve listener: the same
+tools over Streamable HTTP, stateless by construction, with a `Host` check that
+turns away a DNS-rebinding page and a `405` for `GET` that says to POST.
+
+### The registry, fetched rather than compiled in
+
+`GET /api/mcp/catalogue?q=` searches the public MCP registry
+(`registry.modelcontextprotocol.io`) and returns only servers this machine could
+start, each with the argv or URL the bridge would use. `POST
+/api/mcp/catalogue/add` re-reads the entry from the registry — never from the
+request body — validates it again, and writes it to `servers.json` without
+connecting it.
+
+A registry document is written by a stranger, so every field is treated as
+untrusted: a package is only run through a runtime the bridge knows (`npx`,
+`uvx`, `dnx`, `docker run`) and only if its identifier is a name rather than a
+path or a flag; an endpoint must be HTTPS or plain HTTP on loopback; a
+description is flattened to one line and truncated; environment variables keep
+their names and lose their values. A server that fails those checks is still
+listed, greyed, with the reason — a refused row teaches more than a missing one.
+Answers are cached for five minutes and a failure is never cached.
+
+### Eighteen presets, and the ones that need a package
+
+Added: `deepwiki` (hosted, keyless, public repositories), `serena-mcp` (★31.9k,
+`pip install serena-agent`, started from the bridge's own interpreter),
+`github-mcp`, `adb-mcp` and `ios-mcp`. `ida-pro-mcp` stays pinned to
+mrexodia's build — the most-starred bridge and the one this project tests
+against — and the note now says why: a preset that silently becomes "the
+newest thing" is a preset that breaks on someone else's release day.
+
+`installer.install()` now runs `pip install --user` for a tool whose whole
+identity is a Python package (`volatility3`, `pymobiledevice3`), so the panel's
+Download button covers them too instead of pointing at a terminal.
+
+### Phones: adb and fastboot apart
+
+`adb` and `fastboot` were one tool id with two binaries, which meant a skill
+that needed one claimed the other. They are now separate: `adb` drives a
+running device, `fastboot` writes to one that is not booted, and each has its
+own packages (including `dnf` and `scoop`) and its own `adb-mcp` preset. The
+agent prompt says where they are, so installing the bridge is a request rather
+than a scavenger hunt.
+
 ## 8.4.0
 
 Skills become files somebody else can read. The twelve procedures were already

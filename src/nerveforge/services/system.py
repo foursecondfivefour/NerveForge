@@ -94,7 +94,15 @@ def get_agent_prompt() -> dict:
             "For library and framework documentation, always use the built-in Context7 server "
             "(GET /api/mcp/docs, then POST /api/mcp/docs/call) instead of relying on remembered "
             "APIs: it is hosted, needs no token, and is connected for you. Check it before you "
-            "write code that depends on a third-party API, not only when a call fails."
+            "write code that depends on a third-party API, not only when a call fails. "
+            "If a capability is missing, do not write an ad-hoc client: search the public MCP "
+            "registry with GET /api/mcp/catalogue?q=<words> — it returns only servers this machine "
+            "can actually start, each with the argv or URL already validated — then "
+            "POST /api/mcp/catalogue/add {\"name\": \"...\"} to write it into the operator's list and "
+            "POST /api/mcp/connect {\"id\": \"...\"} to start it. The same applies to phones and "
+            "devices: `adb`, `fastboot` and the platform tools are in the tool registry "
+            "(GET /api/tools, then POST /api/tools/install {\"id\": \"adb\"}), so installing the "
+            "bridge is a request, not a scavenger hunt."
         ),
         "version": __version__,
         "base_headers": {
@@ -124,6 +132,12 @@ def get_agent_prompt() -> dict:
             "skill": "GET /api/skills/<id>",
             "skill_document": "GET /api/skills/<id>/SKILL.md",
             "skills_bundle": "GET /api/skills/bundle",
+            "mcp_catalogue": "GET /api/mcp/catalogue?q=<words>",
+            "mcp_catalogue_add": "POST /api/mcp/catalogue/add",
+            "mcp_connect": "POST /api/mcp/connect",
+            "mcp_presets": "GET /api/mcp/presets",
+            "tools": "GET /api/tools",
+            "tool_install": "POST /api/tools/install",
         },
         "full_access_phrase": "yesiknow",
     }

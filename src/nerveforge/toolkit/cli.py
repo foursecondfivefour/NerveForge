@@ -17,7 +17,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from . import mcpserver, tools
+from . import mcp, mcpserver, tools
 
 
 def parse_args(argv=None) -> argparse.Namespace:
@@ -32,6 +32,9 @@ def parse_args(argv=None) -> argparse.Namespace:
                         help="print the tool registry and what is installed")
     parser.add_argument("--install", metavar="TOOL",
                         help="download a tool from its GitHub releases into the data dir")
+    parser.add_argument("--http", metavar="HOST:PORT",
+                        help="with --serve: listen on Streamable HTTP instead of stdio "
+                             "(e.g. 127.0.0.1:8765, or 0.0.0.0:8765 to share on the LAN)")
     parser.add_argument("--allow-write", action="store_true",
                         help="with --serve: allow workspace_write and run_command")
     return parser.parse_args(argv)
@@ -74,8 +77,22 @@ def json_packages(packages: dict) -> str:
     return ", ".join(f"{manager}: {name}" for manager, name in sorted(packages.items())) or "none known"
 
 
-def serve(allow_write: bool) -> int:
-    """JSON-RPC on stdin/stdout until the client closes the pipe."""
+def _parse_bind(value: str) -> tuple[str, int]:
+    """`host:port` to a pair, with the errors a person actually makes named."""
+    host, _, port_text = value.rpartition(":")
+    if not host or not port_text:
+        raise SystemExit(f"--http wants HOST:PORT, got {value!r}")
+    try:
+        port = int(port_text)
+    except ValueError:
+        raise SystemExit(f"--http port must be a number, got {port_text!r}") from None
+    if not 0 < port < 65536:
+        raise SystemExit(f"--http port out of range: {port}")
+    return host, port
+
+
+def serve(allow_write: bool, http: str | None = None) -> int:
+    """JSON-RPC on stdio, or on a socket when `--http` asked for one."""
     from .mcpserver import Toolbox
 
     box = Toolbox(allow_writes=allow_write)
@@ -87,13 +104,22 @@ def serve(allow_write: bool) -> int:
     else:
         print("workspace_write and run_command are disabled; pass --allow-write",
               file=sys.stderr, flush=True)
+    if http:
+        host, port = _parse_bind(http)
+
+        def ready(bound_host: str, bound_port: int) -> None:
+            print(f"MCP server on http://{bound_host}:{bound_port}/mcp "
+                  f"({mcp.PROTOCOL_VERSION}, also speaks {mcp.LEGACY_PROTOCOL_VERSION})",
+                  file=sys.stderr, flush=True)
+
+        return mcpserver.serve_http(box, host, port, ready=ready)
     return mcpserver.serve_stdio(box)
 
 
 def main(argv=None) -> int:
     args = parse_args(argv)
     if args.serve:
-        return serve(args.allow_write)
+        return serve(args.allow_write, args.http)
     if args.list_skills:
         return list_skills()
     if args.list_tools:

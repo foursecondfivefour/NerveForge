@@ -26,6 +26,10 @@ export function createMcp({ store, i18n, controller, toast }) {
   let argInput;
   let callBtn;
   let callOut;
+  let catalogueBox;
+  let catalogueInput;
+  let catalogueRows;
+  let catalogueStatus;
 
   const presets = () => store.get().mcpPresets || [];
   const sessions = () => (store.get().mcp || {}).connected || [];
@@ -206,13 +210,87 @@ export function createMcp({ store, i18n, controller, toast }) {
     setAttr(callOut, 'data-error', isError ? 'true' : null);
   }
 
+  /* The registry search. It is a panel of its own because the answer is the
+   * internet's, not this machine's: a row here has not been installed, has not
+   * been started, and may never be startable — which is why every row says so
+   * and the button only writes the entry, never connects it. */
+  function paintCatalogue() {
+    const state = store.get();
+    fill(catalogueRows, []);
+    const rows = state.mcpCatalogue || [];
+    if (state.mcpCatalogueError) {
+      setText(catalogueStatus, state.mcpCatalogueError);
+      setAttr(catalogueStatus, 'data-error', 'true');
+      return;
+    }
+    setAttr(catalogueStatus, 'data-error', null);
+    if (!rows.length) {
+      setText(catalogueStatus, t('mcp.catalogueEmpty'));
+      return;
+    }
+    setText(catalogueStatus, t('mcp.catalogueCount', { n: rows.length }));
+    for (const row of rows) {
+      const badge = row.startable ? t('mcp.catalogueStartable') : t('mcp.catalogueBlocked');
+      const children = [
+        el('div', { cls: 'head', children: [
+          el('span', { cls: 'title', text: row.title || row.name }),
+          el('span', { cls: 'badge', dataset: { state: row.startable ? 'ready' : 'blocked' }, text: badge }),
+        ] }),
+        el('p', { cls: 'summary', text: row.description || row.name }),
+        el('p', { cls: 'meta mono', text: row.transport === 'http'
+          ? row.url
+          : (row.command || []).join(' ') }),
+      ];
+      if (!row.startable && row.blocked_by) {
+        children.push(el('p', { cls: 'meta', text: row.blocked_by }));
+      }
+      const actions = [];
+      if (row.startable) {
+        const add = el('button', {
+          cls: 'btn', attrs: { type: 'button' }, dataset: { size: 'sm', variant: 'secondary' },
+          text: t('mcp.catalogueAdd'),
+        });
+        add.addEventListener('click', async () => {
+          add.disabled = true;
+          try {
+            await controller.mcpCatalogueAdd(row.name);
+            toast(t('mcp.catalogueAdded', { title: row.title || row.name }));
+          } catch (error) {
+            toast(error.message, 'error');
+            add.disabled = false;
+          }
+        });
+        actions.push(add);
+      }
+      if (row.repository) {
+        actions.push(el('a', { cls: 'link', attrs: { href: row.repository, target: '_blank', rel: 'noreferrer' },
+          text: t('mcp.setup') }));
+      }
+      if (actions.length) children.push(el('div', { cls: 'actions', children: actions }));
+      catalogueRows.appendChild(el('article', { cls: 'card', dataset: { ready: row.startable ? 'true' : 'false' },
+        children }));
+    }
+  }
+
+  async function searchCatalogue() {
+    setText(catalogueStatus, t('mcp.catalogueSearching'));
+    try {
+      await controller.mcpCatalogue(catalogueInput.value.trim());
+      paintCatalogue();
+    } catch (error) {
+      setText(catalogueStatus, error.message);
+      setAttr(catalogueStatus, 'data-error', 'true');
+    }
+  }
+
   function paintAll() {
     paintPresets();
+    paintCatalogue();
     paintSessions();
     paintToolForm();
   }
 
-  function mount() {
+  function mount(section) {
     presetList = el('div', { cls: 'grid presets', attrs: { id: 'mcpPresets' } });
     sessionList = el('div', { cls: 'stack sessions', attrs: { id: 'mcpSessions' } });
     toolTitle = el('h3', { attrs: { id: 'mcpToolsTitle' } });
@@ -226,7 +304,28 @@ export function createMcp({ store, i18n, controller, toast }) {
       toolTitle, toolRows, argInput, el('div', { cls: 'actions', children: [callBtn] }), callOut,
     ] });
 
+    catalogueInput = el('input', { cls: 'input', attrs: { id: 'mcpCatalogueQuery', type: 'search',
+      placeholder: t('mcp.cataloguePlaceholder'), spellcheck: 'false' } });
+    catalogueInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') searchCatalogue();
+    });
+    const searchBtn = el('button', { cls: 'btn', attrs: { type: 'button' },
+      dataset: { variant: 'secondary' }, text: t('mcp.catalogueSearch') });
+    searchBtn.addEventListener('click', searchCatalogue);
+    catalogueStatus = el('p', { cls: 'meta', attrs: { id: 'mcpCatalogueStatus' } });
+    catalogueRows = el('div', { cls: 'stack', attrs: { id: 'mcpCatalogueRows' } });
+    catalogueBox = el('section', { cls: 'panel', attrs: { id: 'mcpCatalogue' }, children: [
+      el('h3', { text: t('mcp.catalogueTitle') }),
+      el('p', { cls: 'meta', text: t('mcp.catalogueIntro') }),
+      el('div', { cls: 'actions', children: [catalogueInput, searchBtn] }),
+      catalogueStatus,
+      catalogueRows,
+    ] });
+
     controller.loadMcp().catch((error) => toast(error.message, 'error'));
+    // The catalogue panel lives under the presets, which are mounted by the
+    // shell into its own container, so it is handed over rather than looked up.
+    section.appendChild(catalogueBox);
 
     paintAll();
     return { paints: [paintAll] };
