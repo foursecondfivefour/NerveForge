@@ -42,6 +42,21 @@ def is_macos() -> bool:
     return sys.platform == "darwin"
 
 
+def system_name() -> str:
+    """``linux``, ``windows``, ``darwin`` or ``android``, spelled one way.
+
+    Callers used ``sys.platform``, ``os.name`` and their own tuples; release
+    asset names and package-manager lookups need a single spelling.
+    """
+    if is_android():
+        return "android"
+    if is_windows():
+        return "windows"
+    if is_macos():
+        return "darwin"
+    return "linux"
+
+
 def _first_existing(*candidates: str | None) -> str | None:
     for candidate in candidates:
         if candidate and (shutil.which(candidate) or Path(candidate).is_file()):

@@ -86,13 +86,13 @@ class PickReleaseTests(unittest.TestCase):
         self.assertEqual(picked.url, "https://example.test/cloudflared-linux-amd64")
         self.assertEqual(picked.sha256, DIGEST)
         self.assertEqual(picked.size, len(PAYLOAD))
-        self.assertFalse(picked.is_archive)
+        self.assertIsNone(picked.is_archive)
 
     def test_tarball_assets_are_archives(self):
         picked = install.pick_release(
             release_payload(asset("cloudflared-darwin-arm64.tgz", size=None)),
             "cloudflared-darwin-arm64.tgz")
-        self.assertTrue(picked.is_archive)
+        self.assertEqual(picked.is_archive, (".tar.gz", ".tgz"))
         self.assertIsNone(picked.size)
 
     def test_an_asset_without_a_digest_is_refused(self):

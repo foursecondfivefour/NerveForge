@@ -71,8 +71,18 @@ class Release:
     size: int | None = None
 
     @property
-    def is_archive(self) -> bool:
-        return self.name.endswith((".tgz", ".tar.gz"))
+    def is_archive(self) -> tuple[str, ...] | None:
+        """The archive suffixes this asset carries, if it is one.
+
+        ``True``/``False`` would have been enough until the tool installer
+        needed `.zip` and `.tar.xz`; returning the suffixes keeps the check and
+        the extraction choice in one place.
+        """
+        for suffixes in ((".tar.gz", ".tgz"), (".tar.xz", ".txz"), (".tar.bz2",),
+                         (".zip",), (".tar",)):
+            if self.name.endswith(suffixes):
+                return suffixes
+        return None
 
 
 def bin_dir() -> Path:
@@ -210,10 +220,17 @@ def pick_release(payload: dict, name: str) -> Release:
     raise InstallError(f"в последнем релизе cloudflared нет файла {name}")
 
 
-def resolve_release(name: str | None = None) -> Release:
-    """Look up the newest release and the asset for this host."""
+def resolve_release(name: str | None = None, repo: str = "cloudflare/cloudflared") -> Release:
+    """Look up the newest release and the asset for this host.
+
+    ``repo`` exists for the tool installer: the same release-json shape, the
+    same digest rule and the same refusal when a digest is missing, applied to
+    radare2 or jadx instead of cloudflared. One downloader, several callers.
+    """
     wanted = name or asset_name()
-    return pick_release(fetch_json(API_LATEST), wanted)
+    api = API_LATEST if repo == "cloudflare/cloudflared" else \
+        f"https://api.github.com/repos/{repo}/releases/latest"
+    return pick_release(fetch_json(api), wanted)
 
 
 def download_to(url: str, target: Path, *, sha256: str, expected_size: int | None = None,

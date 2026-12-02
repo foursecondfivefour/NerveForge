@@ -14,6 +14,8 @@ import { createConsole } from './views/console.js';
 import { createFiles } from './views/files.js';
 import { createQueue } from './views/queue.js';
 import { createLogs } from './views/logs.js';
+import { createSkills } from './views/skills.js';
+import { createMcp } from './views/mcp.js';
 import { createSettings, readPreferences, applyPreferences, savePreference } from './views/settings.js';
 
 const ROUTES = [
@@ -21,6 +23,8 @@ const ROUTES = [
   { id: 'console', group: null, ico: '›_' },
   { id: 'files', group: null, ico: '▤' },
   { id: 'queue', group: null, ico: '✓' },
+  { id: 'skills', group: 'nav.group.toolbox', ico: '⚒' },
+  { id: 'mcp', group: null, ico: '⇄' },
   { id: 'logs', group: 'nav.group.system', ico: '≡' },
   { id: 'settings', group: null, ico: '⚙' },
 ];
@@ -66,6 +70,8 @@ export function mount({ store, i18n }) {
     console: createConsole({ store, i18n, controller, toast }),
     files: createFiles({ store, i18n, controller, toast }),
     queue: createQueue({ store, i18n, controller, toast }),
+    skills: createSkills({ store, i18n, controller, toast }),
+    mcp: createMcp({ store, i18n, controller, toast }),
     logs: createLogs({ store, i18n, controller, toast }),
     settings: createSettings({ store, i18n, controller, toast, onPreferences: setPreferences }),
   };

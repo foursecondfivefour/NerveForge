@@ -42,6 +42,38 @@ the public uploads are reachable. Bodies are JSON objects; errors are
 | `GET` | `/api/tunnel/provider` | Bearer | **Tunnel provider status.** Where cloudflared comes from: `installed_here`, `path`, `source` (`downloaded`|`path`|`null`), `expected` (where a download would land) and the release asset `platform` expects. Local copy wins over `PATH`. |
 | `POST` | `/api/tunnel/install` | Bearer | **Download cloudflared.** `{"force": bool}` (optional; anything else is a `400`). Fetches the latest release, verifies the SHA-256 from the same GitHub response, and writes it to the data directory with mode `0700` — no root, no `PATH` change. Answers `201` with `path`, `version`, `sha256`; `200 {"skipped": true}` when a copy is already there and `force` was not set; `409` when the download fails or the digest does not match, and no partial file is left behind. Takes 20-60 s (~40-55 MB). |
 
+## Skills and tools
+
+| Method | Path | Token | Purpose |
+|---|---|---|---|
+| `GET` | `/api/skills` | Bearer | **Skills.** The skill catalogue with readiness computed from what is installed: `ready`, `partial` (a required tool is missing) or `blocked`. Each row names the missing tools, so an agent can see what this machine can actually do. |
+| `GET` | `/api/skills/*` | Bearer | **Read a skill.** One skill with its full procedure in `body`, plus `note`: advice built from the tool registry (what to install, or where to stop). |
+| `GET` | `/api/tools` | Bearer | **Tool registry.** External programs and libraries (ghidra, yara, volatility3...) with `available`, `via` (`binary`|`module`), `path`, `downloadable` and package names per manager. |
+| `GET` | `/api/tools/plan` | Bearer | **Tool install plan.** What a download would fetch for `?id=`: repo, asset name, target path. `downloadable: false` comes with the reason and the packages. |
+| `POST` | `/api/tools/install` | Bearer | **Install a tool.** `{"id": "radare2"}`. Fetches the latest release asset, verifies the SHA-256 from the same GitHub response and writes it to the data dir with mode `0700`. `409` when the download fails or a digest is missing; no partial file is left. Only tools that publish a standalone asset can be installed this way. |
+
+## MCP client
+
+| Method | Path | Token | Purpose |
+|---|---|---|---|
+| `GET` | `/api/mcp` | Bearer | **MCP overview.** Connected sessions, configured servers and the preset catalogue with `ready`, `blockers` and `missing_tools` per preset. Starting a process never happens here. |
+| `GET` | `/api/mcp/presets` | Bearer | **MCP presets.** The shipped presets (IDA, Ghidra, radare2, x64dbg, jadx, Frida, Volatility, Sleuth Kit, YARA, nmap) mapped to this host. |
+| `POST` | `/api/mcp/connect` | Bearer | **Connect an MCP server.** `{"id": "ghidra-mcp", "force": false}`. Starts a stdio server or opens the HTTP endpoint, runs the MCP handshake and answers `201` with the session. `409` when the server cannot be reached. |
+| `POST` | `/api/mcp/disconnect` | Bearer | **Disconnect an MCP server.** Closes the session and kills the process tree. |
+| `GET` | `/api/mcp/tools` | Bearer | **MCP tools.** `?id=` lists the tools a connected server exposes; `&refresh=1` bypasses the cache. |
+| `POST` | `/api/mcp/call` | Bearer | **Call an MCP tool.** `{"id", "tool", "arguments", "timeout", "allow_mutating"}`. Read tools run at once; a tool whose name says it changes state (rename, patch, breakpoint) answers `409` until `allow_mutating` is set. Every call is written to the MCP audit log before it runs. |
+| `GET` | `/api/mcp/config` | Bearer | **Configured MCP servers.** The servers stored in `<config>/mcp/servers.json`, mode `0600`. |
+| `POST` | `/api/mcp/config` | Bearer | **Add or change an MCP server.** Either `{"id"}` (mark a preset as configured) or a full description: `transport`, `command` or `url`, optional `env`/`headers`. Validated before it is stored. |
+| `POST` | `/api/mcp/enable` | Bearer | **Enable an MCP server.** `{"id", "enabled"}`. Disabling also disconnects and stops it. |
+| `DELETE/POST` | `/api/mcp/delete` | Bearer | **Remove an MCP server.** Deletes the configured entry and closes any live session. |
+
+## MCP server
+
+| Method | Path | Token | Purpose |
+|---|---|---|---|
+| `GET` | `/api/mcp/server/tools` | Bearer | **This bridge as an MCP server.** The tools NerveForge exposes to other MCP clients: `list_skills`, `read_skill`, `list_tools`, `workspace_{list,read,write}`, `run_command`, `mcp_servers`. Read tools are safe; write and run are annotated as mutating. |
+| `POST` | `/api/mcp/server/call` | Bearer | **Call this bridge's own MCP tool.** `{"tool", "arguments"}`. Runs the same handler a local MCP client would reach, without starting a second process. |
+
 ## Configurations and system actions
 
 | Method | Path | Token | Purpose |

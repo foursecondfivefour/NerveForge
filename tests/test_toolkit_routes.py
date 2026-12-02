@@ -1,0 +1,395 @@
+"""The toolbox HTTP surface and its command line.
+
+Two properties matter more than the individual answers: a GET never starts a
+process or reaches the network, and every body carries a status code the panel
+can branch on (400 for shape, 404 for unknown, 409 for "the server said no").
+"""
+import io
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from nerveforge.core.errors import BadRequest, Conflict, NotFound, TooManyRequests  # noqa: E402
+from nerveforge.http.routes import toolkit as routes  # noqa: E402
+from nerveforge.toolkit import cli, installer, mcpserver, mcpservice, registry  # noqa: E402
+
+
+class FakeHandler:
+    def __init__(self, body=None, path="/api/x", app=None):
+        self.body = {} if body is None else body
+        self.path = path
+        self.status = None
+        self.payload = None
+        self._app = app
+
+    @property
+    def app(self):
+        return self._app
+
+    def read_json(self):
+        return self.body
+
+    def send_json(self, obj, status=200, extra_headers=None):
+        self.status = status
+        self.payload = obj
+        return obj
+
+
+class FakeService:
+    def __init__(self):
+        self.calls = []
+
+    def status(self):
+        return {"connected": [], "configured": [], "presets": [], "total_tools": 0}
+
+    def connect(self, server_id, force=False):
+        if server_id == "bad":
+            raise mcpservice.McpServiceError("cannot reach it")
+        session = mock.MagicMock()
+        session.info.return_value = {"id": server_id, "connected": True, "tool_count": 2}
+        return session
+
+    def disconnect(self, server_id):
+        return server_id == "ok"
+
+    def tools(self, server_id, refresh=False):
+        if server_id == "bad":
+            raise mcpservice.McpServiceError("tools/list failed")
+        return [{"name": "decompile"}]
+
+    def call(self, server_id, tool, arguments, *, timeout=60, allow_mutating=False):
+        self.calls.append((server_id, tool, allow_mutating))
+        if tool == "rename" and not allow_mutating:
+            # The real service refuses before it reaches the server; a double
+            # that ignores the flag would test nothing.
+            raise mcpservice.McpServiceError("rename changes state; pass allow_mutating")
+        if tool == "slow":
+            raise mcpservice.McpServiceError("no answer within 1s from x")
+        if tool == "broken":
+            raise mcpservice.McpServiceError("the server said no")
+        return {"text": "done", "server": server_id, "tool": tool}
+
+
+def app_with(service=None):
+    app = mock.MagicMock()
+    app.mcp = service if service is not None else FakeService()
+    return app
+
+
+class SkillsRouteTests(unittest.TestCase):
+    def test_the_catalogue_and_one_skill(self):
+        handler = FakeHandler(app=app_with())
+        routes.get_skills(handler, "/api/skills")
+        self.assertEqual(len(handler.payload["skills"]), 12)
+        self.assertIn("by_state", handler.payload["summary"])
+
+        routes.get_skill(FakeHandler(path="/api/skills/binary-triage"), "/api/skills/binary-triage")
+        one = FakeHandler(path="/api/skills/binary-triage")
+        routes.get_skill(one, "/api/skills/binary-triage")
+        self.assertEqual(one.payload["id"], "binary-triage")
+        self.assertIn("# Binary triage", one.payload["body"])
+
+    def test_an_unknown_skill_is_a_404(self):
+        with self.assertRaises(NotFound):
+            routes.get_skill(FakeHandler(), "/api/skills/nope")
+        with self.assertRaises(NotFound):
+            routes.get_skill(FakeHandler(), "/api/skills/")
+        with self.assertRaises(NotFound):
+            routes.get_skill(FakeHandler(), "/api/skills/a/b")
+
+    def test_filters_come_from_the_query_string_on_the_handler(self):
+        handler = FakeHandler(path="/api/skills?state=ready&q=triage")
+        routes.get_skills(handler, "/api/skills")
+        self.assertEqual([row["id"] for row in handler.payload["skills"]], ["binary-triage"])
+
+    def test_tools_filter_and_search(self):
+        handler = FakeHandler(path="/api/tools?category=forensics")
+        routes.get_tools(handler, "/api/tools")
+        self.assertTrue(all(row["category"] == "forensics" for row in handler.payload["tools"]))
+        search = FakeHandler(path="/api/tools?q=yara")
+        routes.get_tools(search, "/api/tools")
+        self.assertEqual([row["id"] for row in search.payload["tools"]], ["yara"])
+
+
+class ToolInstallRouteTests(unittest.TestCase):
+    def test_an_unknown_tool_is_a_404_and_a_bad_body_a_400(self):
+        with self.assertRaises(NotFound):
+            routes.post_tool_install(FakeHandler({"id": "nope"}), "/api/tools/install")
+        with self.assertRaises(BadRequest):
+            routes.post_tool_install(FakeHandler({"nope": 1}), "/api/tools/install")
+        with self.assertRaises(NotFound):
+            routes.post_tool_install(FakeHandler({}), "/api/tools/install")
+
+    def test_a_python_package_is_refused_with_advice(self):
+        with self.assertRaises(BadRequest) as caught:
+            routes.post_tool_install(FakeHandler({"id": "volatility3"}), "/api/tools/install")
+        self.assertIn("pip", str(caught.exception))
+
+    def test_a_successful_install_is_a_201(self):
+        report = {"ok": True, "id": "jadx", "path": "/data/tools/jadx", "version": "v1"}
+        handler = FakeHandler({"id": "jadx"})
+        with mock.patch.object(installer, "install", return_value=report):
+            routes.post_tool_install(handler, "/api/tools/install")
+        self.assertEqual((handler.status, handler.payload), (201, report))
+
+    def test_a_failed_install_is_a_409(self):
+        with mock.patch.object(installer, "install",
+                               side_effect=installer.ToolInstallError("SHA-256 mismatch")):
+            with self.assertRaises(Conflict) as caught:
+                routes.post_tool_install(FakeHandler({"id": "jadx"}), "/api/tools/install")
+        self.assertIn("SHA-256", str(caught.exception))
+
+    def test_the_plan_is_readable_per_tool(self):
+        handler = FakeHandler(path="/api/tools/plan?id=jadx")
+        routes.get_tool_plan(handler, "/api/tools/plan")
+        self.assertTrue(handler.payload["downloadable"])
+        with self.assertRaises(NotFound):
+            routes.get_tool_plan(FakeHandler(path="/api/tools/plan?id=nope"), "/api/tools/plan")
+
+
+class McpRouteTests(unittest.TestCase):
+    def test_status_and_presets(self):
+        status = FakeHandler(app=app_with())
+        routes.get_mcp(status, "/api/mcp")
+        self.assertIn("connected", status.payload)
+        presets = FakeHandler()
+        routes.get_presets(presets, "/api/mcp/presets")
+        self.assertTrue(presets.payload["presets"])
+
+    def test_a_build_without_the_service_answers_400(self):
+        app = mock.MagicMock()
+        app.mcp = None
+        with self.assertRaises(BadRequest):
+            routes.get_mcp(FakeHandler(app=app), "/api/mcp")
+
+    def test_connect_and_disconnect(self):
+        service = FakeService()
+        handler = FakeHandler({"id": "ok"}, app=app_with(service))
+        routes.post_mcp_connect(handler, "/api/mcp/connect")
+        self.assertEqual(handler.status, 201)
+        with self.assertRaises(Conflict):
+            routes.post_mcp_connect(FakeHandler({"id": "bad"}, app=app_with(service)),
+                                    "/api/mcp/connect")
+        with self.assertRaises(BadRequest):
+            routes.post_mcp_connect(FakeHandler({"id": ""}, app=app_with(service)),
+                                    "/api/mcp/connect")
+        with self.assertRaises(BadRequest):
+            routes.post_mcp_connect(FakeHandler({"id": "ok", "extra": 1}, app=app_with(service)),
+                                    "/api/mcp/connect")
+        done = FakeHandler({"id": "ok"}, app=app_with(service))
+        routes.post_mcp_disconnect(done, "/api/mcp/disconnect")
+        self.assertEqual(done.payload["ok"], True)
+        with self.assertRaises(NotFound):
+            routes.post_mcp_disconnect(FakeHandler({"id": "bad"}, app=app_with(service)),
+                                       "/api/mcp/disconnect")
+
+    def test_listing_tools_needs_an_id_and_reports_failures(self):
+        with self.assertRaises(BadRequest):
+            routes.get_mcp_tools(FakeHandler(app=app_with()), "/api/mcp/tools")
+        handler = FakeHandler(path="/api/mcp/tools?id=ok&refresh=1", app=app_with())
+        routes.get_mcp_tools(handler, "/api/mcp/tools")
+        self.assertEqual(handler.payload["tools"][0]["name"], "decompile")
+        with self.assertRaises(Conflict):
+            routes.get_mcp_tools(FakeHandler(path="/api/mcp/tools?id=bad", app=app_with()),
+                                 "/api/mcp/tools")
+
+    def test_calling_a_tool_validates_and_maps_errors(self):
+        service = FakeService()
+        app = app_with(service)
+        ok = FakeHandler({"id": "s", "tool": "decompile", "arguments": {"address": "1"}}, app=app)
+        routes.post_mcp_call(ok, "/api/mcp/call")
+        self.assertEqual(ok.payload["text"], "done")
+        self.assertEqual(service.calls[-1], ("s", "decompile", False))
+
+        # The gate is the service's: without allow_mutating the call never
+        # reaches the server, and that refusal is a 409 the panel turns into a
+        # confirmation dialog.
+        with self.assertRaises(Conflict):
+            routes.post_mcp_call(FakeHandler({"id": "s", "tool": "rename", "arguments": {}},
+                                             app=app), "/api/mcp/call")
+        allowed = FakeHandler({"id": "s", "tool": "rename", "arguments": {},
+                               "allow_mutating": True}, app=app)
+        routes.post_mcp_call(allowed, "/api/mcp/call")
+        self.assertTrue(service.calls[-1][2])
+        with self.assertRaises(TooManyRequests):
+            routes.post_mcp_call(FakeHandler({"id": "s", "tool": "slow", "arguments": {}}, app=app),
+                                 "/api/mcp/call")
+        with self.assertRaises(BadRequest):
+            routes.post_mcp_call(FakeHandler({"id": "s", "tool": "broken", "arguments": {}}, app=app),
+                                 "/api/mcp/call")
+
+    def test_an_unknown_server_is_a_404_and_a_dead_one_a_409(self):
+        service = FakeService()
+
+        def call(server_id):
+            return mock.patch.object(service, "call",
+                                     side_effect=mcpservice.McpServiceError(
+                                         f"unknown MCP server: {server_id}"))
+
+        app = app_with(service)
+        with call("x"):
+            with self.assertRaises(NotFound):
+                routes.post_mcp_call(FakeHandler({"id": "x", "tool": "t", "arguments": {}},
+                                                 app=app), "/api/mcp/call")
+        with mock.patch.object(service, "call",
+                               side_effect=mcpservice.McpServiceError("cannot connect to x: gone")):
+            with self.assertRaises(Conflict):
+                routes.post_mcp_call(FakeHandler({"id": "x", "tool": "t", "arguments": {}},
+                                                 app=app), "/api/mcp/call")
+
+    def test_call_shape_errors(self):
+        app = app_with()
+        cases = ({"id": "s"}, {"id": "s", "tool": "t", "arguments": []},
+                 {"id": "s", "tool": "t", "timeout": 0},
+                 {"id": "s", "tool": "t", "timeout": "x"},
+                 {"id": "s", "tool": "t", "unknown": 1}, {"tool": "t"})
+        for body in cases:
+            with self.subTest(body=body):
+                with self.assertRaises(BadRequest):
+                    routes.post_mcp_call(FakeHandler(body, app=app), "/api/mcp/call")
+
+    def test_config_round_trip_through_the_routes(self):
+        with tempfile.TemporaryDirectory() as dir_:
+            path = Path(dir_) / "servers.json"
+            with mock.patch.object(registry, "config_path", return_value=path):
+                added = FakeHandler({"id": "custom", "transport": "stdio",
+                                     "command": "npx -y x", "title": "Custom"})
+                routes.post_mcp_config(added, "/api/mcp/config")
+                self.assertEqual(added.status, 201)
+                from_preset = FakeHandler({"preset": "radare2-mcp"})
+                routes.post_mcp_config(from_preset, "/api/mcp/config")
+                self.assertEqual(from_preset.payload["id"], "radare2-mcp")
+                listed = FakeHandler()
+                routes.get_mcp_config(listed, "/api/mcp/config")
+                self.assertEqual({row["id"] for row in listed.payload["servers"]},
+                                 {"custom", "radare2-mcp"})
+                with self.assertRaises(BadRequest):
+                    routes.post_mcp_config(FakeHandler({"preset": "nope"}), "/api/mcp/config")
+                with self.assertRaises(BadRequest):
+                    routes.post_mcp_config(FakeHandler({"transport": "pigeon"}),
+                                           "/api/mcp/config")
+
+    def test_enable_and_delete(self):
+        with tempfile.TemporaryDirectory() as dir_:
+            path = Path(dir_) / "servers.json"
+            with mock.patch.object(registry, "config_path", return_value=path):
+                registry.upsert(registry.from_spec({"id": "a", "transport": "stdio",
+                                                    "command": ["x"]}))
+                service = FakeService()
+                enabled = FakeHandler({"id": "a", "enabled": False}, app=app_with(service))
+                routes.post_mcp_enable(enabled, "/api/mcp/enable")
+                self.assertFalse(enabled.payload["enabled"])
+                with self.assertRaises(NotFound):
+                    routes.post_mcp_enable(FakeHandler({"id": "z", "enabled": True},
+                                                       app=app_with(service)), "/api/mcp/enable")
+                with self.assertRaises(BadRequest):
+                    routes.post_mcp_enable(FakeHandler({"id": "a", "enabled": "yes"},
+                                                       app=app_with(service)), "/api/mcp/enable")
+                deleted = FakeHandler(path="/api/mcp/delete?id=a", app=app_with(service))
+                routes.delete_mcp_server(deleted, "/api/mcp/delete")
+                self.assertTrue(deleted.payload["ok"])
+                with self.assertRaises(NotFound):
+                    routes.delete_mcp_server(FakeHandler(path="/api/mcp/delete?id=a",
+                                                         app=app_with(service)), "/api/mcp/delete")
+
+    def test_the_own_server_surface(self):
+        tools_route = FakeHandler(app=app_with())
+        routes.get_mcp_server_tools(tools_route, "/api/mcp/server/tools")
+        self.assertEqual(len(tools_route.payload["tools"]), len(mcpserver.TOOL_SPECS))
+
+        called = FakeHandler({"tool": "list_skills", "arguments": {"state": "ready"}},
+                             app=app_with())
+        routes.post_mcp_server_call(called, "/api/mcp/server/call")
+        self.assertIn("binary-triage", called.payload["content"][0]["text"])
+
+        with self.assertRaises(BadRequest):
+            routes.post_mcp_server_call(FakeHandler({"tool": "nope", "arguments": {}},
+                                                    app=app_with()), "/api/mcp/server/call")
+        with self.assertRaises(BadRequest):
+            routes.post_mcp_server_call(FakeHandler({"tool": "list_skills", "arguments": []},
+                                                    app=app_with()), "/api/mcp/server/call")
+
+
+class CliTests(unittest.TestCase):
+    def run_cli(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(argv)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_listing_skills_and_tools(self):
+        code, out, _ = self.run_cli(["--list-skills"])
+        self.assertEqual(code, 0)
+        self.assertIn("binary-triage", out)
+        code, out, _ = self.run_cli(["--list-tools"])
+        self.assertEqual(code, 0)
+        self.assertIn("ghidra", out)
+
+    def test_no_arguments_explains_itself(self):
+        code, _, err = self.run_cli([])
+        self.assertEqual(code, 2)
+        self.assertIn("--serve", err)
+
+    def test_install_an_unknown_tool(self):
+        code, _, err = self.run_cli(["--install", "nope"])
+        self.assertEqual(code, 2)
+        self.assertIn("unknown tool", err)
+
+    def test_install_reports_success_and_failure(self):
+        with mock.patch.object(installer, "install",
+                               return_value={"version": "v1", "path": "/p"}):
+            code, out, _ = self.run_cli(["--install", "jadx"])
+        self.assertEqual(code, 0)
+        self.assertIn("/p", out)
+        with mock.patch.object(installer, "install",
+                               side_effect=installer.ToolInstallError("no asset")):
+            code, _, err = self.run_cli(["--install", "jadx"])
+        self.assertEqual(code, 1)
+        self.assertIn("no asset", err)
+        self.assertIn("brew", err)       # the advice names the package managers
+
+    def test_packages_are_formatted_or_say_none(self):
+        self.assertEqual(cli.json_packages({}), "none known")
+        self.assertIn("apt: x", cli.json_packages({"apt": "x"}))
+
+    def test_serve_runs_the_stdio_loop(self):
+        seen = {}
+
+        def fake_serve(box):
+            seen["allow_writes"] = box.allow_writes
+            return 0
+
+        with mock.patch.object(mcpserver, "serve_stdio", side_effect=fake_serve):
+            code, _, err = self.run_cli(["--serve"])
+        self.assertEqual(code, 0)
+        self.assertFalse(seen["allow_writes"])
+        self.assertIn("--allow-write", err)
+        with mock.patch.object(mcpserver, "serve_stdio", return_value=0):
+            code, _, err = self.run_cli(["--serve", "--allow-write"])
+        self.assertEqual(code, 0)
+        self.assertIn("full access", err)
+
+    def test_the_flag_is_parsed(self):
+        self.assertTrue(cli.parse_args(["--serve"]).serve)
+        self.assertEqual(cli.parse_args(["--install", "jadx"]).install, "jadx")
+
+
+class RouteRegistrationTests(unittest.TestCase):
+    def test_every_route_is_registered_with_its_methods(self):
+        table = mock.Mock()
+        routes.register(table, mock.Mock())
+        names = {call.args[0] for call in table.add.call_args_list}
+        self.assertTrue({"skills", "skills_one", "tools", "tool_install",
+                         "mcp_status", "mcp_call", "mcp_server_call"} <= names)
+        for call in table.add.call_args_list:
+            self.assertTrue(call.kwargs.get("exact") or call.kwargs.get("prefixes"))
+
+
+if __name__ == "__main__":
+    unittest.main()

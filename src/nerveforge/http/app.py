@@ -14,14 +14,17 @@ from ..http.routes import full_access as full_access_routes
 from ..http.routes import install as install_routes
 from ..http.routes import public_upload as public_upload_routes
 from ..http.routes import system as system_routes
+from ..http.routes import toolkit as toolkit_routes
 from ..http.routes import workspace as workspace_routes
 from ..service.state import ReceiverState
 from ..services import ApprovalService, ConfigService, FullAccessService, SystemService, WorkspaceService
+from ..toolkit import mcpservice
 
 # GET routes that expose local details and therefore require the bearer token.
 GUARDED_GET_PREFIXES = ("/api/state", "/api/limits", "/api/quick", "/api/tunnel", "/api/events",
                         "/api/requests", "/api/full-access/", "/api/uzhas/", "/api/commands/",
-                        "/api/workspace/", "/api/configs", "/api/system/")
+                        "/api/workspace/", "/api/configs", "/api/system/",
+                        "/api/skills", "/api/tools", "/api/mcp")
 
 @dataclass
 class AppContext:
@@ -34,12 +37,13 @@ class AppContext:
     static_dir: Path
     asset_dir: Path
     token: str
+    mcp: mcpservice.McpService | None = None
     table: RouteTable = field(default_factory=RouteTable)
 
     def build_routes(self) -> RouteTable:
         for module in (system_routes, commands_routes, full_access_routes,
                        workspace_routes, public_upload_routes, configs_routes,
-                       install_routes):
+                       install_routes, toolkit_routes):
             module.register(self.table, self)
         return self.table
 
@@ -55,7 +59,8 @@ def build_context(state: ReceiverState, *, token: str, static_dir: Path,
     system = SystemService(state, config_monitor, state.data_dir)
     ctx = AppContext(state=state, approval=approval, full_access=full_access,
                      workspace=workspace, configs=configs, system=system,
-                     static_dir=Path(static_dir), asset_dir=Path(asset_dir), token=token)
+                     static_dir=Path(static_dir), asset_dir=Path(asset_dir), token=token,
+                     mcp=mcpservice.McpService(state.data_dir))
     ctx.build_routes()
     return ctx
 

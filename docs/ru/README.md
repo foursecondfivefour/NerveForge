@@ -201,10 +201,10 @@ python3 -m nerveforge.tunnel.cli --install-cloudflared
 
 ## 🧪 Тестирование и качество кода
 
-Репозиторий покрыт полным набором из **1425 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
+Репозиторий покрыт полным набором из **1657 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
 
 ```bash
-# Запуск 1425 unit-тестов
+# Запуск 1657 unit-тестов
 python3 -m unittest discover -s tests -v
 
 # Проверка байткода Python
@@ -265,10 +265,11 @@ nerveforge/
 │   │   ├── manager.py            # ровно один активный провайдер + tunnel.json
 │   │   ├── providers.py          # CloudflaredProvider / TailscaleProvider
 │   │   └── commands.py           # канал управления из панели (202 + заявка)
+│   ├── toolkit/                  # Скиллы, каталог инструментов и установщик, клиент и сервер MCP
 │   ├── uzhas_manager.py          # Универсальный запуск команд в любой оболочке
 │   └── workspace_manager.py      # Файловые операции, песочница bwrap, публичные загрузки
 ├── static/                       # Ассеты веб-панели (HTML, CSS, JS)
-├── tests/                        # Набор unit-тестов (1425 тестов)
+├── tests/                        # Набор unit-тестов (1657 теста)
 ├── pyproject.toml                # Стандарт сборки PEP 517/518
 ├── run.py                        # Точка входа для запуска на месте
 ├── setup.sh                      # Установщик для Linux Mint / Ubuntu
