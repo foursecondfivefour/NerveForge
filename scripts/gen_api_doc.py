@@ -69,6 +69,28 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
                       "Переключить туннель", "`{\"mode\": \"cloudflared\"|\"tailscale\"|\"none\"}`. Отвечает `202`: "
                                              "заявку применяет процесс, владеющий туннелем. Отвечает `409`, если "
                                              "провайдер не установлен: отсутствующая программа не ждёт таймаута."),
+    "tunnel_provider": ("Tunnel provider status",
+                        "Where cloudflared comes from: `installed_here`, `path`, `source` "
+                        "(`downloaded`|`path`|`null`), `expected` (where a download would land) and "
+                        "the release asset `platform` expects. Local copy wins over `PATH`.",
+                        "Состояние провайдера туннеля",
+                        "Откуда берётся cloudflared: `installed_here`, `path`, `source` "
+                        "(`downloaded`|`path`|`null`), `expected` (куда ляжет скачивание) и ассет "
+                        "релиза, которого ждёт `platform`. Локальная копия приоритетнее `PATH`."),
+    "tunnel_install": ("Download cloudflared",
+                       "`{\"force\": bool}` (optional; anything else is a `400`). Fetches the latest "
+                       "release, verifies the SHA-256 from the same GitHub response, and writes it to the "
+                       "data directory with mode `0700` — no root, no `PATH` change. Answers `201` with "
+                       "`path`, `version`, `sha256`; `200 {\"skipped\": true}` when a copy is already "
+                       "there and `force` was not set; `409` when the download fails or the digest does not "
+                       "match, and no partial file is left behind. Takes 20-60 s (~40-55 MB).",
+                       "Скачать cloudflared",
+                       "`{\"force\": bool}` (необязательно; остальное — `400`). Берёт последний релиз, "
+                       "сверяет SHA-256 из того же ответа GitHub и кладёт файл в папку данных с правами "
+                       "`0700` — без root и без правки `PATH`. Отвечает `201` с `path`, `version`, "
+                       "`sha256`; `200 {\"skipped\": true}`, если копия уже есть, а `force` не передан; "
+                       "`409`, если скачивание сорвалось или хеш не совпал, — недокачанный файл не остаётся. "
+                       "Занимает 20-60 с (~40-55 МБ)."),
     "events": ("Events", "Ring buffer of upload and configuration events.",
                "События", "Кольцевой буфер событий загрузок и конфигураций."),
     "requests": ("HTTP journal", "Recent requests, `?limit=` up to 1000.",
@@ -152,7 +174,7 @@ SECTIONS = (
      ("panel", "docs", "agent_prompt", "health", "admin_hint")),
     ("State and limits", "Состояние и лимиты",
      ("quick", "limits_get", "limits_set", "state", "events", "requests", "system_report")),
-    ("Tunnel", "Туннель", ("tunnel", "tunnel_config")),
+    ("Tunnel", "Туннель", ("tunnel", "tunnel_config", "tunnel_provider", "tunnel_install")),
     ("Configurations and system actions", "Конфигурации и системные действия",
      ("configs", "configs_scan", "config_edit", "system_action")),
     ("Approval queue", "Очередь подтверждений",

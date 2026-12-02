@@ -39,6 +39,8 @@ the public uploads are reachable. Bodies are JSON objects; errors are
 |---|---|---|---|
 | `GET` | `/api/tunnel` | Bearer | **Tunnel state.** `mode`, `url`, `updated_at`, `pending` (a request is queued), `error` (why the last switch failed, or `null`). |
 | `POST` | `/api/tunnel/config` | Bearer | **Switch tunnel.** `{"mode": "cloudflared"|"tailscale"|"none"}`. Answers `202`: the process that owns the tunnel applies the request. Answers `409` when that provider is not installed, so a missing binary never waits for a timeout. |
+| `GET` | `/api/tunnel/provider` | Bearer | **Tunnel provider status.** Where cloudflared comes from: `installed_here`, `path`, `source` (`downloaded`|`path`|`null`), `expected` (where a download would land) and the release asset `platform` expects. Local copy wins over `PATH`. |
+| `POST` | `/api/tunnel/install` | Bearer | **Download cloudflared.** `{"force": bool}` (optional; anything else is a `400`). Fetches the latest release, verifies the SHA-256 from the same GitHub response, and writes it to the data directory with mode `0700` — no root, no `PATH` change. Answers `201` with `path`, `version`, `sha256`; `200 {"skipped": true}` when a copy is already there and `force` was not set; `409` when the download fails or the digest does not match, and no partial file is left behind. Takes 20-60 s (~40-55 MB). |
 
 ## Configurations and system actions
 
