@@ -186,13 +186,20 @@ class SkillCatalogueTests(unittest.TestCase):
                 self.assertLessEqual(len(skillcatalog.description(skill)), 1024)
 
     def test_the_skills_are_packaged_as_data(self):
-        """An installed bridge must ship the files, not only the catalogue."""
-        import tomllib
+        """An installed bridge must ship the files, not only the catalogue.
 
+        Read as text rather than with `tomllib`: that module is 3.11+, and this
+        project supports 3.10 — the first CI run of this test failed on exactly
+        that import while the syntax it guards is version-independent.
+        """
         root = Path(__file__).resolve().parents[1]
-        data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
-        patterns = data["tool"]["setuptools"]["package-data"]["nerveforge"]
-        self.assertTrue(any(pattern.startswith("toolkit/skills/") for pattern in patterns), patterns)
+        text = (root / "pyproject.toml").read_text(encoding="utf-8")
+        start = text.find("[tool.setuptools.package-data]")
+        self.assertNotEqual(start, -1, "package-data section is missing")
+        # Up to the next section header, which is the line starting with "[".
+        rest = text[start:].split("\n", 1)[1]
+        section = rest.split("\n[", 1)[0]
+        self.assertIn("toolkit/skills/", section)
 
     def test_the_generated_front_matter_is_the_spec_fields(self):
         skill = skillcatalog.BY_ID["binary-triage"]
