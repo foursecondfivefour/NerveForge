@@ -1,8 +1,12 @@
 ---
-id: yara-authoring
-category: forensics
-tools: [yara]
-optional: [strings]
+name: yara-authoring
+description: "A rule that catches the family without catching the operating system. Use when working on: yara, detection."
+license: MIT
+metadata:
+  category: forensics
+  tags: yara, detection
+  tools: yara
+  optional-tools: strings
 ---
 
 # Writing YARA rules

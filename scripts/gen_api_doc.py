@@ -101,6 +101,27 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
                                     "from the tool registry (what to install, or where to stop).",
                    "Читать навык", "Один навык с полной процедурой в `body` и `note` — советом, собранным "
                                     "по реестру инструментов (что доустановить или где остановиться)."),
+    "skills_document": ("One skill as SKILL.md",
+                        "`/api/skills/<id>/SKILL.md` — `text/markdown`: the agent-skills standard file "
+                        "for this skill, front matter included. `/skill.md` and `/SKILL.md` both "
+                        "answer. Drop it into `.agents/skills/<id>/` and another client has the same "
+                        "procedure.",
+                        "Навык как SKILL.md",
+                        "`text/markdown`: файл стандарта agent-skills для этого навыка вместе с front "
+                        "matter. Отвечают и `/skill.md`, и `/SKILL.md`. Положите его в "
+                        "`.agents/skills/<id>/` — и у другого клиента та же процедура."),
+    "skills_bundle": ("Every skill as SKILL.md",
+                      "`{version, skills: [{id, path, content}]}` — the whole catalogue ready to be "
+                      "written to disk in one request.",
+                      "Все навыки как SKILL.md",
+                      "`{version, skills: [{id, path, content}]}` — весь каталог, готовый лечь на диск "
+                      "одним запросом."),
+    "skills_validate": ("Check a skill against the spec (path /api/skills/<id>/validate)",
+                        "`{valid, problems}`: the name rules, the 1024-character description limit and "
+                        "whether the folder, the file and the name agree.",
+                        "Проверка навыка по спецификации",
+                        "`{valid, problems}`: правила имени, лимит описания в 1024 символа и совпадение "
+                        "папки, файла и имени."),
     "tools": ("Tool registry", "External programs and libraries (ghidra, yara, volatility3...) with "
                                "`available`, `via` (`binary`|`module`), `path`, `downloadable` and package "
                                "names per manager.",
@@ -287,7 +308,9 @@ SECTIONS = (
     ("State and limits", "Состояние и лимиты",
      ("quick", "limits_get", "limits_set", "state", "events", "requests", "system_report")),
     ("Tunnel", "Туннель", ("tunnel", "tunnel_config", "tunnel_provider", "tunnel_install")),
-    ("Skills and tools", "Навыки и инструменты", ("skills", "skills_one", "tools", "tool_plan", "tool_install")),
+    ("Skills and tools", "Навыки и инструменты",
+     ("skills", "skills_one", "skills_document", "skills_bundle", "skills_validate",
+      "tools", "tool_plan", "tool_install")),
     ("MCP client", "MCP-клиент", ("mcp_status", "mcp_presets", "mcp_docs", "mcp_docs_call",
                                  "mcp_connect", "mcp_disconnect", "mcp_tools", "mcp_call",
                                  "mcp_config_get", "mcp_config_set", "mcp_enable", "mcp_delete")),

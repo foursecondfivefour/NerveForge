@@ -12,12 +12,21 @@ is worse than a rule with a stated one.
 """
 from __future__ import annotations
 
+import re
+
+from ..._version import __version__
 from ...core.errors import BadRequest, Conflict, NotFound, TooManyRequests
-from ...toolkit import installer, mcpserver, mcpservice, registry, skilldoc, tools
+from ...toolkit import installer, mcpserver, mcpservice, registry, skillcatalog, skilldoc, tools
 from ..router import RouteTable
 
 SKILLS_PATH = "/api/skills"
 SKILL_PATH = "/api/skills/"
+
+#: `<id>` only, and `<id>/SKILL.md` in either case. Patterns rather than
+#: prefixes: a skill id and a suffix have a shape, and a route that accepted any
+#: tail would also accept a route that does not exist yet.
+SKILL_DOC_RE = re.compile(r"^/api/skills/[^/]+/[Ss][Kk][Ii][Ll][Ll]\.md$")
+SKILL_VALIDATE_RE = re.compile(r"^/api/skills/[^/]+/validate$")
 TOOLS_PATH = "/api/tools"
 MCP_PATH = "/api/mcp"
 PRESETS_PATH = "/api/mcp/presets"
@@ -48,6 +57,51 @@ def get_skill(handler, path):
     if row is None:
         raise NotFound(f"unknown skill: {skill_id}")
     return handler.send_json(row)
+
+
+def get_skill_document(handler, path):
+    """One skill as a portable `SKILL.md`.
+
+    The bridge's own view of a skill (`body`) is the procedure alone, because
+    the verdict and the tool list sit next to it as fields. Another agent gets
+    no such fields, so this route returns the file that carries them in YAML —
+    the same bytes a repository checkout holds, which is what makes it
+    copyable into `.agents/skills/` without editing.
+    """
+    skill_id = _skill_id(path, SKILL_PATH, "skill.md")
+    content = skilldoc.document(skill_id, version=__version__)
+    if content is None:
+        raise NotFound(f"unknown skill: {skill_id}")
+    return handler.send_bytes(content.encode("utf-8"), "text/markdown; charset=utf-8")
+
+
+def get_skills_bundle(handler, path):
+    return handler.send_json({"version": __version__, "skills": skilldoc.documents(version=__version__)})
+
+
+def get_skill_validate(handler, path):
+    skill_id = _skill_id(path, SKILL_PATH, "validate")
+    if skill_id not in skillcatalog.BY_ID:
+        raise NotFound(f"unknown skill: {skill_id}")
+    problems = skilldoc.validate(skill_id)
+    return handler.send_json({"id": skill_id, "valid": not problems, "problems": problems})
+
+
+def _skill_id(path: str, prefix: str, suffix: str) -> str:
+    """The id between the prefix and the suffix, closing the skill's folder.
+
+    `/api/skills/<id>/SKILL.md` and `/api/skills/<id>/skill.md` both answer:
+    the first is what the standard's own layout uses, and an agent that has
+    one of them in front of it should not have to discover that the other is
+    the accepted spelling.
+    """
+    body = path.split("?", 1)[0]
+    if not body.startswith(prefix) or not body.lower().endswith("/" + suffix):
+        raise NotFound("skill not found")
+    rest = body[len(prefix): -len(suffix) - 1]
+    if not rest or "/" in rest:
+        raise NotFound("skill not found")
+    return rest
 
 
 def post_tool_install(handler, path):
@@ -326,6 +380,10 @@ def _require_id(data: dict) -> str:
 def register(table: RouteTable, ctx) -> None:
     table.add("skills", get_skills, methods=("GET",), exact=(SKILLS_PATH,))
     table.add("skills_one", get_skill, methods=("GET",), prefixes=(SKILL_PATH,))
+    table.add("skills_document", get_skill_document, methods=("GET",), pattern=SKILL_DOC_RE)
+    table.add("skills_bundle", get_skills_bundle, methods=("GET",),
+              exact=("/api/skills/bundle",))
+    table.add("skills_validate", get_skill_validate, methods=("GET",), pattern=SKILL_VALIDATE_RE)
     table.add("tools", get_tools, methods=("GET",), exact=(TOOLS_PATH,))
     table.add("tool_install", post_tool_install, methods=("POST",),
               exact=("/api/tools/install",))

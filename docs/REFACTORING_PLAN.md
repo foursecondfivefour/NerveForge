@@ -6,7 +6,7 @@
 > version 7.0.7). The analysis covered `src/`, `static/`, `tests/`, the installers and the
 > documentation. Test suite at the time of analysis: **66/66 green**.
 >
-> **Status: all eight stages are done. Nine releases later the project is at 8.3.0 with 1680
+> **Status: all eight stages are done. Nine releases later the project is at 8.3.0 with 1698
 > tests.** The "before" numbers below are kept as the record of what motivated each stage; the
 > tables say what each stage started from, not what the suite contains today.
 >

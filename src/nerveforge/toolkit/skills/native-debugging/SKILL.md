@@ -1,8 +1,12 @@
 ---
-id: native-debugging
-category: dev
-tools: [gdb]
-optional: [objdump]
+name: native-debugging
+description: "From a crash to the line that caused it: cores, symbols, and the checklist that finds the frame. Use when working on: debugging, crash, c."
+license: MIT
+metadata:
+  category: dev
+  tags: debugging, crash, c
+  tools: gdb
+  optional-tools: objdump
 ---
 
 # Crash and native debugging

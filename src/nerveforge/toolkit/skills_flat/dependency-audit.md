@@ -1,10 +1,3 @@
----
-id: dependency-audit
-category: dev
-tools: []
-optional: [nmap]
----
-
 # Dependency and supply-chain audit
 
 The question is not "is this package popular". It is "which of these things runs

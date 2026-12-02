@@ -1,4 +1,4 @@
-# NerveForge 8.3.0 ⚡ Arena.ai ↔ PC & Android Bridge
+# NerveForge 8.4.0 ⚡ Arena.ai ↔ PC & Android Bridge
 
 ![NerveForge — Build boldly. Ship cleverly.](assets/nerveforge-lockup.png)
 
@@ -131,6 +131,11 @@ from what is actually installed, so an agent reading `read_skill` never starts a
 cannot finish. On a clean container three are ready, one is one button away and eight are
 blocked; that is the honest answer, not a bug.
 
+Each skill is a standard `SKILL.md` under `skills/<name>/`, in the Agent Skills layout that Claude
+Code, Cursor, Codex and Copilot read, so `GET /api/skills/<id>/SKILL.md` hands the same procedure
+to another agent as a file it can drop into `.agents/skills/`. The verdict stays here, because
+only this machine knows what is installed on it.
+
 **Tools** (`GET /api/tools`). 24 entries across reverse engineering, debugging, mobile, forensics
 and networking, each with the GitHub release asset a download would use. The **install** button
 and the CLI follow the same rule as cloudflared: release asset only, SHA-256 from the same API
@@ -227,6 +232,7 @@ Every protected call needs `Authorization: Bearer <token>`.
 | `POST /api/public/scripts` | public | Create a new `.cs` file (legacy) in the workspace root |
 | `POST /api/public/assets` | public | Create a text file with an allowlisted extension |
 | `GET /api/skills`, `GET /api/skills/<id>` | bearer | Skill catalogue with `ready`/`partial`/`blocked` and the body of one skill |
+| `GET /api/skills/<id>/SKILL.md`, `/bundle` | bearer | Portable Agent Skills files, with generated front matter |
 | `GET /api/tools` | bearer | Tool catalogue: what is installed, what is missing, what can be downloaded |
 | `POST /api/tools/install` | bearer | `{"id": "jadx"}` — download, verify the SHA-256, unpack into the data dir; `201` |
 | `GET /api/mcp/presets` | bearer | Thirteen MCP bridges and what blocks each one |
@@ -234,7 +240,7 @@ Every protected call needs `Authorization: Bearer <token>`.
 | `POST /api/mcp/connect`, `/call`, `/disconnect` | bearer | Drive an MCP server; mutations need `allow_mutating` |
 | `GET /api/mcp/server/tools` | bearer | This bridge as an MCP server: nine tools, write and run annotated |
 
-The reference lists all 63 routes; [docs/API.md](docs/API.md) is generated from the table, so it cannot drift.
+The reference lists all 66 routes; [docs/API.md](docs/API.md) is generated from the table, so it cannot drift.
 
 Full allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; add your own with
 `NERVEFORGE_PUBLIC_UPLOAD_EXTRA`. Details: [docs/PUBLIC_UPLOAD.md](docs/PUBLIC_UPLOAD.md).
@@ -243,11 +249,11 @@ Full allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; ad
 
 ## 🧪 Tests and code quality
 
-The repository ships **1680 automated unit tests** (Linux, Windows, Android/Termux, API, security,
+The repository ships **1698 automated unit tests** (Linux, Windows, Android/Termux, API, security,
 tunnels). CI runs them on Linux and Windows:
 
 ```bash
-python3 -m unittest discover -s tests -v      # 1680 tests
+python3 -m unittest discover -s tests -v      # 1698 tests
 python3 -m compileall -q src tests run.py     # Python bytecode
 find static -name '*.js' -print0 | xargs -0 -n1 node --check    # JavaScript syntax  # JS syntax
 bash -n setup.sh && bash -n setup_termux.sh   # shell installers
@@ -310,7 +316,7 @@ nerveforge/
 │   ├── uzhas_manager.py          # Shell runner with timeout and tree cancellation
 │   └── workspace_manager.py      # File operations, bwrap sandbox, public uploads
 ├── static/                       # Web panel assets (HTML, CSS, JS)
-├── tests/                        # Unit tests (1680 tests)
+├── tests/                        # Unit tests (1698 tests)
 ├── pyproject.toml                # PEP 517/518 build metadata
 ├── run.py                        # Run in place
 ├── setup.sh / setup_windows.ps1 / setup_termux.sh

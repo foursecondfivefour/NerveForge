@@ -1,8 +1,12 @@
 ---
-id: disk-forensics
-category: forensics
-tools: [sleuthkit]
-optional: [plaso, exiftool]
+name: disk-forensics
+description: "Read a disk image without changing it: partitions, timelines, deleted files. Use when working on: forensics, disk, timeline."
+license: MIT
+metadata:
+  category: forensics
+  tags: forensics, disk, timeline
+  tools: sleuthkit
+  optional-tools: plaso, exiftool
 ---
 
 # Disk and filesystem forensics

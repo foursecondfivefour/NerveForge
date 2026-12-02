@@ -166,8 +166,72 @@ class SkillCatalogueTests(unittest.TestCase):
 
     def test_a_missing_file_degrades_to_the_summary(self):
         skill = skillcatalog.BY_ID["binary-triage"]
-        with mock.patch.object(skillcatalog, "SKILLS_DIR", Path("/nonexistent")):
+        with mock.patch.object(skillcatalog, "SKILLS_DIR", Path("/nonexistent")), \
+                mock.patch.object(skillcatalog, "LEGACY_SKILLS_DIR", Path("/nonexistent")):
             self.assertIn(skill.summary, skillcatalog.body(skill))
+
+    def test_skill_files_follow_the_agent_skills_layout(self):
+        """`skills/<name>/SKILL.md`, with the folder and the name in agreement."""
+        for skill in skillcatalog.CATALOGUE:
+            with self.subTest(skill=skill.id):
+                path = skillcatalog.skill_path(skill)
+                self.assertEqual(path.name, "SKILL.md")
+                self.assertEqual(path.parent.name, skill.id)
+                self.assertTrue(path.is_file())
+
+    def test_every_name_satisfies_the_spec(self):
+        for skill in skillcatalog.CATALOGUE:
+            with self.subTest(skill=skill.id):
+                self.assertTrue(skillcatalog.name_is_valid(skill.id), skill.id)
+                self.assertLessEqual(len(skillcatalog.description(skill)), 1024)
+
+    def test_the_skills_are_packaged_as_data(self):
+        """An installed bridge must ship the files, not only the catalogue.
+
+        Read as text rather than with `tomllib`: that module is 3.11+, and this
+        project supports 3.10 — the first CI run of this test failed on exactly
+        that import while the syntax it guards is version-independent.
+        """
+        root = Path(__file__).resolve().parents[1]
+        text = (root / "pyproject.toml").read_text(encoding="utf-8")
+        start = text.find("[tool.setuptools.package-data]")
+        self.assertNotEqual(start, -1, "package-data section is missing")
+        # Up to the next section header, which is the line starting with "[".
+        rest = text[start:].split("\n", 1)[1]
+        section = rest.split("\n[", 1)[0]
+        self.assertIn("toolkit/skills/", section)
+
+    def test_the_generated_front_matter_is_the_spec_fields(self):
+        skill = skillcatalog.BY_ID["binary-triage"]
+        block = skillcatalog.front_matter(skill, version="9.9.9")
+        self.assertTrue(block.startswith("---\nname: binary-triage\n"))
+        self.assertIn("\ndescription: ", block)
+        self.assertIn("\nlicense: MIT\n", block)
+        self.assertIn("\nmetadata:\n  category: re\n", block)
+        self.assertIn("  tools: strings, objdump\n", block)
+        self.assertIn("  version: 9.9.9\n", block)
+        self.assertTrue(block.endswith("---"))
+
+    def test_a_description_with_a_colon_is_quoted(self):
+        skill = skillcatalog.BY_ID["binary-triage"]
+        # "First ten minutes with an unknown file: what it is" would be read as
+        # a mapping by a YAML parser without the quotes.
+        self.assertIn('description: "', skillcatalog.front_matter(skill))
+
+    def test_the_document_carries_the_prose_and_the_metadata(self):
+        skill = skillcatalog.BY_ID["yara-authoring"]
+        text = skillcatalog.document(skill, version="1.2.3")
+        self.assertIn("name: yara-authoring", text)
+        self.assertIn("  version: 1.2.3", text)
+        self.assertIn("# Writing YARA rules", text)
+        # The metadata block appears once, not in front of every paragraph.
+        self.assertEqual(text.count("---\n"), 2)
+
+    def test_the_body_drops_the_front_matter(self):
+        skill = skillcatalog.BY_ID["binary-triage"]
+        body = skillcatalog.skill_body(skill)
+        self.assertFalse(body.lstrip().startswith("---"))
+        self.assertTrue(body.startswith("# Binary triage"))
 
     def test_categories_and_search(self):
         self.assertEqual(sum(skillcatalog.categories().values()), len(skillcatalog.CATALOGUE))

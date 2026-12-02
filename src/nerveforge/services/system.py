@@ -69,6 +69,18 @@ Linux, macOS, Windows (PowerShell/CMD/WSL) and Android (Termux).
    no reason to skip it. Versions, defaults and deprecated calls drift between
    releases; the model's memory of them does not. Treat a signature you have not
    confirmed here as a guess, and say so if the lookup fails.
+
+9. **Skills: procedures with a verdict, and with a portable file:**
+   `GET /api/skills` lists the procedures this machine can actually run (reverse engineering,
+   forensics, mobile, protocol work), each as `ready`, `partial` or `blocked` based on the
+   tools installed here; `GET /api/skills/<id>` returns the body together with that verdict,
+   so a skill whose tools are missing says so before you start it.
+
+   The files follow the Agent Skills standard (`SKILL.md`), so the same text works in other
+   clients: `GET /api/skills/<id>/SKILL.md` answers `text/markdown` with generated front
+   matter, and `GET /api/skills/bundle` returns all of them as `{path, content}` for writing
+   into `.agents/skills/`. Read a skill before a reversing or forensics task instead of
+   improvising the order of steps.
 """
 
 
@@ -108,6 +120,10 @@ def get_agent_prompt() -> dict:
             "docs_tools": "GET /api/mcp/docs",
             "docs_lookup": "POST /api/mcp/docs/call",
             "docs_server": "context7",
+            "skills": "GET /api/skills",
+            "skill": "GET /api/skills/<id>",
+            "skill_document": "GET /api/skills/<id>/SKILL.md",
+            "skills_bundle": "GET /api/skills/bundle",
         },
         "full_access_phrase": "yesiknow",
     }

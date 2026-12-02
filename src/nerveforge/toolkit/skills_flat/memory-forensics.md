@@ -1,10 +1,3 @@
----
-id: memory-forensics
-category: forensics
-tools: [volatility3]
-optional: [yara]
----
-
 # Memory forensics
 
 A RAM image is the only place where "what was running" is a fact rather than an
