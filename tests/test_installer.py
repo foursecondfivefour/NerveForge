@@ -27,6 +27,31 @@ from nerveforge.installer import actions, apps, cli, detect, menu, render  # noq
 from nerveforge.installer.steps import Outcome, Report, Step, StepContext  # noqa: E402
 
 
+def _launcher_root(text: str) -> str | None:
+    """The root a generated launcher points at, parsed back out of the file."""
+    import ast
+
+    for line in text.splitlines():
+        if line.startswith("ROOT = "):
+            try:
+                value = ast.literal_eval(line[len("ROOT = "):])
+            except (SyntaxError, ValueError):
+                return None
+            return value if isinstance(value, str) else None
+    return None
+
+
+def _same_path(written: str, expected: Path) -> bool:
+    """Compare a launcher's root with the tree, whatever separators it used.
+
+    The launcher writes forward slashes on every platform; a Windows runner
+    reads D:/a/... back while str(Path) there is D:\\a\\..., so the two are
+    compared as paths rather than as strings.
+    """
+    normalised = written.rstrip("/\\").replace("\\", "/")
+    return normalised == expected.as_posix().rstrip("/\\")
+
+
 class TempHome(unittest.TestCase):
     """Every test gets its own HOME, so nothing touches the real one."""
 
@@ -247,10 +272,9 @@ class CommandStepTests(TempHome):
         self.assertTrue(script.is_file(), f"{script} was not written")
         text = script.read_text(encoding="utf-8")
         self.assertIn("runpy.run_module", text)
-        # A Python repr of the root, compared as the same repr — str() and
-        # as_posix() disagree about the separator on Windows.
-        root = Path(__file__).resolve().parents[1]
-        self.assertIn(f"ROOT = {str(root)!r}", text)
+        written = _launcher_root(text)
+        self.assertIsNotNone(written, text)
+        self.assertTrue(_same_path(written, Path(__file__).resolve().parents[1]), written)
         if not sys.platform.startswith("win"):
             self.assertTrue(os.access(target, os.X_OK))
 
@@ -300,7 +324,9 @@ class WindowsLauncherTests(TempHome):
         self.assertTrue(script.is_file())
         text = script.read_text(encoding="utf-8")
         self.assertIn("runpy.run_module", text)
-        self.assertIn(f"ROOT = {str(Path(__file__).resolve().parents[1])!r}", text)
+        written = _launcher_root(text)
+        self.assertIsNotNone(written, text)
+        self.assertTrue(_same_path(written, Path(__file__).resolve().parents[1]), written)
 
 
 class SelfCheckTests(TempHome):
