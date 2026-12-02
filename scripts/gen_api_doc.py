@@ -91,6 +91,98 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
                        "`sha256`; `200 {\"skipped\": true}`, если копия уже есть, а `force` не передан; "
                        "`409`, если скачивание сорвалось или хеш не совпал, — недокачанный файл не остаётся. "
                        "Занимает 20-60 с (~40-55 МБ)."),
+    "skills": ("Skills", "The skill catalogue with readiness computed from what is installed: "
+                          "`ready`, `partial` (a required tool is missing) or `blocked`. Each row names "
+                          "the missing tools, so an agent can see what this machine can actually do.",
+               "Навыки", "Каталог навыков с готовностью, посчитанной по установленному: `ready`, "
+                         "`partial` (нет обязательного инструмента) или `blocked`. В каждой строке "
+                         "перечислены недостающие инструменты — агент видит, что машина умеет на самом деле."),
+    "skills_one": ("Read a skill", "One skill with its full procedure in `body`, plus `note`: advice built "
+                                    "from the tool registry (what to install, or where to stop).",
+                   "Читать навык", "Один навык с полной процедурой в `body` и `note` — советом, собранным "
+                                    "по реестру инструментов (что доустановить или где остановиться)."),
+    "tools": ("Tool registry", "External programs and libraries (ghidra, yara, volatility3...) with "
+                               "`available`, `via` (`binary`|`module`), `path`, `downloadable` and package "
+                               "names per manager.",
+               "Реестр инструментов", "Внешние программы и библиотеки (ghidra, yara, volatility3...) с "
+                                      "`available`, `via` (`binary`|`module`), `path`, `downloadable` и "
+                                      "именами пакетов по менеджерам."),
+    "tool_plan": ("Tool install plan", "What a download would fetch for `?id=`: repo, asset name, target "
+                                       "path. `downloadable: false` comes with the reason and the packages.",
+                  "План установки инструмента", "Что скачает кнопка для `?id=`: репозиторий, имя ассета, "
+                                                "путь. При `downloadable: false` — причина и пакеты."),
+    "tool_install": ("Install a tool", "`{\"id\": \"radare2\"}`. Fetches the latest release asset, verifies "
+                                       "the SHA-256 from the same GitHub response and writes it to the data "
+                                       "dir with mode `0700`. `409` when the download fails or a digest is "
+                                       "missing; no partial file is left. Only tools that publish a "
+                                       "standalone asset can be installed this way.",
+                     "Установить инструмент", "`{\"id\": \"radare2\"}`. Берёт последний ассет релиза, "
+                                              "сверяет SHA-256 из того же ответа GitHub и кладёт в папку "
+                                              "данных с правами `0700`. `409`, если скачивание сорвалось "
+                                              "или нет digest; недокачанный файл не остаётся. Так "
+                                              "ставятся только инструменты с отдельным ассетом."),
+    "mcp_status": ("MCP overview", "Connected sessions, configured servers and the preset catalogue with "
+                                   "`ready`, `blockers` and `missing_tools` per preset. Starting a process "
+                                   "never happens here.",
+                   "Обзор MCP", "Подключённые сессии, настроенные серверы и каталог пресетов с `ready`, "
+                                "`blockers` и `missing_tools`. Процессы здесь не запускаются."),
+    "mcp_presets": ("MCP presets", "The shipped presets (IDA, Ghidra, radare2, x64dbg, jadx, Frida, "
+                                   "Volatility, Sleuth Kit, YARA, nmap) mapped to this host.",
+                    "Пресеты MCP", "Поставляемые пресеты (IDA, Ghidra, radare2, x64dbg, jadx, Frida, "
+                                   "Volatility, Sleuth Kit, YARA, nmap) для этой машины."),
+    "mcp_connect": ("Connect an MCP server", "`{\"id\": \"ghidra-mcp\", \"force\": false}`. Starts a stdio "
+                                             "server or opens the HTTP endpoint, runs the MCP handshake and "
+                                             "answers `201` with the session. `409` when the server cannot be "
+                                             "reached.",
+                    "Подключить MCP-сервер", "`{\"id\": \"ghidra-mcp\", \"force\": false}`. Запускает "
+                                             "stdio-сервер или открывает HTTP-эндпоинт, выполняет handshake и "
+                                             "отвечает `201` сессией. `409`, если сервер недоступен."),
+    "mcp_disconnect": ("Disconnect an MCP server", "Closes the session and kills the process tree.",
+                       "Отключить MCP-сервер", "Закрывает сессию и убивает дерево процессов."),
+    "mcp_tools": ("MCP tools", "`?id=` lists the tools a connected server exposes; `&refresh=1` bypasses the "
+                               "cache.",
+                  "Инструменты MCP", "`?id=` возвращает инструменты подключённого сервера; `&refresh=1` "
+                                     "минует кеш."),
+    "mcp_call": ("Call an MCP tool", "`{\"id\", \"tool\", \"arguments\", \"timeout\", \"allow_mutating\"}`. "
+                                     "Read tools run at once; a tool whose name says it changes state "
+                                     "(rename, patch, breakpoint) answers `409` until `allow_mutating` is "
+                                     "set. Every call is written to the MCP audit log before it runs.",
+                  "Вызвать инструмент MCP", "`{\"id\", \"tool\", \"arguments\", \"timeout\", \"allow_mutating\"}`. "
+                                             "Читающие инструменты выполняются сразу; инструмент, чьё имя "
+                                             "означает изменение (переименование, патч, breakpoint), отвечает "
+                                             "`409`, пока не передан `allow_mutating`. Каждый вызов пишется "
+                                             "в аудит до выполнения."),
+    "mcp_config_get": ("Configured MCP servers", "The servers stored in `<config>/mcp/servers.json`, mode "
+                                                 "`0600`.",
+                       "Настроенные MCP-серверы", "Серверы из `<config>/mcp/servers.json`, права `0600`."),
+    "mcp_config_set": ("Add or change an MCP server", "Either `{\"id\"}` (mark a preset as configured) or a "
+                                                      "full description: `transport`, `command` or `url`, "
+                                                      "optional `env`/`headers`. Validated before it is stored.",
+                       "Добавить или изменить MCP-сервер", "Либо `{\"id\"}` (сохранить пресет как настроенный), "
+                                                           "либо полное описание: `transport`, `command` или "
+                                                           "`url`, необязательные `env`/`headers`. Проверяется "
+                                                           "до сохранения."),
+    "mcp_enable": ("Enable an MCP server", "`{\"id\", \"enabled\"}`. Disabling also disconnects and stops it.",
+                   "Включить MCP-сервер", "`{\"id\", \"enabled\"}`. Отключение также разрывает сессию и "
+                                          "останавливает процесс."),
+    "mcp_delete": ("Remove an MCP server", "Deletes the configured entry and closes any live session.",
+                   "Удалить MCP-сервер", "Удаляет запись и закрывает живую сессию, если она была."),
+    "mcp_server_tools": ("This bridge as an MCP server", "The tools NerveForge exposes to other MCP clients: "
+                                                         "`list_skills`, `read_skill`, `list_tools`, "
+                                                         "`workspace_{list,read,write}`, `run_command`, "
+                                                         "`mcp_servers`. Read tools are safe; write and run "
+                                                         "are annotated as mutating.",
+                         "Этот мост как MCP-сервер", "Инструменты, которые NerveForge отдаёт другим MCP-клиентам: "
+                                                     "`list_skills`, `read_skill`, `list_tools`, "
+                                                     "`workspace_{list,read,write}`, `run_command`, "
+                                                     "`mcp_servers`. Читающие безопасны; запись и запуск "
+                                                     "помечены как изменяющие."),
+    "mcp_server_call": ("Call this bridge's own MCP tool", "`{\"tool\", \"arguments\"}`. Runs the same "
+                                                           "handler a local MCP client would reach, without "
+                                                           "starting a second process.",
+                        "Вызвать собственный MCP-инструмент", "`{\"tool\", \"arguments\"}`. Запускает тот же "
+                                                             "обработчик, что и локальный MCP-клиент, не "
+                                                             "поднимая второй процесс."),
     "events": ("Events", "Ring buffer of upload and configuration events.",
                "События", "Кольцевой буфер событий загрузок и конфигураций."),
     "requests": ("HTTP journal", "Recent requests, `?limit=` up to 1000.",
@@ -175,6 +267,11 @@ SECTIONS = (
     ("State and limits", "Состояние и лимиты",
      ("quick", "limits_get", "limits_set", "state", "events", "requests", "system_report")),
     ("Tunnel", "Туннель", ("tunnel", "tunnel_config", "tunnel_provider", "tunnel_install")),
+    ("Skills and tools", "Навыки и инструменты", ("skills", "skills_one", "tools", "tool_plan", "tool_install")),
+    ("MCP client", "MCP-клиент", ("mcp_status", "mcp_presets", "mcp_connect", "mcp_disconnect",
+                                 "mcp_tools", "mcp_call", "mcp_config_get", "mcp_config_set",
+                                 "mcp_enable", "mcp_delete")),
+    ("MCP server", "MCP-сервер", ("mcp_server_tools", "mcp_server_call")),
     ("Configurations and system actions", "Конфигурации и системные действия",
      ("configs", "configs_scan", "config_edit", "system_action")),
     ("Approval queue", "Очередь подтверждений",

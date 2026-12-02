@@ -1,0 +1,194 @@
+"""Fetch a tool binary from GitHub releases, verified, into the data directory.
+
+This is the cloudflared downloader applied to a whole catalogue. The rules did
+not change — SHA-256 from the same API response, temp file, verify, rename,
+mode 0700 — because those rules are what make an automatic download acceptable
+in the first place. What changed is the shape of the answer: some projects ship
+a bare binary (radare2), some a `.zip` with a directory inside (jadx), some a
+`.tar.gz` whose single member is the binary. All three are handled by choosing
+the member by basename and writing it where we decided, never by extracting an
+archive's own paths.
+
+A tool that publishes no standalone asset is not downloaded at all. Guessing at
+a `.deb` or a package manager is a different kind of decision, and the panel
+tells the operator which command to run instead.
+"""
+from __future__ import annotations
+
+import os
+import tempfile
+import zipfile
+from pathlib import Path
+
+from .. import paths
+from ..tunnel import install as tunnel_install
+from . import tools
+
+
+class ToolInstallError(RuntimeError):
+    """The download could not be completed or verified."""
+
+
+def install_dir() -> Path:
+    return tools.local_dir()
+
+
+def _extract_zip(archive: Path, member_name: str, target: Path) -> Path:
+    """One member out of a zip, matched by basename and written to ``target``."""
+    try:
+        with zipfile.ZipFile(archive) as bundle:
+            for info in bundle.infolist():
+                if info.is_dir() or Path(info.filename).name != member_name:
+                    continue
+                with bundle.open(info) as source, open(target, "wb") as handle:
+                    while True:
+                        chunk = source.read(1024 * 256)
+                        if not chunk:
+                            break
+                        handle.write(chunk)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                return target
+    except (zipfile.BadZipFile, OSError) as exc:
+        raise ToolInstallError(f"cannot unpack {archive.name}: {exc}") from exc
+    raise ToolInstallError(f"{archive.name} does not contain {member_name}")
+
+
+def _extract_tar(archive: Path, member_name: str, target: Path) -> Path:
+    """The tarball case; the tunnel installer already does this correctly."""
+    try:
+        return tunnel_install._extract_tar_member(archive, member_name, target)
+    except tunnel_install.InstallError as exc:
+        raise ToolInstallError(str(exc)) from exc
+
+
+ARCHIVE_SUFFIXES = ((".tar.gz", ".tgz"), (".tar.xz", ".txz"), (".tar.bz2",), (".zip",))
+
+
+def archive_suffix(name: str) -> str:
+    """The full extension of an asset, including the compound ones."""
+    for suffixes in ARCHIVE_SUFFIXES:
+        for suffix in suffixes:
+            if name.endswith(suffix):
+                return suffix
+    return ""
+
+
+def extract(archive: Path, member_name: str, target: Path) -> Path:
+    """Dispatch on the archive type, or copy a lone binary into place."""
+    suffixes = next((s for s in ARCHIVE_SUFFIXES if archive.name.endswith(s)), None)
+    if suffixes is None:
+        # Some assets are the binary itself but were saved under a generic name
+        # by the downloader; treat it as bytes to copy.
+        target.write_bytes(archive.read_bytes())
+        return target
+    if suffixes == (".zip",):
+        return _extract_zip(archive, member_name, target)
+    return _extract_tar(archive, member_name, target)
+
+
+def binary_name(spec: tools.ToolSpec) -> str:
+    """The executable we expect inside an archive, per host conventions.
+
+    `github_archive_member` wins when the project names it differently from the
+    command (radare2 ships `radare2.exe`, the command is `r2`).
+    """
+    if spec.github_archive_member:
+        return spec.github_archive_member
+    name = spec.binaries[0] if spec.binaries else spec.id
+    return name + (".exe" if os.name == "nt" else "")
+
+
+def plan(spec: tools.ToolSpec) -> dict:
+    """What a download would do, without doing it.
+
+    The panel shows this before the button is meaningful: which asset, from
+    which repo, and whether GitHub publishes a digest for it at all.
+    """
+    if not spec.download_available():
+        return {"id": spec.id, "downloadable": False,
+                "reason": "no standalone release asset; install it with a package manager",
+                "packages": dict(spec.packages), "homepage": spec.homepage}
+    return {
+        "id": spec.id,
+        "downloadable": True,
+        "repo": spec.github,
+        "asset": tools.github_asset_for(spec),
+        "binary": binary_name(spec),
+        "target": str(install_dir() / binary_name(spec)),
+        "homepage": spec.homepage,
+    }
+
+
+def install(spec: tools.ToolSpec, *, repo_release=None) -> dict:
+    """Download, verify and place one tool; returns a small report."""
+    if not spec.download_available():
+        raise ToolInstallError(
+            f"{spec.id} publishes no standalone binary; use a package manager "
+            f"({', '.join(sorted(spec.packages)) or 'none known'}) or {spec.homepage}")
+    target = install_dir() / binary_name(spec)
+    try:
+        release = repo_release or _resolve(spec)
+    except tunnel_install.InstallError as exc:
+        raise ToolInstallError(str(exc)) from exc
+    if not release.name:
+        raise ToolInstallError(f"no release asset for {spec.id} on this host")
+    with tempfile.TemporaryDirectory(prefix="nf-tool-") as workdir:
+        work = Path(workdir)
+        if release.is_archive:
+            # The compound suffix matters: `jadx-1.0.tar.gz` saved as `asset.gz`
+            # would be copied out as if it were the binary rather than unpacked.
+            archive = work / ("asset" + archive_suffix(release.name)
+                              if archive_suffix(release.name) else "asset.bin")
+            try:
+                tunnel_install.download_to(release.url, archive, sha256=release.sha256)
+            except tunnel_install.InstallError as exc:
+                raise ToolInstallError(str(exc)) from exc
+            staged = work / binary_name(spec)
+            try:
+                extract(archive, binary_name(spec), staged)
+            except ToolInstallError:
+                # A zip of one binary that is named differently is common;
+                # fall back to the spec's own id before giving up.
+                extract(archive, spec.id, staged)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(staged, target)
+        else:
+            try:
+                tunnel_install.download_to(release.url, target, sha256=release.sha256,
+                                           expected_size=release.size)
+            except tunnel_install.InstallError as exc:
+                raise ToolInstallError(str(exc)) from exc
+    paths.secure_chmod(target, 0o700)
+    return {"ok": True, "id": spec.id, "path": str(target), "version": release.tag,
+            "sha256": release.sha256, "asset": release.name}
+
+
+def _resolve(spec: tools.ToolSpec) -> tunnel_install.Release:
+    """Find this host's asset in the newest release, by template then by shape."""
+    template = tools.github_asset_for(spec)
+    if not template:
+        raise ToolInstallError(f"{spec.id} has no release asset for this platform")
+    api = f"https://api.github.com/repos/{spec.github}/releases/latest"
+    payload = tunnel_install.fetch_json(api)
+    tag = str(payload.get("tag_name") or "")
+    version = tag[1:] if tag[:1] in ("v", "V") else tag
+    assets = payload.get("assets")
+    if not isinstance(assets, list):
+        raise tunnel_install.InstallError(f"{spec.github} has no release assets")
+    wanted = tools.github_asset_for(spec, version)
+    asset = tools.match_asset(assets, wanted or "")
+    if asset is None:
+        raise tunnel_install.InstallError(
+            f"{spec.github} {tag} has no asset like {wanted}")
+    return tunnel_install.pick_release({"tag_name": tag, "assets": [asset]},
+                                       str(asset.get("name")))
+
+
+def status() -> list[dict]:
+    """The registry rows, each with its install plan attached."""
+    rows = tools.status()
+    by_id = {spec.id: spec for spec in tools.CATALOGUE}
+    for row in rows:
+        row["install_plan"] = plan(by_id[row["id"]])
+    return rows

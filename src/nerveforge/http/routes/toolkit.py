@@ -1,0 +1,287 @@
+"""Skills, the tool registry, and MCP servers from the panel and the agent.
+
+One rule shapes this whole module: nothing here starts a process or reaches the
+network unless the request explicitly asks for it. `GET /api/mcp` is cheap and
+safe; `POST /api/mcp/connect` starts a child; `POST /api/mcp/call` talks to it.
+An agent exploring the API should be able to read everything without causing
+anything to happen.
+"""
+from __future__ import annotations
+
+from ...core.errors import BadRequest, Conflict, NotFound, TooManyRequests
+from ...toolkit import installer, mcpserver, mcpservice, registry, skilldoc, tools
+from ..router import RouteTable
+
+SKILLS_PATH = "/api/skills"
+SKILL_PATH = "/api/skills/"
+TOOLS_PATH = "/api/tools"
+MCP_PATH = "/api/mcp"
+PRESETS_PATH = "/api/mcp/presets"
+
+
+def _service(handler) -> mcpservice.McpService:
+    service = getattr(handler.app, "mcp", None)
+    if service is None:
+        raise BadRequest("the MCP service is not available in this build")
+    return service
+
+
+# -- skills ------------------------------------------------------------------
+def get_skills(handler, path):
+    query = _query(handler, "q")
+    state = _query(handler, "state")
+    rows = skilldoc.search(query) if query else skilldoc.listing()
+    if state:
+        rows = [row for row in rows if row["state"] == state]
+    return handler.send_json({"skills": rows, "summary": skilldoc.summary()})
+
+
+def get_skill(handler, path):
+    skill_id = path[len(SKILL_PATH):].strip("/")
+    if not skill_id or "/" in skill_id:
+        raise NotFound("skill not found")
+    row = skilldoc.get(skill_id)
+    if row is None:
+        raise NotFound(f"unknown skill: {skill_id}")
+    return handler.send_json(row)
+
+
+def post_tool_install(handler, path):
+    """Download one tool from its GitHub releases, verified, into the data dir.
+
+    Same shape as the cloudflared install: a failed download is a 409 with the
+    reason, and nothing is left on disk.
+    """
+    data = handler.read_json()
+    _only(data, {"id"})
+    tool_id = str(data.get("id") or "").strip()
+    spec = tools.BY_ID.get(tool_id)
+    if spec is None:
+        raise NotFound(f"unknown tool: {tool_id}")
+    if spec.module and not spec.download_available():
+        raise BadRequest(f"{tool_id} is a Python package; install it with pip "
+                         f"(no download is offered for it)")
+    try:
+        report = installer.install(spec)
+    except installer.ToolInstallError as exc:
+        raise Conflict(str(exc)) from exc
+    return handler.send_json(report, 201)
+
+
+def get_tool_plan(handler, path):
+    tool_id = _query(handler, "id")
+    spec = tools.BY_ID.get(tool_id)
+    if spec is None:
+        raise NotFound(f"unknown tool: {tool_id}")
+    return handler.send_json(installer.plan(spec))
+
+
+def get_tools(handler, path):
+    category = _query(handler, "category")
+    rows = tools.search(_query(handler, "q") or "") if _query(handler, "q") else tools.status()
+    if category:
+        rows = [row for row in rows if row["category"] == category]
+    return handler.send_json({"tools": rows, "summary": tools.summary()})
+
+
+# -- MCP client --------------------------------------------------------------
+def get_mcp(handler, path):
+    return handler.send_json(_service(handler).status())
+
+
+def get_presets(handler, path):
+    return handler.send_json({"presets": registry.preset_list()})
+
+
+def post_mcp_connect(handler, path):
+    data = handler.read_json()
+    _only(data, {"id", "force"})
+    server_id = _require_id(data)
+    try:
+        session = _service(handler).connect(server_id, force=bool(data.get("force", False)))
+    except mcpservice.McpServiceError as exc:
+        raise Conflict(str(exc)) from exc
+    return handler.send_json(session.info(), 201)
+
+
+def post_mcp_disconnect(handler, path):
+    data = handler.read_json()
+    _only(data, {"id"})
+    server_id = _require_id(data)
+    if not _service(handler).disconnect(server_id):
+        raise NotFound(f"{server_id} is not connected")
+    return handler.send_json({"ok": True, "id": server_id})
+
+
+def get_mcp_tools(handler, path):
+    server_id = _query(handler, "id")
+    if not server_id:
+        raise BadRequest("id is required")
+    try:
+        rows = _service(handler).tools(server_id, refresh=_query(handler, "refresh") == "1")
+    except mcpservice.McpServiceError as exc:
+        raise Conflict(str(exc)) from exc
+    return handler.send_json({"id": server_id, "tools": rows})
+
+
+def post_mcp_call(handler, path):
+    data = handler.read_json()
+    _only(data, {"id", "tool", "arguments", "timeout", "allow_mutating"})
+    server_id = _require_id(data)
+    tool = str(data.get("tool") or "").strip()
+    if not tool:
+        raise BadRequest("tool is required")
+    arguments = data.get("arguments")
+    if arguments is None:
+        arguments = {}
+    if not isinstance(arguments, dict):
+        raise BadRequest("arguments must be an object")
+    timeout = data.get("timeout", 60)
+    if not isinstance(timeout, (int, float)) or not 1 <= timeout <= 600:
+        raise BadRequest("timeout must be a number between 1 and 600")
+    try:
+        result = _service(handler).call(
+            server_id, tool, arguments, timeout=float(timeout),
+            allow_mutating=bool(data.get("allow_mutating", False)))
+    except mcpservice.McpServiceError as exc:
+        message = str(exc)
+        if "changes state" in message or "mutat" in message:
+            raise Conflict(message) from exc
+        if "no answer within" in message or "timed out" in message:
+            raise TooManyRequests(message) from exc
+        if "unknown MCP server" in message:
+            raise NotFound(message) from exc
+        if "cannot connect" in message or "is disabled" in message:
+            # The server exists but is not usable right now; 400 would tell the
+            # panel to fix its request instead of offering a retry.
+            raise Conflict(message) from exc
+        raise BadRequest(message) from exc
+    return handler.send_json(result)
+
+
+def get_mcp_config(handler, path):
+    servers = registry.load()
+    return handler.send_json({"servers": sorted(servers.values(), key=lambda s: s.get("id", ""))})
+
+
+def post_mcp_config(handler, path):
+    data = handler.read_json()
+    preset = data.get("preset")
+    source = data
+    if preset:
+        found = registry.preset_for(str(preset))
+        if found is None:
+            raise BadRequest(f"unknown preset: {preset}")
+        source = dict(found, **{"id": data.get("id") or found["id"]})
+        if data.get("url"):
+            source["url"] = data["url"]
+        if data.get("command"):
+            source["command"] = data["command"]
+    try:
+        entry = registry.from_spec(source, preset=str(preset) if preset else None)
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
+    return handler.send_json(registry.upsert(entry), 201)
+
+
+def post_mcp_enable(handler, path):
+    data = handler.read_json()
+    _only(data, {"id", "enabled"})
+    server_id = _require_id(data)
+    enabled = data.get("enabled")
+    if not isinstance(enabled, bool):
+        raise BadRequest("enabled must be boolean")
+    entry = registry.enable(server_id, enabled)
+    if entry is None:
+        raise NotFound(f"unknown MCP server: {server_id}")
+    if not enabled:
+        _service(handler).disconnect(server_id)
+    return handler.send_json(entry)
+
+
+def delete_mcp_server(handler, path):
+    server_id = _query(handler, "id") or handler.read_json().get("id")
+    if not server_id:
+        raise BadRequest("id is required")
+    _service(handler).disconnect(str(server_id))
+    if not registry.remove(str(server_id)):
+        raise NotFound(f"unknown MCP server: {server_id}")
+    return handler.send_json({"ok": True, "id": server_id})
+
+
+# -- the server half ---------------------------------------------------------
+def get_mcp_server_tools(handler, path):
+    """What this bridge would expose if another tool connected to it."""
+    return handler.send_json({"tools": mcpserver.TOOL_SPECS,
+                              "version": mcpserver.SERVER_VERSION})
+
+
+def post_mcp_server_call(handler, path):
+    """Let the panel exercise its own MCP surface without a second process."""
+    data = handler.read_json()
+    name = str(data.get("tool") or "")
+    arguments = data.get("arguments")
+    if arguments is None:
+        arguments = {}
+    if not isinstance(arguments, dict):
+        raise BadRequest("arguments must be an object")
+    handler_box = mcpserver.Toolbox(workspace=getattr(handler.app, "workspace", None),
+                                    full_access=getattr(handler.app, "full_access", None),
+                                    mcps=getattr(handler.app, "mcp", None))
+    answer = mcpserver.McpRequestHandler(handler_box).handle(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+         "params": {"name": name, "arguments": arguments}})
+    if "error" in answer:
+        raise BadRequest(answer["error"]["message"])
+    return handler.send_json(answer["result"])
+
+
+# -- helpers -----------------------------------------------------------------
+def _query(handler, key: str) -> str:
+    """One query parameter from the request target.
+
+    Routes are dispatched with the query string already stripped (`path` is
+    just the path), so the raw target on the handler is the only place it
+    survives. Every existing route reads it the same way.
+    """
+    from urllib.parse import parse_qs, urlparse
+    values = parse_qs(urlparse(getattr(handler, "path", "") or "").query).get(key) or [""]
+    return values[0]
+
+
+def _only(data: dict, allowed: set[str]) -> None:
+    extra = set(data) - allowed
+    if extra:
+        raise BadRequest(f"unsupported fields: {', '.join(sorted(extra))}")
+
+
+def _require_id(data: dict) -> str:
+    server_id = str(data.get("id") or "").strip()
+    if not server_id:
+        raise BadRequest("id is required")
+    return server_id
+
+
+def register(table: RouteTable, ctx) -> None:
+    table.add("skills", get_skills, methods=("GET",), exact=(SKILLS_PATH,))
+    table.add("skills_one", get_skill, methods=("GET",), prefixes=(SKILL_PATH,))
+    table.add("tools", get_tools, methods=("GET",), exact=(TOOLS_PATH,))
+    table.add("tool_install", post_tool_install, methods=("POST",),
+              exact=("/api/tools/install",))
+    table.add("tool_plan", get_tool_plan, methods=("GET",), exact=("/api/tools/plan",))
+    table.add("mcp_status", get_mcp, methods=("GET",), exact=(MCP_PATH,))
+    table.add("mcp_presets", get_presets, methods=("GET",), exact=(PRESETS_PATH,))
+    table.add("mcp_connect", post_mcp_connect, methods=("POST",), exact=("/api/mcp/connect",))
+    table.add("mcp_disconnect", post_mcp_disconnect, methods=("POST",),
+              exact=("/api/mcp/disconnect",))
+    table.add("mcp_tools", get_mcp_tools, methods=("GET",), exact=("/api/mcp/tools",))
+    table.add("mcp_call", post_mcp_call, methods=("POST",), exact=("/api/mcp/call",))
+    table.add("mcp_config_get", get_mcp_config, methods=("GET",), exact=("/api/mcp/config",))
+    table.add("mcp_config_set", post_mcp_config, methods=("POST",), exact=("/api/mcp/config",))
+    table.add("mcp_enable", post_mcp_enable, methods=("POST",), exact=("/api/mcp/enable",))
+    table.add("mcp_delete", delete_mcp_server, methods=("DELETE", "POST"),
+              exact=("/api/mcp/delete",))
+    table.add("mcp_server_tools", get_mcp_server_tools, methods=("GET",),
+              exact=("/api/mcp/server/tools",))
+    table.add("mcp_server_call", post_mcp_server_call, methods=("POST",),
+              exact=("/api/mcp/server/call",))

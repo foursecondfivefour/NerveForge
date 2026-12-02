@@ -4,6 +4,65 @@
 
 ## Unreleased
 
+### Skills, MCP clients and MCP servers
+
+The agent could already drive the bridge; it had no idea what the machine it was
+running on could *do*. Three things close that gap, and they are deliberately
+separate: a **skill** is knowledge plus the tools it needs, an **MCP client**
+talks to somebody else's tool server, and an **MCP server** exposes this bridge
+to somebody else's client. `VERSION` stays 8.1.0; this rides in `Unreleased`.
+
+A skill is a Markdown file under `toolkit/skills/` with a declared list of
+tools. `GET /api/skills` reports each one as `ready`, `partial` or `blocked`
+based on what is actually installed here, and `read_skill` hands the body to an
+agent only alongside that verdict — a skill that needs IDA and runs on a box
+without it says so instead of failing halfway through a procedure. Twelve
+skills ship: binary triage, function recovery, native debugging, malware
+static analysis, YARA authoring, dependency audit, protocol reversing, Android
+APK, firmware/IoT, disk forensics, memory forensics, dynamic tracing. On a bare
+container three are ready, two are one download away, and seven are blocked —
+which is the honest answer, not a bug.
+
+The tool catalogue is 24 entries across RE, debugging, mobile, forensics and
+networking. Each carries the release asset a download would use, so the
+`install` route and `python -m nerveforge.toolkit --install radare2` follow the
+same cloudflared pattern: GitHub release, SHA-256 from the same API response,
+into the data dir, mode `0700`, no `PATH`, no root. Tools that publish no
+standalone Linux binary — Ghidra, IDA, Binary Ninja, the Sleuth Kit — say
+"use a package manager" instead of offering a button that would fail.
+
+MCP works in both directions. As a client, `GET /api/mcp/presets` describes
+twelve bridges (ida-pro-mcp, ghidra-mcp, ghidra-headless-mcp, radare2-mcp,
+binaryninja-mcp, x64dbg-mcp, jadx-mcp, frida-mcp, volatility-mcp, tsk-mcp,
+yara-mcp, nmap-mcp) and reports exactly what blocks each one: a missing tool, a
+missing runtime, or an HTTP server that is not listening. HTTP presets connect
+to a server the user already runs; stdio presets spawn a child only when asked
+— nothing is launched at startup. Every call is written to
+`<data dir>/mcp-audit.jsonl` with secret-looking arguments redacted, and a tool
+whose name suggests a mutation (`rename_`, `patch_`, `run_*`, `set_*`…) is
+refused with `409` until `allow_mutating` is passed, which the panel only does
+after a confirmation. As a server, `python -m nerveforge.toolkit --serve`
+speaks MCP 2025-06-18 over stdio and exposes eight tools; `--allow-write` is a
+separate flag because a bridge that can write to the workspace should have to
+be asked for twice.
+
+The panel gets two tabs: **Skills** (what is ready, what each one needs, an
+install button where one exists) and **MCP** (presets with their blockers,
+connected servers and their tools, a call box that asks before a mutation).
+
+Tests went from 1432 to 1657 and the new package is at 99% branch coverage.
+Six of those tests found real defects rather than covering them: `send()` let a
+`ValueError` from a closed pipe escape as a 500; `arguments: []` was silently
+accepted because `or {}` turns an empty list into a dict; a `jadx-1.0.tar.gz`
+was saved as `asset.gz` and installed as if the tarball *were* the binary;
+`mcp.connect` could lose a live connection because a server's `serverInfo` was
+not JSON; a mutation refusal was mapped to `400` where the panel expects `409`;
+and a reader thread that saw EOF left waiting requests to time out instead of
+waking them. Two preset bugs also surfaced: `ghidra-mcp` required a `java_token`
+tool that does not exist (there is now a real `java` entry), and every
+`ToolSpec` gained the ability to resolve an asset name per host so the Android
+and Windows variants are reachable.
+
 ### cloudflared installs itself, on request
 
 A tunnel is useless without `cloudflared`, and "go download a 40 MB binary and

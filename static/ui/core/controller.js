@@ -254,6 +254,63 @@ export function createController({ store, api, i18n, toast }) {
     return result;
   }
 
+  /* ------------------------------------------------- skills and MCP */
+
+  async function loadSkills() {
+    // Readiness is computed on the server from what is installed, so the panel
+    // never guesses about a tool it cannot see.
+    const answer = await api.request('/api/skills');
+    store.update({ skills: answer.skills || [], skillsSummary: answer.summary || {} });
+    return answer.skills || [];
+  }
+
+  async function openSkill(id) {
+    const skill = await api.request(`/api/skills/${encodeURIComponent(id)}`);
+    store.update({ openSkill: id, skillsBody: skill });
+    const rows = (state().skills || []).map((row) => (row.id === id ? { ...row, body: skill.body } : row));
+    store.update({ skills: rows });
+    return skill;
+  }
+
+  async function loadTools() {
+    const answer = await api.request('/api/tools');
+    store.update({ tools: answer.tools || [], toolsSummary: answer.summary || {} });
+    return answer.tools || [];
+  }
+
+  async function installTool(id) {
+    const report = await api.request('/api/tools/install', { method: 'POST', body: { id } });
+    return report;
+  }
+
+  async function loadMcp() {
+    const answer = await api.request('/api/mcp');
+    store.update({ mcp: answer, mcpPresets: answer.presets || [] });
+    return answer;
+  }
+
+  async function mcpConnect(id, force = false) {
+    const session = await api.request('/api/mcp/connect', { method: 'POST', body: { id, force } });
+    return session;
+  }
+
+  async function mcpDisconnect(id) {
+    return api.request('/api/mcp/disconnect', { method: 'POST', body: { id } });
+  }
+
+  async function loadMcpTools(id) {
+    const answer = await api.request(`/api/mcp/tools?id=${encodeURIComponent(id)}`);
+    store.update({ mcpOpen: id, mcpTools: answer.tools || [], mcpTool: null });
+    return answer.tools || [];
+  }
+
+  async function mcpCall(id, tool, args = {}, allowMutating = false) {
+    return api.request('/api/mcp/call', {
+      method: 'POST',
+      body: { id, tool, arguments: args, allow_mutating: Boolean(allowMutating) },
+    });
+  }
+
   /* -------------------------------------------------------------- files */
   function setUnlocked(unlocked) {
     store.update({ unlocked });
@@ -324,6 +381,8 @@ export function createController({ store, api, i18n, toast }) {
     armFullAccess, disarmFullAccess,
     runCommand, stopEverything,
     switchTunnel, installCloudflared,
+    loadSkills, openSkill, loadTools, installTool,
+    loadMcp, mcpConnect, mcpDisconnect, loadMcpTools, mcpCall,
     setUnlocked, toggleSandbox, listFiles, readFile, markDirty, writeFile, runSandbox,
     decide,
   };
