@@ -186,8 +186,7 @@ def uninstall(assume_yes: bool = False) -> Report:
         command.skip("no launcher was installed")
 
     tunnel = report.add(Step(key="tunnel-install", title="Downloaded cloudflared"))
-    path = actions.bin_dir() / ("cloudflared.exe" if sys.platform.startswith("win")
-                               else "cloudflared")
+    path = actions.cloudflared_path()
     if path.exists():
         path.unlink()
         tunnel.done(str(path))

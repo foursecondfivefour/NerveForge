@@ -24,6 +24,12 @@ from .steps import Outcome, Step, StepContext
 
 #: Where the panel puts a downloaded cloudflared, and the installer too. One
 #: directory, so `--uninstall` and the panel clean up the same file.
+def cloudflared_path() -> Path:
+    """Where a downloaded cloudflared lives — the one name, one place."""
+    return bin_dir() / ("cloudflared.exe" if sys.platform.startswith("win")
+                        else "cloudflared")
+
+
 def bin_dir() -> Path:
     from .. import paths
 

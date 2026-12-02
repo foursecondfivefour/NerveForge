@@ -55,10 +55,18 @@ in `nerveforge install`, where every platform gets them.
 
 `InstallerTests` used to read `setup_windows.ps1` and assert on its BOM, its
 `chr(46)` trick and its brace balance — tests of a script, not of an installer.
-They are replaced by 64 tests that run the real steps against a temporary
+They are replaced by 71 tests that run the real steps against a temporary
 `HOME`: an old Python fails with the reason, a relative workspace is refused, a
 declined download is a skip rather than a crash, running twice creates one
 shortcut, `--plan` creates nothing, and `--uninstall` keeps the token.
+
+Two Windows bugs came out of writing them that way. The `.cmd` wrapper did not
+pass on `%ERRORLEVEL%`, so a launcher whose Python had gone missing would flash a
+console and report success; it now holds the window open on a failure and exits
+with the code. And the read-only-directory tests assumed `os.geteuid`, which
+Windows does not have: they now skip on a platform without POSIX permission bits
+and are joined by a test that refuses an unguarded `os.geteuid` anywhere in the
+installer.
 
 ## 8.6.0
 

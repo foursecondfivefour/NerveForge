@@ -41,9 +41,18 @@ def write_launcher(target: Path, root: Path, python: str) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     text = LAUNCHER.format(root=str(root).replace("\\", "/"))
     if target.suffix in (".exe", ".cmd", ".bat"):
-        # Windows will not run a shebang: wrap the Python file instead.
-        target.write_text(f"@echo off\r\n\"{python}\" \"%~dp0nerveforge.py\" %*\r\n",
-                          encoding="utf-8")
+        # Windows will not run a shebang: wrap the Python file instead. The
+        # errorlevel is passed on and the window is held open on failure, so a
+        # broken install says so instead of flashing a console and vanishing.
+        target.write_text(
+            "@echo off\r\n"
+            f'"{python}" "%~dp0nerveforge.py" %*\r\n'
+            "if errorlevel 1 (\r\n"
+            "  echo NerveForge stopped with an error. See docs/DEVELOPMENT.md.\r\n"
+            "  pause\r\n"
+            ")\r\n"
+            "exit /b %errorlevel%\r\n",
+            encoding="utf-8")
         script = target.with_suffix(".py")
         script.write_text(text, encoding="utf-8")
         return target

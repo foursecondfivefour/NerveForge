@@ -284,10 +284,10 @@ python3 -m nerveforge.toolkit --serve --allow-write # плюс workspace_write �
 
 ## 🧪 Тестирование и качество кода
 
-Репозиторий покрыт полным набором из **1894 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
+Репозиторий покрыт полным набором из **1901 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
 
 ```bash
-# Запуск 1894 unit-тестов
+# Запуск 1901 unit-тестов
 python3 -m unittest discover -s tests -v
 
 # Проверка байткода Python
@@ -355,7 +355,7 @@ nerveforge/
 │   ├── uzhas_manager.py          # Универсальный запуск команд в любой оболочке
 │   └── workspace_manager.py      # Файловые операции, песочница bwrap, публичные загрузки
 ├── static/                       # Ассеты веб-панели (HTML, CSS, JS)
-├── tests/                        # Набор unit-тестов (1894 тестов)
+├── tests/                        # Набор unit-тестов (1901 тестов)
 ├── pyproject.toml                # Стандарт сборки PEP 517/518
 ├── nerveforge                    # ./nerveforge — запуск или `install` по шагам
 ├── run.py                        # Синоним ./nerveforge (старые ярлыки работают)

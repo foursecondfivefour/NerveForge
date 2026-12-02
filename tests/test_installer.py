@@ -27,6 +27,19 @@ from nerveforge.installer import actions, apps, cli, detect, menu, render  # noq
 from nerveforge.installer.steps import Outcome, Report, Step, StepContext  # noqa: E402
 
 
+def _skip_if_permissions_are_not_enforced(case: unittest.TestCase) -> None:
+    """Read-only directory tests need a filesystem that has read-only directories.
+
+    Windows has no ``geteuid`` at all, and on an NTFS volume ``chmod`` does not
+    make a folder unwritable for its owner, so the premise of the test cannot be
+    built there. Root on POSIX ignores the bits for the same reason.
+    """
+    if not hasattr(os, "geteuid"):
+        case.skipTest("platform has no POSIX permission bits")
+    if os.geteuid() == 0:
+        case.skipTest("running as root, which can write anywhere")
+
+
 class TempHome(unittest.TestCase):
     """Every test gets its own HOME, so nothing touches the real one."""
 
@@ -170,8 +183,7 @@ class WorkspaceStepTests(TempHome):
         blocked.mkdir()
         blocked.chmod(0o500)
         self.addCleanup(blocked.chmod, 0o700)
-        if os.geteuid() == 0:                      # root can write anywhere
-            self.skipTest("running as root")
+        _skip_if_permissions_are_not_enforced(self)
         step = actions.prepare_workspace(self.ctx(workspace=str(blocked)),
                                          Step("workspace", "Folder"))
         self.assertIs(step.outcome, Outcome.FAIL)
@@ -249,6 +261,40 @@ class CommandStepTests(TempHome):
             self.assertEqual(apps.command_targets(), local / "nerveforge")
 
 
+class WindowsLauncherTests(TempHome):
+    """The `.cmd` wrapper is the only thing a Windows user double-clicks."""
+
+    def write(self, target: Path) -> Path:
+        with mock.patch.object(apps, "command_targets", return_value=target):
+            step = actions.install_command(
+                self.ctx(command=True), Step("command", "Command"))
+        self.assertIs(step.outcome, Outcome.DONE)
+        return target
+
+    def test_the_wrapper_keeps_the_exit_code(self):
+        target = self.root / "bin" / "nerveforge.cmd"
+        self.write(target)
+        text = target.read_text(encoding="utf-8")
+        self.assertIn("exit /b %errorlevel%", text,
+                      "a .cmd that ends without the exit code reports success on failure")
+
+    def test_the_wrapper_stops_before_closing_on_an_error(self):
+        target = self.root / "bin" / "nerveforge.cmd"
+        self.write(target)
+        text = target.read_text(encoding="utf-8")
+        self.assertIn("if errorlevel 1", text)
+        self.assertIn("pause", text)
+
+    def test_the_python_half_is_beside_the_wrapper_and_carries_the_root(self):
+        target = self.root / "bin" / "nerveforge.cmd"
+        self.write(target)
+        script = target.with_suffix(".py")
+        self.assertTrue(script.is_file())
+        text = script.read_text(encoding="utf-8")
+        self.assertIn("runpy.run_module", text)
+        self.assertIn(str(Path(__file__).resolve().parents[1]), text)
+
+
 class SelfCheckTests(TempHome):
     def test_the_tree_loads_and_reports_its_routes(self):
         step = actions.self_check(self.ctx(), Step("self-check", "Check"))
@@ -297,8 +343,7 @@ class DetectTests(TempHome):
         blocked.mkdir()
         blocked.chmod(0o500)
         self.addCleanup(blocked.chmod, 0o700)
-        if os.geteuid() == 0:
-            self.skipTest("running as root")
+        _skip_if_permissions_are_not_enforced(self)
         self.assertFalse(detect.writable_directory(blocked))
 
 
@@ -346,6 +391,50 @@ class RunTests(TempHome):
         entries = list((self.root / ".local" / "share" / "applications").iterdir())
         self.assertEqual([path.name for path in entries], ["nerveforge.desktop"])
         self.assertIsNone(second.stopped)
+
+
+class PortabilityTests(TempHome):
+    """Windows is a first-class target, so a POSIX assumption is a bug in a test.
+
+    The step table runs on all four platforms. `os.geteuid`, an import-time
+    `os.setsid`, a `chmod` used as a security boundary — each of those works on
+    Linux and fails on a Windows runner, and the failure arrives three minutes
+    later in CI instead of here.
+    """
+
+    def test_every_posix_only_os_call_is_guarded(self):
+        import ast
+
+        posix_only = {"geteuid", "getuid", "setsid", "fork", "getgid"}
+        for path in sorted((Path(__file__).resolve().parents[1] / "src" / "nerveforge"
+                            / "installer").glob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+                    continue
+                if not (isinstance(node.func.value, ast.Name)
+                        and node.func.value.id == "os"):
+                    continue
+                if node.func.attr not in posix_only:
+                    continue
+                # `hasattr(os, "geteuid") and os.geteuid() == 0` is the guard.
+                self.assertIn("hasattr", ast.dump(tree),
+                              f"{path.name} calls os.{node.func.attr} with no hasattr guard")
+
+    def test_the_administrator_check_answers_on_windows_instead_of_raising(self):
+        # os.name == "nt" takes the ctypes branch. With no windll there — which
+        # is the situation on any non-Windows machine running these tests — the
+        # answer is False, not an exception.
+        fake_ctypes = mock.Mock(spec=["__name__"])
+        with mock.patch("os.name", "nt"), \
+                mock.patch.dict(sys.modules, {"ctypes": fake_ctypes}):
+            self.assertFalse(detect.admin())
+
+    def test_the_downloaded_binary_is_named_for_the_platform(self):
+        name = actions.cloudflared_path().name
+        self.assertEqual(name, "cloudflared.exe" if sys.platform.startswith("win")
+                         else "cloudflared")
+        self.assertEqual(actions.cloudflared_path().parent, actions.bin_dir())
 
 
 class PlanTests(TempHome):
@@ -424,17 +513,36 @@ class MenuTests(unittest.TestCase):
 
         self.assertFalse(menu.ask("Install?", default=True, read=close))
 
+    def choose(self, reply, choices, default="a"):
+        """Answer one choice, capturing the menu it printed.
+
+        The menu is printed on purpose — a numbered question with no numbers is
+        a bug — so the test reads that output rather than leaking it into CI.
+        """
+        printed = []
+        with mock.patch("builtins.print", side_effect=lambda *a, **k: printed.append(
+                " ".join(str(part) for part in a))):
+            chosen = menu.ask_choice("Which?", choices, default=default,
+                                     read=self.answers(reply))
+        return chosen, "\n".join(printed)
+
     def test_a_choice_accepts_a_number_or_a_word(self):
-        read = self.answers("2")
-        self.assertEqual(menu.ask_choice("Which?", [("a", "A"), ("b", "B")],
-                                         default="a", read=read), "b")
-        read = self.answers("tailscale")
-        self.assertEqual(menu.ask_choice("Which?", [("a", "A"), ("tailscale", "T")],
-                                         default="a", read=read), "tailscale")
+        chosen, menu_text = self.choose("2", [("a", "A"), ("b", "B")])
+        self.assertEqual(chosen, "b")
+        self.assertIn("1.", menu_text)
+        self.assertIn("2.", menu_text)
+        chosen, _ = self.choose("tailscale", [("a", "A"), ("tailscale", "T")])
+        self.assertEqual(chosen, "tailscale")
 
     def test_a_nonsense_choice_takes_the_default(self):
-        self.assertEqual(menu.ask_choice("Which?", [("a", "A"), ("b", "B")],
-                                         default="a", read=self.answers("nonsense")), "a")
+        chosen, _ = self.choose("nonsense", [("a", "A"), ("b", "B")])
+        self.assertEqual(chosen, "a")
+
+    def test_the_chosen_answer_is_still_a_valid_choice(self):
+        for reply in ("", " ", "0", "99", "-1"):
+            with self.subTest(reply=reply):
+                chosen, _ = self.choose(reply, [("a", "A"), ("b", "B")])
+                self.assertIn(chosen, ("a", "b"))
 
 
 class CliTests(TempHome):
