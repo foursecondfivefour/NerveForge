@@ -17,7 +17,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from nerveforge.toolkit import mcp, mcpservice, registry, tools  # noqa: E402
+from nerveforge.toolkit import mcp, mcpserver, mcpservice, registry, tools  # noqa: E402
 
 #: A tiny MCP server: enough to exercise the client-service contract.
 SERVER_SOURCE = r'''
@@ -147,6 +147,11 @@ class PresetTests(unittest.TestCase):
                 self.assertIn(preset.transport, ("stdio", "http"))
                 if preset.transport == "stdio":
                     self.assertTrue(preset.command)
+                elif preset.hosted:
+                    # A hosted endpoint is the exception the flag exists for:
+                    # nothing on this machine has to be running for it to work.
+                    self.assertTrue(preset.url.startswith("https://"))
+                    self.assertTrue(preset.auto_connect or not preset.mutating)
                 else:
                     self.assertTrue(preset.url.startswith("http://127.0.0.1"))
                 for tool_id in preset.requires:
@@ -154,7 +159,7 @@ class PresetTests(unittest.TestCase):
 
     def test_the_presets_the_user_named_are_present(self):
         ids = {preset.id for preset in registry.PRESETS}
-        for wanted in ("ida-pro-mcp", "ghidra-mcp", "ghidra-headless-mcp", "radare2-mcp",
+        for wanted in ("context7", "ida-pro-mcp", "ghidra-mcp", "ghidra-headless-mcp", "radare2-mcp",
                        "x64dbg-mcp", "jadx-mcp", "frida-mcp", "volatility-mcp"):
             self.assertIn(wanted, ids)
 
@@ -355,6 +360,160 @@ class ConcurrencyTests(unittest.TestCase):
             thread.join()
         self.assertEqual(out, {1: {"n": 1}, 2: {"n": 2}, 3: {"n": 3}})
         self.assertEqual(len(answers), 0)
+
+
+
+
+
+class AlwaysOnTests(unittest.TestCase):
+    """Context7 is on by design: no install, no key, no local process."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.data = Path(self.dir.name)
+        patcher = mock.patch.object(registry, "config_path",
+                                    return_value=self.data / "servers.json")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.service = mcpservice.McpService(self.data)
+        self.addCleanup(self.service.shutdown)
+
+    def client(self, tools=None, server_info=None):
+        client = mock.MagicMock()
+        client.initialize.return_value = {}
+        client.list_tools.return_value = tools if tools is not None else [
+            {"name": "resolve-library-id"}, {"name": "get-library-docs"}]
+        client.server_info = server_info or {"name": "Context7"}
+        client.call_tool.return_value = {"content": [{"type": "text", "text": "FastAPI docs"}]}
+        return client
+
+    def test_the_preset_is_http_hosted_and_not_gated(self):
+        preset = registry.PRESETS_BY_ID["context7"]
+        self.assertEqual(preset.url, "https://mcp.context7.com/mcp")
+        self.assertEqual(preset.transport, "http")
+        self.assertTrue(preset.hosted)
+        self.assertTrue(preset.auto_connect)
+        self.assertFalse(preset.mutating)
+
+    def test_it_is_the_only_always_on_server(self):
+        self.assertEqual(self.service.always_on(), ["context7"])
+        self.assertTrue(all(p.hosted for p in registry.PRESETS if p.auto_connect))
+
+    def test_a_hosted_preset_is_not_blocked_by_a_missing_local_server(self):
+        row = registry.probe(registry.PRESETS_BY_ID["context7"])
+        self.assertNotIn("server", row["blockers"])
+        self.assertTrue(row["ready"])
+
+    def test_ensure_opens_it_once_and_reuses_it(self):
+        client = self.client()
+        with mock.patch.object(mcpservice.McpService, "_launch", return_value=client) as launch:
+            first = self.service.ensure_always_on()
+            second = self.service.ensure_always_on()
+        self.assertEqual(first, [{"id": "context7", "ok": True, "reused": False}])
+        self.assertTrue(second[0]["reused"])
+        self.assertEqual(launch.call_count, 1)
+        client.close.assert_not_called()
+
+    def test_a_dead_session_is_reopened(self):
+        client = self.client()
+        with mock.patch.object(mcpservice.McpService, "_launch",
+                               side_effect=[client, self.client()]) as launch:
+            self.service.ensure_always_on()
+            self.service.sessions["context7"].client.transport.alive = False
+            again = self.service.ensure_always_on()
+        self.assertFalse(again[0]["reused"])
+        self.assertEqual(launch.call_count, 2)
+
+    def test_no_network_is_reported_not_raised(self):
+        with mock.patch.object(mcpservice.McpService, "_launch",
+                               side_effect=mcp.McpError("no route to host")):
+            rows = self.service.ensure_always_on()
+        self.assertFalse(rows[0]["ok"])
+        self.assertIn("cannot connect", rows[0]["error"])
+        # The rest of the service still works; that is the point of returning.
+        self.assertEqual(self.service.status()["connected"], [])
+
+    def test_docs_returns_the_tools_and_connects_first(self):
+        with mock.patch.object(mcpservice.McpService, "_launch", return_value=self.client()):
+            rows = self.service.docs()
+        self.assertEqual([row["name"] for row in rows],
+                         ["resolve-library-id", "get-library-docs"])
+
+    def test_a_call_reaches_context7_through_the_normal_path(self):
+        client = self.client()
+        client.list_tools.return_value = [{"name": "resolve-library-id"}]
+        with mock.patch.object(mcpservice.McpService, "_launch", return_value=client):
+            self.service.ensure_always_on()
+            result = self.service.call("context7", "resolve-library-id",
+                                       {"libraryName": "fastapi"}, allow_mutating=True)
+        self.assertEqual(result["text"], "FastAPI docs")
+        self.assertIn("mcp.call", (self.data / "mcp-audit.jsonl").read_text(encoding="utf-8"))
+
+
+class DocsToolTests(unittest.TestCase):
+    """The `docs` tool on the server half: discover the name, do not guess it."""
+
+    def toolbox(self, tools):
+        mcps = mock.MagicMock()
+        mcps.docs.return_value = tools
+        mcps.call.return_value = {"content": [{"type": "text", "text": "answer"}],
+                                  "server": "context7"}
+        return mcpserver.Toolbox(mcps=mcps), mcps
+
+    def test_it_prefers_the_tool_that_returns_docs(self):
+        box, mcps = self.toolbox([
+            {"name": "resolve-library-id"},
+            {"name": "get-library-docs",
+             "inputSchema": {"properties": {"context7CompatibleLibraryID": {"type": "string"},
+                                            "topic": {"type": "string"}}}},
+        ])
+        box.docs(library="fastapi", query="routing")
+        mcps.call.assert_called_once_with("context7", "get-library-docs",
+                                          {"context7CompatibleLibraryID": "fastapi",
+                                           "topic": "routing"})
+
+    def test_arguments_follow_the_schema_rather_than_a_guess(self):
+        box, mcps = self.toolbox([
+            {"name": "query-docs",
+             "inputSchema": {"properties": {"libraryId": {"type": "string"},
+                                            "query": {"type": "string"}}}},
+        ])
+        box.docs(library="react", query="hooks")
+        self.assertEqual(mcps.call.call_args.args[2],
+                         {"libraryId": "react", "query": "hooks"})
+
+    def test_a_schema_without_properties_falls_back_to_the_common_shape(self):
+        box, mcps = self.toolbox([{"name": "get-library-docs"}])
+        box.docs(library="aiohttp")
+        self.assertEqual(mcps.call.call_args.args[2],
+                         {"libraryName": "aiohttp", "query": "aiohttp"})
+
+    def test_a_resolver_is_still_better_than_nothing(self):
+        box, mcps = self.toolbox([{"name": "resolve-library-id"}])
+        box.docs(library="fastapi")
+        self.assertEqual(mcps.call.call_args.args[1], "resolve-library-id")
+
+    def test_it_falls_back_to_the_first_advertised_tool(self):
+        box, mcps = self.toolbox([{"name": "something-else"}])
+        box.docs(library="react")
+        mcps.call.assert_called_once_with("context7", "something-else",
+                                          {"libraryName": "react", "query": "react"})
+
+    def test_an_explicit_tool_wins(self):
+        box, mcps = self.toolbox([{"name": "resolve-library-id"}, {"name": "query-docs"}])
+        box.docs(library="x", tool="resolve-library-id")
+        self.assertEqual(mcps.call.call_args.args[1], "resolve-library-id")
+
+    def test_missing_inputs_and_an_empty_server_are_errors(self):
+        box, _ = self.toolbox([{"name": "x"}])
+        with self.assertRaises(ValueError):
+            box.docs()
+        with self.assertRaises(RuntimeError):
+            mcpserver.Toolbox().docs(library="x")
+        empty, _ = self.toolbox([])
+        with self.assertRaises(RuntimeError):
+            empty.docs(library="x")
 
 
 if __name__ == "__main__":

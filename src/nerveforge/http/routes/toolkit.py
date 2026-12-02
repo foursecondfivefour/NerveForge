@@ -4,7 +4,11 @@ One rule shapes this whole module: nothing here starts a process or reaches the
 network unless the request explicitly asks for it. `GET /api/mcp` is cheap and
 safe; `POST /api/mcp/connect` starts a child; `POST /api/mcp/call` talks to it.
 An agent exploring the API should be able to read everything without causing
-anything to happen.
+anything to happen. The one exception is deliberate and named here: reading
+`/api/mcp` opens the always-on documentation server (see
+`mcpservice.always_on`). It is an HTTPS endpoint, so nothing is spawned and
+nothing runs locally — but it is a request, and a rule with a silent exception
+is worse than a rule with a stated one.
 """
 from __future__ import annotations
 
@@ -86,7 +90,64 @@ def get_tools(handler, path):
 
 # -- MCP client --------------------------------------------------------------
 def get_mcp(handler, path):
-    return handler.send_json(_service(handler).status())
+    """MCP state. Also opens the always-on documentation server, by design."""
+    service = _service(handler)
+    service.ensure_always_on()
+    return handler.send_json(service.status())
+
+
+def get_mcp_docs(handler, path):
+    """The documentation server's tools, connected on first use."""
+    service = _service(handler)
+    server_id = _query(handler, "id") or "context7"
+    _ensure_docs(service, server_id)
+    try:
+        rows = service.docs(server_id)
+    except mcpservice.McpServiceError as exc:
+        raise Conflict(str(exc)) from exc
+    return handler.send_json({"id": server_id, "tools": rows,
+                              "usage": (f"POST /api/mcp/call with "
+                                        f"{{\"id\": \"{server_id}\", \"tool\": ...}}")})
+
+
+def post_mcp_docs_call(handler, path):
+    """Call a documentation tool by name, without a prior tools call.
+
+    `post_mcp_call` refuses a tool it has not seen listed; for the always-on
+    server that is the wrong answer after a reconnect, and it is the one call
+    an agent makes without exploring first. The arguments are passed through
+    unchanged so this does not become a second, divergent API.
+    """
+    data = handler.read_json()
+    _only(data, {"id", "tool", "arguments", "timeout"})
+    server_id = _require_id(data)
+    tool = str(data.get("tool") or "").strip()
+    if not tool:
+        raise BadRequest("tool is required")
+    arguments = data.get("arguments")
+    if arguments is None:
+        arguments = {}
+    if not isinstance(arguments, dict):
+        raise BadRequest("arguments must be an object")
+    service = _service(handler)
+    _ensure_docs(service, server_id)
+    try:
+        result = service.call(server_id, tool, arguments,
+                              timeout=float(data.get("timeout", 60)))
+    except mcpservice.McpServiceError as exc:
+        message = str(exc)
+        if "unknown MCP server" in message:
+            raise NotFound(message) from exc
+        if "cannot connect" in message:
+            raise Conflict(message) from exc
+        raise BadRequest(message) from exc
+    return handler.send_json(result)
+
+
+def _ensure_docs(service, server_id: str) -> None:
+    """Connect the always-on server; anything else must be asked for."""
+    if server_id in service.always_on():
+        service.ensure_always_on()
 
 
 def get_presets(handler, path):
@@ -271,6 +332,9 @@ def register(table: RouteTable, ctx) -> None:
     table.add("tool_plan", get_tool_plan, methods=("GET",), exact=("/api/tools/plan",))
     table.add("mcp_status", get_mcp, methods=("GET",), exact=(MCP_PATH,))
     table.add("mcp_presets", get_presets, methods=("GET",), exact=(PRESETS_PATH,))
+    table.add("mcp_docs", get_mcp_docs, methods=("GET",), exact=("/api/mcp/docs",))
+    table.add("mcp_docs_call", post_mcp_docs_call, methods=("POST",),
+              exact=("/api/mcp/docs/call",))
     table.add("mcp_connect", post_mcp_connect, methods=("POST",), exact=("/api/mcp/connect",))
     table.add("mcp_disconnect", post_mcp_disconnect, methods=("POST",),
               exact=("/api/mcp/disconnect",))

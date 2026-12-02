@@ -46,10 +46,33 @@ class Preset:
     note: str = ""
     #: Writing tools (rename, patch, debugger commands) are gated by the panel.
     mutating: bool = True
+    #: A hosted endpoint that runs whether or not this machine does anything.
+    #: The "server is running" blocker does not apply to it: a local preset is
+    #: unreachable because nobody started it, a hosted one is unreachable
+    #: because the network is.
+    hosted: bool = False
+    #: The service opens this one on first use and keeps it. It is not a
+    #: startup spawn: HTTP costs nothing until a tool is called, and the flag
+    #: is what makes "always use Context7" true rather than a hope.
+    auto_connect: bool = False
     extra_env: dict[str, str] = field(default_factory=dict)
 
 
 PRESETS: tuple[Preset, ...] = (
+    Preset(
+        id="context7", title="Context7 documentation", transport="http",
+        kind="docs",
+        summary="Current library and framework documentation, so an agent stops answering "
+                "from its training data.",
+        url="https://mcp.context7.com/mcp",
+        homepage="https://github.com/upstash/context7",
+        hosted=True,
+        auto_connect=True,
+        mutating=False,
+        note="Hosted by Upstash and meant to be on: it needs no install, no key and no "
+             "local process. An optional API key raises the rate limit; it is sent as a "
+             "header on the stored entry, never in code.",
+    ),
     Preset(
         id="ida-pro-mcp", title="IDA Pro MCP", transport="http",
         kind="disassembler",
@@ -320,7 +343,7 @@ def probe(preset: Preset) -> dict:
         blockers.append("tool:" + ",".join(missing_tools))
     if preset.needs_binary and not bridge:
         blockers.append("runtime:" + preset.needs_binary)
-    if preset.transport == "http":
+    if preset.transport == "http" and not preset.hosted:
         blockers.append("server")   # it must be running; unreachable is the normal state
     return {
         "id": preset.id,
@@ -338,6 +361,8 @@ def probe(preset: Preset) -> dict:
         "homepage": preset.homepage,
         "note": preset.note,
         "mutating": preset.mutating,
+        "hosted": preset.hosted,
+        "auto_connect": preset.auto_connect,
     }
 
 

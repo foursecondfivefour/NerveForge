@@ -1,4 +1,4 @@
-# NerveForge 8.2.0 ⚡ Arena.ai ↔ PC & Android Bridge
+# NerveForge 8.3.0 ⚡ Arena.ai ↔ PC & Android Bridge
 
 ![NerveForge — Build boldly. Ship cleverly.](assets/nerveforge-lockup.png)
 
@@ -159,9 +159,10 @@ python3 -m nerveforge.toolkit --serve               # read-only tools
 python3 -m nerveforge.toolkit --serve --allow-write # adds workspace_write and run_command
 ```
 
-It speaks MCP `2025-06-18` over stdio and offers eight tools — `list_skills`, `read_skill`,
-`list_tools`, `workspace_list`, `workspace_read`, `workspace_write`, `run_command`,
-`mcp_servers`. Write and run are annotated as mutating and need the second flag.
+It speaks MCP `2025-06-18` over stdio and offers nine tools — `list_skills`, `read_skill`,
+`list_tools`, `docs`, `workspace_list`, `workspace_read`, `workspace_write`, `run_command`,
+`mcp_servers`. Write and run are annotated as mutating and need the second flag. `docs` answers
+from Context7, so an agent that sees only `tools/list` still finds current library documentation.
 
 ### Step 2 — read the connection details
 
@@ -228,11 +229,12 @@ Every protected call needs `Authorization: Bearer <token>`.
 | `GET /api/skills`, `GET /api/skills/<id>` | bearer | Skill catalogue with `ready`/`partial`/`blocked` and the body of one skill |
 | `GET /api/tools` | bearer | Tool catalogue: what is installed, what is missing, what can be downloaded |
 | `POST /api/tools/install` | bearer | `{"id": "jadx"}` — download, verify the SHA-256, unpack into the data dir; `201` |
-| `GET /api/mcp/presets` | bearer | Twelve MCP bridges and what blocks each one |
+| `GET /api/mcp/presets` | bearer | Thirteen MCP bridges and what blocks each one |
+| `GET /api/mcp/docs`, `POST /api/mcp/docs/call` | bearer | Current library documentation from Context7, on by default |
 | `POST /api/mcp/connect`, `/call`, `/disconnect` | bearer | Drive an MCP server; mutations need `allow_mutating` |
-| `GET /api/mcp/server/tools` | bearer | This bridge as an MCP server: eight tools, write and run annotated |
+| `GET /api/mcp/server/tools` | bearer | This bridge as an MCP server: nine tools, write and run annotated |
 
-The reference lists all 61 routes; [docs/API.md](docs/API.md) is generated from the table, so it cannot drift.
+The reference lists all 63 routes; [docs/API.md](docs/API.md) is generated from the table, so it cannot drift.
 
 Full allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; add your own with
 `NERVEFORGE_PUBLIC_UPLOAD_EXTRA`. Details: [docs/PUBLIC_UPLOAD.md](docs/PUBLIC_UPLOAD.md).
@@ -241,11 +243,11 @@ Full allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; ad
 
 ## 🧪 Tests and code quality
 
-The repository ships **1660 automated unit tests** (Linux, Windows, Android/Termux, API, security,
+The repository ships **1680 automated unit tests** (Linux, Windows, Android/Termux, API, security,
 tunnels). CI runs them on Linux and Windows:
 
 ```bash
-python3 -m unittest discover -s tests -v      # 1660 tests
+python3 -m unittest discover -s tests -v      # 1680 tests
 python3 -m compileall -q src tests run.py     # Python bytecode
 find static -name '*.js' -print0 | xargs -0 -n1 node --check    # JavaScript syntax  # JS syntax
 bash -n setup.sh && bash -n setup_termux.sh   # shell installers
@@ -308,7 +310,7 @@ nerveforge/
 │   ├── uzhas_manager.py          # Shell runner with timeout and tree cancellation
 │   └── workspace_manager.py      # File operations, bwrap sandbox, public uploads
 ├── static/                       # Web panel assets (HTML, CSS, JS)
-├── tests/                        # Unit tests (1660 tests)
+├── tests/                        # Unit tests (1680 tests)
 ├── pyproject.toml                # PEP 517/518 build metadata
 ├── run.py                        # Run in place
 ├── setup.sh / setup_windows.ps1 / setup_termux.sh

@@ -44,9 +44,23 @@ class FakeHandler:
 class FakeService:
     def __init__(self):
         self.calls = []
+        self.opened = []
+
+    def always_on(self):
+        return ["context7"]
+
+    def ensure_always_on(self):
+        self.opened.append("context7")
+        return [{"id": "context7", "ok": True, "reused": False}]
 
     def status(self):
-        return {"connected": [], "configured": [], "presets": [], "total_tools": 0}
+        return {"always_on": self.always_on(), "connected": [], "configured": [],
+                "presets": [], "total_tools": 0}
+
+    def docs(self, server_id="context7"):
+        if server_id == "bad":
+            raise mcpservice.McpServiceError("tools/list failed")
+        return [{"name": "resolve-library-id"}, {"name": "get-library-docs"}]
 
     def connect(self, server_id, force=False):
         if server_id == "bad":
@@ -64,7 +78,7 @@ class FakeService:
         return [{"name": "decompile"}]
 
     def call(self, server_id, tool, arguments, *, timeout=60, allow_mutating=False):
-        self.calls.append((server_id, tool, allow_mutating))
+        self.calls.append((server_id, tool, arguments, float(timeout)))
         if tool == "rename" and not allow_mutating:
             # The real service refuses before it reaches the server; a double
             # that ignores the flag would test nothing.
@@ -73,6 +87,10 @@ class FakeService:
             raise mcpservice.McpServiceError("no answer within 1s from x")
         if tool == "broken":
             raise mcpservice.McpServiceError("the server said no")
+        if tool == "missing":
+            raise mcpservice.McpServiceError(f"unknown MCP server: {server_id}")
+        if tool == "offline":
+            raise mcpservice.McpServiceError(f"cannot connect to {server_id}: no route")
         return {"text": "done", "server": server_id, "tool": tool}
 
 
@@ -162,6 +180,39 @@ class McpRouteTests(unittest.TestCase):
         routes.get_presets(presets, "/api/mcp/presets")
         self.assertTrue(presets.payload["presets"])
 
+    def test_reading_status_opens_the_always_on_server(self):
+        app = app_with()
+        status = FakeHandler(app=app)
+        routes.get_mcp(status, "/api/mcp")
+        self.assertEqual(app.mcp.opened, ["context7"])
+        self.assertEqual(status.payload["always_on"], ["context7"])
+
+    def test_the_docs_route_lists_tools_and_connects(self):
+        app = app_with()
+        handler = FakeHandler(app=app)
+        routes.get_mcp_docs(handler, "/api/mcp/docs")
+        self.assertEqual(handler.payload["id"], "context7")
+        self.assertEqual(app.mcp.opened, ["context7"])
+        self.assertIn("/api/mcp/call", handler.payload["usage"])
+
+    def test_a_docs_call_passes_the_arguments_through(self):
+        app = app_with()
+        handler = FakeHandler({"id": "context7", "tool": "get-library-docs",
+                               "arguments": {"libraryName": "fastapi"}}, app=app)
+        routes.post_mcp_docs_call(handler, "/api/mcp/docs/call")
+        self.assertEqual(app.mcp.calls[-1], ("context7", "get-library-docs",
+                                             {"libraryName": "fastapi"}, 60.0))
+
+    def test_a_docs_call_requires_a_tool_and_a_build_without_the_service(self):
+        app = app_with()
+        with self.assertRaises(BadRequest):
+            routes.post_mcp_docs_call(FakeHandler({"id": "context7"}, app=app),
+                                      "/api/mcp/docs/call")
+        with self.assertRaises(BadRequest):
+            routes.post_mcp_docs_call(FakeHandler({"id": "x", "tool": "t",
+                                                   "arguments": []}, app=app),
+                                      "/api/mcp/docs/call")
+
     def test_a_build_without_the_service_answers_400(self):
         app = mock.MagicMock()
         app.mcp = None
@@ -205,7 +256,8 @@ class McpRouteTests(unittest.TestCase):
         ok = FakeHandler({"id": "s", "tool": "decompile", "arguments": {"address": "1"}}, app=app)
         routes.post_mcp_call(ok, "/api/mcp/call")
         self.assertEqual(ok.payload["text"], "done")
-        self.assertEqual(service.calls[-1], ("s", "decompile", False))
+        self.assertEqual(service.calls[-1][:2], ("s", "decompile"))
+        self.assertEqual(service.calls[-1][2], {"address": "1"})
 
         # The gate is the service's: without allow_mutating the call never
         # reaches the server, and that refusal is a 409 the panel turns into a
@@ -216,13 +268,31 @@ class McpRouteTests(unittest.TestCase):
         allowed = FakeHandler({"id": "s", "tool": "rename", "arguments": {},
                                "allow_mutating": True}, app=app)
         routes.post_mcp_call(allowed, "/api/mcp/call")
-        self.assertTrue(service.calls[-1][2])
+        self.assertEqual(service.calls[-1][:2], ("s", "rename"))
         with self.assertRaises(TooManyRequests):
             routes.post_mcp_call(FakeHandler({"id": "s", "tool": "slow", "arguments": {}}, app=app),
                                  "/api/mcp/call")
         with self.assertRaises(BadRequest):
             routes.post_mcp_call(FakeHandler({"id": "s", "tool": "broken", "arguments": {}}, app=app),
                                  "/api/mcp/call")
+
+    def test_the_docs_call_maps_failures_like_any_other_call(self):
+        app = app_with()
+        with self.assertRaises(NotFound):
+            routes.post_mcp_docs_call(FakeHandler({"id": "gone", "tool": "missing",
+                                                   "arguments": {}}, app=app),
+                                      "/api/mcp/docs/call")
+        with self.assertRaises(Conflict):
+            routes.post_mcp_docs_call(FakeHandler({"id": "context7", "tool": "offline",
+                                                   "arguments": {}}, app=app),
+                                      "/api/mcp/docs/call")
+        with self.assertRaises(BadRequest):
+            routes.post_mcp_docs_call(FakeHandler({"id": "context7", "tool": "broken",
+                                                   "arguments": {}}, app=app),
+                                      "/api/mcp/docs/call")
+        with self.assertRaises(Conflict):
+            routes.get_mcp_docs(FakeHandler(app=app, path="/api/mcp/docs?id=bad"),
+                                "/api/mcp/docs")
 
     def test_an_unknown_server_is_a_404_and_a_dead_one_a_409(self):
         service = FakeService()

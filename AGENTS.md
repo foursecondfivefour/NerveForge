@@ -206,10 +206,15 @@ print(f"Exit code: {exit_code}\nOutput:\n{output}")
 ## 4. When the bridge is an MCP server
 
 An operator can also run `python3 -m nerveforge.toolkit --serve` so that *this* bridge is an MCP
-server for another agent. It offers `list_skills`, `read_skill`, `list_tools`, `workspace_list`,
-`workspace_read`, `workspace_write`, `run_command` and `mcp_servers`. Write and run are absent
-unless it was started with `--allow-write`, and `run_command` additionally needs armed full access
-— a `403` there means "ask the user to enable it", not "retry".
+server for another agent. It offers `list_skills`, `read_skill`, `list_tools`, `docs`,
+`workspace_list`, `workspace_read`, `workspace_write`, `run_command` and `mcp_servers`. Write and
+run are absent unless it was started with `--allow-write`, and `run_command` additionally needs
+armed full access — a `403` there means "ask the user to enable it", not "retry".
+
+`docs` answers from **Context7** (`https://mcp.context7.com/mcp`), the one MCP client preset that
+is hosted and always on: no install, no token. Use it for a third-party library's API instead of
+remembering one — the tool name is discovered at call time, so a `get-library-docs` /
+`query-docs` rename cannot break it.
 
 ## 5. Built-in self-documentation
 

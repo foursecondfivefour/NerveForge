@@ -54,6 +54,21 @@ Linux, macOS, Windows (PowerShell/CMD/WSL) and Android (Termux).
    - `GET /api/limits` / `POST /api/limits` with `{"max_command_mb": 40, "max_output_mb": 50}`
    - `POST /api/tunnel/config` with `{"mode": "tailscale"|"cloudflared"|"none"}`
      Returns 202: the switch is queued and applied by the tunnel process.
+
+8. **Current Library Documentation (use this every time):**
+   Before writing code against a library, framework, SDK or CLI you know only from
+   training data, ask the bridge for its current documentation instead of guessing:
+
+   `POST /api/mcp/docs/call`
+   Body: `{"id": "context7", "tool": "<tool from GET /api/mcp/docs>",
+           "arguments": {"libraryName": "fastapi", "query": "dependency injection"}}`
+
+   `GET /api/mcp/docs` lists the available tools and connects the server on first
+   use. Context7 is a hosted HTTP endpoint that needs no token and no local
+   install, and the bridge keeps it connected, so there is nothing to set up and
+   no reason to skip it. Versions, defaults and deprecated calls drift between
+   releases; the model's memory of them does not. Treat a signature you have not
+   confirmed here as a guess, and say so if the lookup fails.
 """
 
 
@@ -63,7 +78,11 @@ def get_agent_prompt() -> dict:
             "You are connected to the user's machine via the NerveForge bridge. You can run shell "
             "commands in any installed shell (bash/zsh/sh/fish, PowerShell/CMD, WSL), edit files and "
             "build/compile projects. Use POST /api/full-access/run to dispatch commands and "
-            "GET /api/full-access/jobs/<id> to poll output. Write files using POST /api/workspace/write."
+            "GET /api/full-access/jobs/<id> to poll output. Write files using POST /api/workspace/write. "
+            "For library and framework documentation, always use the built-in Context7 server "
+            "(GET /api/mcp/docs, then POST /api/mcp/docs/call) instead of relying on remembered "
+            "APIs: it is hosted, needs no token, and is connected for you. Check it before you "
+            "write code that depends on a third-party API, not only when a call fails."
         ),
         "version": __version__,
         "base_headers": {
@@ -86,6 +105,9 @@ def get_agent_prompt() -> dict:
             "public_archive": "POST /api/public/archive",
             "limits": "GET/POST /api/limits",
             "tunnel_switch": "POST /api/tunnel/config",
+            "docs_tools": "GET /api/mcp/docs",
+            "docs_lookup": "POST /api/mcp/docs/call",
+            "docs_server": "context7",
         },
         "full_access_phrase": "yesiknow",
     }
