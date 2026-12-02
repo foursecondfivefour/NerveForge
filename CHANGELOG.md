@@ -2,7 +2,14 @@
 
 **English** · [Русский](docs/ru/CHANGELOG.md)
 
-## Unreleased
+## 8.2.0
+
+8.2.0 collects everything that had accumulated under `Unreleased`: the public
+drop box that streams five-gigabyte uploads, the panel rewritten from scratch,
+the token bootstrap fix, the cloudflared installer, and skills + MCP. It also
+retires the transitional headings those entries lived under, so the history
+reads as five releases rather than three releases and a pile of "earlier"
+sections. `VERSION` and every artifact behind it now say 8.2.0.
 
 ### Skills, MCP clients and MCP servers
 
@@ -10,7 +17,7 @@ The agent could already drive the bridge; it had no idea what the machine it was
 running on could *do*. Three things close that gap, and they are deliberately
 separate: a **skill** is knowledge plus the tools it needs, an **MCP client**
 talks to somebody else's tool server, and an **MCP server** exposes this bridge
-to somebody else's client. `VERSION` stays 8.1.0; this rides in `Unreleased`.
+to somebody else's client.
 
 A skill is a Markdown file under `toolkit/skills/` with a declared list of
 tools. `GET /api/skills` reports each one as `ready`, `partial` or `blocked`
@@ -20,7 +27,7 @@ without it says so instead of failing halfway through a procedure. Twelve
 skills ship: binary triage, function recovery, native debugging, malware
 static analysis, YARA authoring, dependency audit, protocol reversing, Android
 APK, firmware/IoT, disk forensics, memory forensics, dynamic tracing. On a bare
-container three are ready, two are one download away, and seven are blocked —
+container three are ready, one is one button away, and eight are blocked —
 which is the honest answer, not a bug.
 
 The tool catalogue is 24 entries across RE, debugging, mobile, forensics and
@@ -50,7 +57,7 @@ The panel gets two tabs: **Skills** (what is ready, what each one needs, an
 install button where one exists) and **MCP** (presets with their blockers,
 connected servers and their tools, a call box that asks before a mutation).
 
-Tests went from 1432 to 1657 and the new package is at 99% branch coverage.
+Tests went from 1432 to 1660 and the new package is at 99% branch coverage.
 Six of those tests found real defects rather than covering them: `send()` let a
 `ValueError` from a closed pipe escape as a 500; `arguments: []` was silently
 accepted because `or {}` turns an empty list into a dict; a `jadx-1.0.tar.gz`
@@ -241,8 +248,6 @@ runner refuses to start without `bubblewrap`. That is now a test, not a comment.
 **907 tests** (was 301), coverage measured with `coverage.py` over `src/`, and
 `pylint --enable=duplicate-code` reports no blocks over six lines.
 
-## Unreleased (earlier)
-
 ### Added: 5 GiB public uploads, streamed instead of buffered
 
 - **The public drop box stopped being a JSON endpoint in disguise.** It accepted
@@ -276,8 +281,6 @@ occupy 5 GiB of disk, and a sustained flood is capped at roughly 100 GiB by the
 hourly budget. Content is not filtered — only the extension is checked, and an
 archive is not unpacked on upload. That is the cost of a large drop box without
 a token; the route is still removable.
-
-## Unreleased (earlier)
 
 ### Fixed: `unauthorized` on a fresh browser, and a rewritten Windows installer
 

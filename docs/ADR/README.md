@@ -13,3 +13,4 @@ marked as superseded.
 | [0003](0003-universal-shells.md) | Shells are a type registry, not a chain of name branches | accepted (replaces the Unity bridge) |
 | [0004](0004-safe-path.md) | One path-containment primitive: `core/safe_path.py` | accepted |
 | [0005](0005-public-upload.md) | Public upload: create-only, allowlist, quotas | accepted |
+| [0006](0006-toolkit-safety.md) | Skills, the installer and MCP fail closed and ask first | accepted |

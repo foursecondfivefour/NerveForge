@@ -48,6 +48,7 @@ PAIRS: tuple[tuple[str, str], ...] = (
     ("docs/DEVELOPMENT.md", "docs/ru/DEVELOPMENT.md"),
     ("docs/PANEL.md", "docs/ru/PANEL.md"),
     ("docs/PUBLIC_UPLOAD.md", "docs/ru/PUBLIC_UPLOAD.md"),
+    ("docs/TOOLKIT.md", "docs/ru/TOOLKIT.md"),
     ("docs/REFACTORING_PLAN.md", "docs/ru/REFACTORING_PLAN.md"),
     ("docs/ADR/README.md", "docs/ru/ADR/README.md"),
     ("docs/ADR/0001-loopback-bootstrap.md", "docs/ru/ADR/0001-loopback-bootstrap.md"),
@@ -55,6 +56,7 @@ PAIRS: tuple[tuple[str, str], ...] = (
     ("docs/ADR/0003-universal-shells.md", "docs/ru/ADR/0003-universal-shells.md"),
     ("docs/ADR/0004-safe-path.md", "docs/ru/ADR/0004-safe-path.md"),
     ("docs/ADR/0005-public-upload.md", "docs/ru/ADR/0005-public-upload.md"),
+    ("docs/ADR/0006-toolkit-safety.md", "docs/ru/ADR/0006-toolkit-safety.md"),
 )
 
 SWITCHER_EN = re.compile(r"^\*\*English\*\*\s*·\s*\[Русский\]\(([^)]+)\)", re.MULTILINE)

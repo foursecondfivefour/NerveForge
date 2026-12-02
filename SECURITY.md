@@ -1,4 +1,4 @@
-# Security policy — NerveForge 8.1.0
+# Security policy — NerveForge 8.2.0
 
 **English** · [Русский](docs/ru/SECURITY.md)
 
@@ -85,6 +85,42 @@ file as untrusted input.
   enforces that.
 - Importing the module no longer creates files or tokens: the token is issued by an explicit
   `bootstrap()` at server start, and a server without an initialised token answers `401` (fail closed).
+
+## The toolbox: downloads, subprocesses and MCP
+
+Three new ways for the process to reach outside itself, and what each one refuses to do.
+
+**Downloads (`POST /api/tools/install`).** The installer writes one file into `<data
+dir>/tools/` with mode `0700`, verified by the SHA-256 that came in the same GitHub API response
+that named the release. No `PATH` edit, no system install, no root, no automatic download at
+startup. An asset without a digest is refused, because a download that cannot be verified is a
+download that should not happen. This is the same rule as cloudflared.
+
+**Subprocesses (MCP over stdio).** An HTTP preset connects to a server the operator already runs;
+a stdio preset starts a child only when somebody presses connect, and it is killed with
+`terminate_process_tree` on disconnect. Nothing is spawned at startup and nothing is respawned in
+the background, so "the panel opened" never means "a process started".
+
+**Talking to other servers (MCP client).** Every `tools/call` lands in
+`<data dir>/mcp-audit.jsonl` (`0600`) with `token`/`key`/`secret`/`password`/`authorization`/`cookie`
+arguments replaced by `***`. Results are capped at 64 KiB. A tool whose name suggests a mutation
+(`rename`, `patch`, `set_`, `write`, `create`, `delete`, `remove`, `run`, `exec`, …) is refused with
+`409` until the request carries `allow_mutating`, and the panel only sends that after a
+confirmation dialog — the gate is in the service, not in the UI.
+
+Two risks are worth naming rather than hiding:
+
+- **A connected MCP server is code running with your privileges.** A Ghidra or IDA plugin that
+  exposes `run_script` runs whatever you send it. Connect only to servers you installed, and read
+  the tool list before calling anything.
+- **The mutation gate is name-based.** MCP has no required "this changes state" flag, so a tool
+  called `get_and_set_x` is gated and one called `apply` may not be. When it matters, prefer a
+  read-only server or a disposable copy of the database.
+
+**The server half.** `python3 -m nerveforge.toolkit --serve` exposes this bridge over stdio. It is
+read-only unless started with `--allow-write`, `run_command` additionally needs armed full access,
+and both are annotated as mutating. The two flags are separate on purpose: an agent that can write
+to your workspace should have been asked for it twice.
 
 ## Recommendations
 

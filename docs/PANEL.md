@@ -13,17 +13,18 @@ what the content security policy allows.
 |---|---|---|
 | `static/index.html` | ~33 | Document skeleton: stylesheets, the module entry point, a boot placeholder and a `noscript` fallback. |
 | `static/app.js` | ~15 | Entry point. Creates the store and the i18n catalogue, then hands both to the shell. Owns nothing else. |
-| `static/ui/shell.js` | ~307 | Application frame: the rail, the top bar, the router and the paint loop. |
+| `static/ui/shell.js` | ~318 | Application frame: the rail, the top bar, the router and the paint loop. |
 | `static/ui/core/store.js` | ~73 | One observable state object, changed only through `update()`. |
-| `static/ui/core/i18n.js` | ~331 | Russian and English strings, plus `t()` interpolation and a `missing()` audit used by tests. |
+| `static/ui/core/i18n.js` | ~443 | Russian and English strings, plus `t()` interpolation and a `missing()` audit used by tests. |
 | `static/ui/core/dom.js` | ~95 | `el()` element builder, `fill()`, `setText()`, `setAttr()`. Values become text nodes. |
-| `static/ui/core/api.js` | ~84 | The only `fetch` call site: bearer token, error mapping, loopback admin calls, token bootstrap. |
-| `static/ui/core/controller.js` | ~291 | Every server interaction and the polling loops. Views call this, never the API. |
-| `static/ui/views/*.js` | \~1 100 total | One file per screen: overview, console, files, queue, logs, settings. |
-| `static/ui/tokens.css` | ~143 | Every colour, size, radius and duration. The only file with colour literals. |
-| `static/ui/base.css` | ~208 | Reset, typography and the primitive components (`.btn`, `.input`, `.field`, `.pill`, `.switch`, `.empty`). |
-| `static/ui/layout.css` | ~139 | The application shell: rail, top bar, work area, responsive rules. |
-| `static/ui/views.css` | ~254 | Per-screen styling built on the primitives. |
+| `static/ui/core/api.js` | ~110 | The only `fetch` call site: bearer token, error mapping, loopback admin calls, token bootstrap. |
+| `static/ui/core/controller.js` | ~389 | Every server interaction and the polling loops. Views call this, never the API. |
+| `static/ui/views/*.js` | \~1 640 total | One file per screen, in rail order: overview, console, files, queue, skills, mcp, logs,
+settings. |
+| `static/ui/tokens.css` | ~134 | Every colour, size, radius and duration. The only file with colour literals. |
+| `static/ui/base.css` | ~187 | Reset, typography and the primitive components (`.btn`, `.input`, `.field`, `.pill`, `.switch`, `.empty`). |
+| `static/ui/layout.css` | ~122 | The application shell: rail, top bar, work area, responsive rules. |
+| `static/ui/views.css` | ~278 | Per-screen styling built on the primitives. |
 
 ## Data flow
 
@@ -73,6 +74,30 @@ The passphrase for full access is *not* a client secret: the server sends it in
 it in a dedicated row with a reveal toggle. It was previously rendered into the
 `placeholder` of a password field, where it was invisible — which read as "the
 panel has no phrase".
+
+## The toolbox screens
+
+`views/skills.js` and `views/mcp.js` are the only screens that talk to a layer outside the bridge,
+and both are built around the same idea: show the obstacle, not just the button.
+
+- **Skills** renders the catalogue as rows with a state pill, the tools each one needs (green when
+  present, struck through when not) and an install button only where the plan says a download
+  exists. Opening a skill shows its body, so the text the agent would receive is readable to the
+  operator too.
+- **MCP** lists connected sessions, the configured servers with an enable switch, and the twelve
+  presets with the blockers the server computed (`tool:ghidra`, `runtime:uvx`, `server`). A preset
+  that is not ready cannot be connected from here, and the reason is in the same row.
+- **The call box** renders the tool's arguments as fields from its `inputSchema`. A tool whose name
+  looks mutating is sent first without `allow_mutating`; a `409` opens a confirmation dialog and
+  the same call is resent with the flag — the server refuses by default and the panel asks, in that
+  order, so a bug in the panel cannot bypass the gate.
+
+The layer behind both tabs is described in [TOOLKIT.md](TOOLKIT.md); the rule that puts the
+mutation gate on the server side is [ADR 0006](ADR/0006-toolkit-safety.md).
+
+Both tabs read from the controller like every other screen: `loadSkills`, `openSkill`, `loadTools`,
+`installTool`, `loadMcp`, `mcpConnect`, `mcpDisconnect`, `loadMcpTools`, `mcpCall`. The views never
+call `fetch`, which is what keeps the "one network entry point" rule true after two more screens.
 
 ## How the panel gets its token
 

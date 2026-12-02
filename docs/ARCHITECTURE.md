@@ -66,11 +66,31 @@
      an allowlisted extension (shell, Python, JSON/YAML, Dockerfile, systemd units, C#/shaders and
      more); extend the list with `NERVEFORGE_PUBLIC_UPLOAD_EXTRA`.
 
-6. **Local web panel (`static/`):**
-   * developer dashboard with connection monitoring, web terminal, file manager, tunnel switcher and
-     event log.
+6. **Toolbox (`src/nerveforge/toolkit/`):**
+   * `tools.py` — 24 `ToolSpec` entries (reverse engineering, debugging, mobile, forensics, network)
+     with the release asset each one would use and how to detect it here;
+   * `skillcatalog.py` / `skilldoc.py` — twelve skill files and their readiness (`ready`, `partial`,
+     `blocked`) computed from what is installed, never declared;
+   * `installer.py` — download one GitHub release asset, verify the SHA-256 from the same API
+     response, unpack one member, `chmod 0700` into the data dir; never touches `PATH`;
+   * `mcp.py` — MCP 2025-06-18 over stdio and Streamable HTTP: handshake, `tools/list` paging,
+     `tools/call`, timeouts, one pending map keyed by request id;
+   * `registry.py` / `mcpservice.py` — twelve presets with the reason each is blocked, live sessions,
+     a 120 s tool cache, the mutation gate and the JSONL audit;
+   * `mcpserver.py` — the same bridge as an MCP server (eight tools, `allow_writes` off by default);
+   * `cli.py` — `python -m nerveforge.toolkit [--serve | --list-skills | --list-tools | --install]`.
 
-7. **Infrastructure services (`src/nerveforge/core/`):**
+   **Two rules worth stating.** A skill is knowledge, not a runner: it declares the tools it needs
+   and `read_skill` returns the verdict with the body, so an agent cannot start a procedure it
+   cannot finish. And MCP is a client *and* a server: the client never spawns a stdio server at
+   startup, and the server half needs `--allow-write` before `workspace_write` or `run_command`
+   even appear as callable. See `docs/TOOLKIT.md` and `docs/ADR/0006-toolkit-safety.md`.
+
+7. **Local web panel (`static/`):**
+   * developer dashboard with connection monitoring, web terminal, file manager, tunnel switcher,
+     the **Skills** and **MCP** tabs, and an event log.
+
+8. **Infrastructure services (`src/nerveforge/core/`):**
    * `audit.py` — one `AuditLog` (JSONL, 512 KiB rotation, `tail(limit)`) used by the `yolo`,
      `workspace` and `uzhas` journals.
    * `ratelimit.py` — `FixedWindowRateLimiter` for public uploads, workspace and YOLO requests.
@@ -95,6 +115,7 @@ bridge.py (composition root: port, token, servers, startup)
    └── service/state.py ReceiverState: limits, JobStore, audit, ratelimits, flags
    └── config/monitor.py ConfigMonitor: systemd/autostart snapshots and drift events
    └── tunnel/          cli.py · manager.py · providers.py · commands.py
+   └── toolkit/         skills · tools · installer · mcp client · mcp server · registry
    └── core/            AuditLog · RateLimiter · JobStore · Limits · ApiError · logging
                         safe_path: one "path inside an allowed root" check
                         process: process_options · signal_tree · terminate_all
@@ -109,7 +130,10 @@ Layer rules:
 * an endpoint without a description in `scripts/gen_api_doc.py` breaks a test — `docs/API.md` is
   always current;
 * the tunnel is owned by a separate process; the receiver only queues a request (see
-  `docs/ADR/0002-tunnel-ownership.md`).
+  `docs/ADR/0002-tunnel-ownership.md`);
+* the toolbox reaches outside the process only on request: `GET` never downloads or spawns, an
+  install writes one file into the data dir, and an MCP stdio server starts on connect
+  (see `docs/ADR/0006-toolkit-safety.md`).
 
 Public (token-free) routes are declared with `public=True` in the route table: the panel, `/docs`,
 `/llms.txt`, `/api/agent-prompt`, `/api/health` and POST to `/api/public/*`. Every other GET/POST

@@ -106,7 +106,46 @@ The workspace endpoints are locked until the project sandbox (YOLO) or full acce
 
 ---
 
-### Step 5 — fast uploads (no token)
+### Step 5 — ask what this machine can do (`/api/skills`, `/api/tools`)
+
+Before starting a reverse-engineering or forensics job, ask the bridge instead of guessing:
+
+```bash
+curl -H "Authorization: Bearer <TOKEN>" https://<TUNNEL_URL>/api/skills?state=ready
+curl -H "Authorization: Bearer <TOKEN>" https://<TUNNEL_URL>/api/tools
+```
+
+```json
+{
+  "skills": [
+    {"id": "binary-triage", "state": "ready", "missing": [],
+     "tools": ["objdump", "strings"], "summary": "What a file is before you run it"}
+  ],
+  "summary": {"total": 12, "by_state": {"ready": 3, "partial": 2, "blocked": 7}}
+}
+```
+
+`state` is `ready`, `partial` or `blocked`, computed from what is actually installed. `GET
+/api/skills/<id>` returns the body **and** that verdict: follow a `ready` skill, start a `partial`
+one only up to the point where its `missing` tools are needed, and do not start a `blocked` one —
+say what is missing instead. `GET /api/tools/plan?id=<tool>` says whether a one-press download
+exists; if it does, tell the user to press it (or run
+`python3 -m nerveforge.toolkit --install <tool>`), and do not try to install anything yourself.
+
+### Step 6 — use an MCP server, if one is configured
+
+`GET /api/mcp` lists sessions and `GET /api/mcp/presets` names what blocks each bridge. Call a tool
+with:
+
+```json
+{"id": "ghidra-mcp", "tool": "decompile_function", "arguments": {"address": "0x401000"}}
+```
+
+A tool whose name suggests a change (`rename_`, `patch_`, `run_*`, …) is refused with `409`
+`"changes state"`; resend with `"allow_mutating": true` **only after the user has approved it in
+the panel**. Ask for `allow_mutating` on a read is a bug, not a shortcut.
+
+### Step 7 — fast uploads (no token)
 
 When you only need to create a new text file in the workspace root:
 
@@ -164,7 +203,15 @@ print(f"Exit code: {exit_code}\nOutput:\n{output}")
 
 ---
 
-## 4. Built-in self-documentation
+## 4. When the bridge is an MCP server
+
+An operator can also run `python3 -m nerveforge.toolkit --serve` so that *this* bridge is an MCP
+server for another agent. It offers `list_skills`, `read_skill`, `list_tools`, `workspace_list`,
+`workspace_read`, `workspace_write`, `run_command` and `mcp_servers`. Write and run are absent
+unless it was started with `--allow-write`, and `run_command` additionally needs armed full access
+— a `403` there means "ask the user to enable it", not "retry".
+
+## 5. Built-in self-documentation
 
 * `GET /api/docs` or `GET /llms.txt` — open Markdown manual for agents.
 * `GET /api/agent-prompt` — structured JSON with the system prompt and the endpoint map.

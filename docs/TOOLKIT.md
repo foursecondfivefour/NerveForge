@@ -1,0 +1,229 @@
+# Skills, tools and MCP
+
+**English** · [Русский](ru/TOOLKIT.md)
+
+The bridge lets an agent run things. This layer tells the agent what is worth running on
+*this* machine, and how to get what is missing without a package manager or root.
+
+Three ideas, deliberately separate:
+
+| Term | What it is | Where it lives |
+|---|---|---|
+| **Skill** | A written procedure plus the tools it declares | `src/nerveforge/toolkit/skills/*.md` |
+| **Tool** | An external program or Python module, with the release asset a download would use | `src/nerveforge/toolkit/tools.py` |
+| **MCP server** | Somebody else's tool server, spoken to over JSON-RPC | `src/nerveforge/toolkit/registry.py` |
+
+A skill is *not* a runner. It cannot execute anything; it tells an agent how to approach a job and
+which tools it needs. Execution stays where it already was: the approval queue or full access.
+
+---
+
+## Skills
+
+A skill is a Markdown file whose name is the id (`binary-triage.md`). The catalogue
+(`skillcatalog.CATALOGUE`) carries the metadata; the file carries the prose, and the two are checked
+against each other by a test. The head of `binary-triage.md`:
+
+```
+---
+id: binary-triage
+category: re
+tools: [strings, objdump]
+optional: [binwalk, yara, lief, capstone]
+---
+
+# Binary triage
+
+The first ten minutes decide whether the next two hours are wasted. ...
+```
+
+The body is written for an agent, in the imperative, with the commands it would actually type. The
+`tools` list is the contract: `GET /api/skills` resolves each name against what is installed here
+and reports one of three states.
+
+| State | Meaning | What the agent should do |
+|---|---|---|
+| `ready` | Every required tool is present | Follow the procedure |
+| `partial` | Some are present | Start, and stop where the missing tool is needed |
+| `blocked` | None are present | Do not start; say what is missing |
+
+`read_skill` returns the body **and** that verdict together, so an agent that was handed a skill
+cannot mistake it for an instruction it can carry out. `skills` exposes the same verdict as a
+block an agent can paste into its own context (`GET /api/mcp/server/tools` →
+`list_skills`).
+
+Twelve ship:
+
+| Skill | Category | Requires | Optional | Typical use |
+|---|---|---|---|---|
+| `binary-triage` | re | strings, objdump | binwalk, yara, LIEF, capstone | What is this file, what does it link, what does it print |
+| `function-recovery` | re | ghidra | radare2, IDA, Binary Ninja, capstone | Find the interesting functions in a stripped binary |
+| `dynamic-tracing` | re | gdb | x64dbg, frida | Follow a program while it runs |
+| `native-debugging` | dev | gdb | objdump | Breakpoints, backtraces, memory at a crash |
+| `dependency-audit` | dev | — | nmap | What a project pulls in, and which parts are reachable |
+| `malware-static` | malware | strings | yara, binwalk, exiftool, ghidra | Indicators without executing anything |
+| `protocol-reversing` | protocol | tshark | scapy, strings | Reconstruct a wire format from a capture |
+| `android-apk` | mobile | jadx | apktool, adb, frida | Manifest, permissions, Java from an APK |
+| `firmware-iOT` | forensics | binwalk | strings, ghidra, sleuthkit | Unpack an image, find the root filesystem |
+| `disk-forensics` | forensics | sleuthkit | plaso, exiftool | Partitions, deleted files, file carving |
+| `memory-forensics` | forensics | volatility3 | yara | Processes, connections, injected code from a dump |
+| `yara-authoring` | forensics | yara | strings | Turn indicators into a rule that can be run again |
+
+A skill is ready when **every** tool in `requires` is present; the optional ones only make it
+better. `dynamic-tracing` is the clearest case of why the list is not a wish: it names GDB because
+that is what the procedure actually uses, and lists Frida as optional rather than pretending either
+one can stand in for the other.
+
+Adding a skill is one file plus one entry in `skillcatalog.CATALOGUE`; a test checks that every
+declared tool exists in the catalogue and that every file is present and non-trivial.
+
+---
+
+## Tools
+
+`tools.py` holds 24 `ToolSpec` entries across five categories: `re`, `debug`, `mobile`,
+`forensics`, `net`. Each spec records how to *find* the tool (`binaries`, `module`), how to
+*describe* installing it otherwise (`packages`), and how a download would *name* the asset
+(`github`, `github_asset`, `github_asset_windows`, `github_asset_android`,
+`github_archive_member`).
+
+Detection is deliberately cheap and truthful: a local download in `<data dir>/tools/` wins over
+anything on `PATH`, so the copy the installer verified is the copy that runs. A Python module counts
+as installed when `importlib.util.find_spec` finds it without importing it.
+
+### The installer
+
+`POST /api/tools/install` and `python3 -m nerveforge.toolkit --install <id>` share one code path,
+the same one the cloudflared button uses:
+
+1. resolve the newest release through the GitHub API (`tag_name`, assets, `digest`);
+2. pick the asset for this platform, falling back to a name match if the project moved the build
+   number;
+3. stream it to a temporary file, checking the SHA-256 GitHub published in the same response and
+   the declared size;
+4. unpack one member by basename (a zip or a tarball — never `extractall`), or copy a lone binary;
+5. `chmod 0700` into `<data dir>/tools/` and report what was installed.
+
+Any failure — no asset for this platform, missing digest, truncated body, `403` rate limit, a
+member that is not in the archive — leaves no file behind and returns `409` with the reason. When a
+project publishes no standalone Linux binary the plan says so, names the package managers that do
+have it, and the route answers `400` rather than pretending a button exists.
+
+### What is downloadable, and what is not
+
+| Downloadable | Not downloadable (use the package manager) |
+|---|---|
+| radare2, jadx (zip with a directory inside) | Ghidra, IDA Pro, Binary Ninja, the Sleuth Kit |
+| YARA, x64dbg (Windows assets only) | Frida, Volatility, Plaso, capstone, LIEF (pip) |
+
+An asset without a `digest` is refused outright: a download that cannot be verified is a download
+that should not happen automatically.
+
+---
+
+## MCP as a client
+
+MCP is JSON-RPC 2.0. The handshake is `initialize` (protocol `2025-06-18`) →
+`notifications/initialized` → `tools/list` → `tools/call` → `tools/call` result with
+`content: [{type: "text"}]`. Two transports:
+
+- **HTTP** (`transport: "http"`): one POST per message, optionally an SSE stream in the answer,
+  `Mcp-Session-Id` kept for the session. This connects to a server **the user already runs** — an
+  IDA plugin, a Ghidra extension, a Binary Ninja window.
+- **stdio** (`transport: "stdio"`): a child process, line-delimited JSON, stdout carrying nothing
+  but protocol, stderr captured for the error message. This starts a process, so it happens only
+  when somebody presses connect. Nothing is spawned at startup, and nothing is respawned in the
+  background.
+
+Twelve presets ship with the address or argv each expects, and `probe()` names exactly what is
+missing:
+
+| Preset | Transport | Blocked by |
+|---|---|---|
+| `ida-pro-mcp` | http `127.0.0.1:13337/mcp` | IDA 9.4+ and the plugin listening |
+| `ghidra-mcp` | http `127.0.0.1:8080/mcp` | a Ghidra window with the extension, a JVM |
+| `ghidra-headless-mcp` | stdio `uvx pyghidra-mcp` | `uvx`, Ghidra |
+| `radare2-mcp` | stdio `npx -y r2mcp` | `npx`, radare2 |
+| `binaryninja-mcp` | http `127.0.0.1:8765/mcp` | Binary Ninja with its MCP server |
+| `x64dbg-mcp` | http `127.0.0.1:3000/mcp` | Windows, x64dbg, the plugin |
+| `jadx-mcp` | http `127.0.0.1:8650/mcp` | jadx-ai-mcp running |
+| `frida-mcp` | stdio `npx -y frida-mcp` | `npx`, `frida-tools` |
+| `volatility-mcp` | stdio `uvx volatility3-mcp` | `uvx`, Volatility 3 |
+| `tsk-mcp` | stdio `uvx tsk-mcp` | `uvx`, the Sleuth Kit |
+| `yara-mcp` | stdio `uvx yara-mcp` | `uvx`, YARA |
+| `nmap-mcp` | stdio `npx -y nmap-mcp` | `npx`, nmap |
+
+`probe()` reports three separate blockers, because they need three different fixes: a missing tool
+(`tool:ghidra`), a missing runtime (`runtime:uvx`), and a server that is not listening (`server`) —
+the last one only applies to the HTTP presets.
+
+### What is audited, and what is refused
+
+Every `tools/call` writes one JSON line to `<data dir>/mcp-audit.jsonl`: time, server, tool,
+argument keys with secret-looking values (`token`, `key`, `secret`, `password`, `authorization`,
+`cookie`) replaced by `***`, and whether the call succeeded. A failure is logged too, because "it
+did not work" is exactly what you want a record of later.
+
+A tool whose **name** suggests a mutation (`rename`, `patch`, `set_`, `write`, `create`, `delete`,
+`remove`, `run`, `exec`, `continue`, `breakpoint`, `comment`, `type`, `define`) is refused with
+`409` until the request carries `allow_mutating: true`. The panel only sends that after a
+confirmation dialog. The heuristic is crude on purpose: MCP has no required "this is a mutation"
+flag, and the cost of one extra click is smaller than a renamed function in someone's database.
+
+Results are truncated at 64 KiB with a flag, so a decompiler that returns a megabyte cannot take
+the panel down.
+
+---
+
+## MCP as a server
+
+```bash
+python3 -m nerveforge.toolkit --serve                # read-only
+python3 -m nerveforge.toolkit --serve --allow-write  # adds write and run
+```
+
+It speaks `2025-06-18` over stdio and advertises eight tools:
+
+| Tool | Mutating | What it does |
+|---|---|---|
+| `list_skills`, `read_skill` | no | The catalogue and one skill's body, with its verdict |
+| `list_tools` | no | The tool catalogue for this machine |
+| `workspace_list`, `workspace_read` | no | The workspace, through the same sandbox as the API |
+| `workspace_write` | **yes** | Write a file; needs `--allow-write` |
+| `run_command` | **yes** | Run a command; needs `--allow-write` **and** armed full access |
+| `mcp_servers` | no | Which MCP servers are connected and configured |
+
+Each tool carries `annotations.readOnlyHint`, so a client can tell before calling. The HTTP surface
+is the same handler: `GET /api/mcp/server/tools` and `POST /api/mcp/server/call` let the panel
+exercise its own MCP tools without starting a second process.
+
+A second flag rather than a flag on the first is the whole point: an agent that can write to the
+workspace should have been asked for it explicitly.
+
+---
+
+## Configuration on disk
+
+| Path | Mode | Contents |
+|---|---|---|
+| `<config>/mcp/servers.json` | `0600` | Configured servers: transport, command or URL, env, headers, enabled |
+| `<data>/mcp-audit.jsonl` | `0600` | One line per call, connect and failure |
+| `<data>/tools/<name>` | `0700` | Downloaded tools; preferred over `PATH` |
+
+The registry is validated on read and written atomically: a file that is not JSON, a list where an
+object belongs, or an entry without an id is treated as an empty registry rather than a crash —
+losing configuration is bad, refusing to start is worse.
+
+---
+
+## Routes
+
+`GET /api/skills[?q=&state=]`, `GET /api/skills/<id>`, `GET /api/tools[?category=&q=]`,
+`GET /api/tools/plan?id=`, `POST /api/tools/install`, `GET /api/mcp`, `GET /api/mcp/presets`,
+`GET /api/mcp/tools?id=`, `GET|POST /api/mcp/config`, `POST /api/mcp/{connect,disconnect,call,enable}`,
+`DELETE|POST /api/mcp/delete`, `GET /api/mcp/server/tools`, `POST /api/mcp/server/call`.
+
+The generated reference with request and response shapes is [API.md](API.md). Status codes carry
+meaning: `400` a malformed request, `401` no token, `404` a name nobody has, `409` "the machine says
+no" (cannot reach the server, disabled, digest mismatch, mutation refused), `429` the server did not
+answer in time.

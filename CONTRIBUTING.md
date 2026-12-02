@@ -27,6 +27,7 @@ mocks do not verify Windows process behaviour.
 | State | `service/state.py` | the only mutable object, everything under one `RLock` |
 | Infrastructure | `core/` | `AuditLog`, `JobStore`, `Limits`, `RateLimiter`, `safe_path`, `process` |
 | Providers | `tunnel/`, `config/` | external processes and files; each stops itself |
+| Toolbox | `toolkit/` | skills, tool detection, one-asset installer, MCP client and server; no HTTP, no globals |
 | Composition root | `bridge.py` | port, token, servers, startup; no more than ~300 lines |
 
 ### No module-level mutable state
@@ -41,6 +42,17 @@ Reasons:
 - they make it impossible to create two instances — you cannot run two receivers in one process.
 
 Allowed: constants, `Enum`, registries, loggers, `typing` aliases.
+
+### The toolbox respects the machine
+
+`toolkit/` carries the same rule as the rest of the code, applied to things that live outside the
+process: a `GET` never downloads, spawns or connects; an install writes exactly one verified file
+into the data dir; a stdio MCP server starts on an explicit connect and is killed on disconnect.
+Every MCP call is audited, and a mutation-shaped tool name needs `allow_mutating` — the gate lives
+in `mcpservice`, never in the panel, so a UI bug cannot bypass it. If you add a tool to
+`tools.py`, give it the release asset it would actually use, or leave it out of the download path
+entirely; an entry that promises a download the project does not publish is worse than none.
+See `docs/TOOLKIT.md` and `docs/ADR/0006-toolkit-safety.md`.
 
 ### Import without side effects
 
