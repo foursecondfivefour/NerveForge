@@ -8,7 +8,8 @@ Usage:
 Artifacts that carry the version:
 
 * ``src/nerveforge/_version.py`` — single source of truth (read at runtime);
-* ``VERSION`` — read by ``setup_termux.sh``;
+* ``VERSION`` — the release marker the updater compares against, and the
+  version the installer prints;
 * ``pyproject.toml`` — dynamic version, no literal to bump;
 * the ``Server`` header (built from ``__version__``), no literal;
 * the README and ``SECURITY.md`` headings — in English and in the Russian

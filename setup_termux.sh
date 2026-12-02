@@ -1,26 +1,23 @@
 #!/usr/bin/env bash
-# One-pass installer for Termux (Android): Python + Cloudflared / Tailscale + start.
+# Kept so that older instructions keep working. The real installer is Python:
+# `./nerveforge install`. This script only makes sure the two things Termux does
+# not ship are present, then hands over.
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
-VERSION="$(cat "$ROOT/VERSION" 2>/dev/null || echo 7.0.7)"
-echo "=================================================="
-echo "  NerveForge $VERSION — Установка в Termux (Android)"
-echo "=================================================="
+if ! command -v pkg >/dev/null 2>&1; then
+  echo "This script is for Termux on Android. Elsewhere use: ./nerveforge install" >&2
+  exit 2
+fi
 
-pkg update -y || true
-pkg install -y python git curl || true
+pkg install -y python >/dev/null || true
 
-if ! command -v cloudflared >/dev/null 2>&1; then
-  echo "Установка cloudflared..."
-  pkg install -y cloudflared 2>/dev/null || echo "cloudflared не найден в стандартных репозиториях; можно установить через tur-repo"
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "Python could not be installed. Run: pkg update && pkg install python" >&2
+  exit 2
 fi
 
 termux-setup-storage 2>/dev/null || true
 
-echo
-echo "NerveForge готов к запуску в Termux!"
-echo "Запускаю сервер моста..."
-echo
-exec python3 "$ROOT/run.py"
+exec python3 "$ROOT/nerveforge" install "$@"

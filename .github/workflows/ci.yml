@@ -41,8 +41,12 @@ jobs:
           python scripts/gen_api_doc.py --check
           python scripts/bump_version.py --check
           python scripts/check_docs.py
-      - name: Shell installer syntax
-        run: bash -n setup.sh
+      - name: Shell scripts and entry points
+        run: |
+          bash -n setup.sh
+          bash -n setup_termux.sh
+          python -m compileall -q nerveforge
+          python nerveforge install --plan > /dev/null
 
   windows:
     runs-on: windows-latest
