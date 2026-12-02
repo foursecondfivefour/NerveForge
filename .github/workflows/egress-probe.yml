@@ -1,56 +1,71 @@
 name: egress-probe
 on:
-  push:
-    paths: ['.github/workflows/egress-probe.yml']
   workflow_dispatch:
+    inputs:
+      target:
+        description: 'base URL of the bridge'
+        required: true
+        default: 'https://convert-synthesis-admitted-february.trycloudflare.com'
+      token:
+        description: 'bearer token (transient, not stored)'
+        required: false
 permissions:
   contents: write
-env:
-  NF_T: ${{ vars.NF_PROBE_TOKEN }}
 jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check every route from GitHub's network
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Check every route through the tunnel
+        env:
+          U: ${{ inputs.target }}
+          T: ${{ inputs.token }}
         run: |
-          U=https://convert-synthesis-admitted-february.trycloudflare.com
-          T="${NF_T}"
-          OUT=docs/ru/_PROBE.txt
+          OUT=probe-report.txt
           : > "$OUT"
-          echo "BASE=$U" >> "$OUT"
+          echo "base=$U" >> "$OUT"
           echo "token_present=$([ -n "$T" ] && echo yes || echo no)" >> "$OUT"
           echo "egress_example.com=$(curl -s -o /dev/null -w '%{http_code}' -m 10 https://example.com/)" >> "$OUT"
-          echo "egress_trycloudflare=$(curl -s -o /dev/null -w '%{http_code}' -m 10 https://www.trycloudflare.com/)" >> "$OUT"
           call() {
-            local method=$1 path=$2 body=$3 auth=$4
-            printf '\n\n=== %s %s [%s] ===\n' "$method" "$path" "$([ "$auth" = yes ] && echo bearer || echo public)" >> "$OUT"
-            if [ "$method" = GET ]; then
-              curl -sS -m 20 -w '\n<HTTP %{http_code} %{time_total}s>' ${auth:+} \
-                ${auth:+-H "Authorization: Bearer $T"} "$U$path" >> "$OUT" 2>&1
+            m=$1; p=$2; b=$3; a=$4
+            printf '\n=== %s %s [%s] ===\n' "$m" "$p" "$([ "$a" = yes ] && echo bearer || echo public)" >> "$OUT"
+            if [ "$m" = GET ]; then
+              if [ "$a" = yes ]; then
+                curl -sS -m 25 -w '\n<HTTP %{http_code} %{time_total}s>' -H "Authorization: Bearer $T" "$U$p" >> "$OUT" 2>&1
+              else
+                curl -sS -m 25 -w '\n<HTTP %{http_code} %{time_total}s>' "$U$p" >> "$OUT" 2>&1
+              fi
             else
-              curl -sS -m 20 -X POST -w '\n<HTTP %{http_code} %{time_total}s>' \
-                -H 'Content-Type: application/json' ${auth:+-H "Authorization: Bearer $T"} \
-                -d "$body" "$U$path" >> "$OUT" 2>&1
+              if [ "$a" = yes ]; then
+                curl -sS -m 25 -X POST -w '\n<HTTP %{http_code} %{time_total}s>' -H 'Content-Type: application/json' -H "Authorization: Bearer $T" -d "$b" "$U$p" >> "$OUT" 2>&1
+              else
+                curl -sS -m 25 -X POST -w '\n<HTTP %{http_code} %{time_total}s>' -H 'Content-Type: application/json' -d "$b" "$U$p" >> "$OUT" 2>&1
+              fi
             fi
           }
-          call GET  /api/health          "" no
-          call GET  /api/quick           "" yes
-          call GET  /api/docs            "" no
-          call GET  /llms.txt            "" no
-          call GET  /api/limits          "" yes
-          call GET  /api/skills          "" yes
-          call GET  /api/tools           "" yes
+          call GET  /api/health "" no
+          call GET  /api/quick "" yes
+          call GET  /api/limits "" yes
+          call GET  /api/skills "" yes
+          call GET  /api/tools "" yes
           call GET  /api/full-access/state "" yes
-          call GET  /api/mcp             "" yes
-          call GET  /api/mcp/presets     "" yes
-          call POST /api/workspace/list  '{"path":"."}' yes
-          echo >> "$OUT"
-          echo "--- done ---" >> "$OUT"
-      - name: Publish result
+          call GET  /api/mcp "" yes
+          call GET  /api/mcp/presets "" yes
+          call GET  /api/mcp/docs "" yes
+          call GET  /api/tunnel "" yes
+          call POST /api/workspace/list '{"path":"."}' yes
+          call GET  /api/agent-prompt "" no
+          echo >> "$OUT"; echo "--- done ---" >> "$OUT"
+          head -c 200000 "$OUT" > probe-report.txt
+      - name: Publish result branch
         run: |
-          git config user.name  'egress-probe'
+          git config user.name 'egress-probe'
           git config user.email 'probe@users.noreply.github.com'
-          git add docs/ru/_PROBE.txt
-          git commit -m 'probe: route results' || true
-          git push || true
+          git checkout -q -B probe-report
+          cp probe-report.txt probe-report.txt 2>/dev/null || true
+          mkdir -p .probe && mv probe-report.txt .probe/report.txt
+          git add .probe/report.txt
+          git commit -m 'probe report'
+          git push -f origin probe-report
