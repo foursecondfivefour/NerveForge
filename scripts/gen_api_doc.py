@@ -168,6 +168,35 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
                           "Добавить из каталога", "`{\"name\"}`. Заново читает запись из реестра, "
                                                   "проверяет её и записывает в `servers.json`. Ничего не "
                                                   "запускает: подключение — отдельный запрос."),
+    "skills_sources": ("Skill sources on GitHub", "`?q=` searches GitHub for `SKILL.md` files that "
+                                                    "mention the words and ranks them by repository stars, "
+                                                    "the author's following and the last commit, halved for "
+                                                    "a file that does not talk about the query. The only "
+                                                    "skills route that reaches the network; at most eight "
+                                                    "files are read per search.",
+                       "Источники скиллов на GitHub", "`?q=` ищет на GitHub файлы `SKILL.md`, где есть эти "
+                                                     "слова, и ранжирует их по звёздам репозитория, "
+                                                     "подписчикам автора и дате последнего коммита, "
+                                                     "штрафуя файл, который не про запрос. Единственный "
+                                                     "маршрут скиллов с выходом в сеть; за поиск "
+                                                     "читается не больше восьми файлов."),
+    "skills_download": ("Install a skill from GitHub", "`{\"repository\", \"path\"}`. Re-reads the file "
+                                                      "from GitHub, checks its front matter and writes "
+                                                      "`<data>/skills/<name>/SKILL.md`. Refuses a name that "
+                                                      "breaks the Agent Skills rules.",
+                        "Установить скилл с GitHub", "`{\"repository\", \"path\"}`. Заново читает файл "
+                                                    "с GitHub, проверяет front matter и пишет "
+                                                    "`<data>/skills/<name>/SKILL.md`. Отказывает имени, "
+                                                    "которое нарушает правила Agent Skills."),
+    "skills_downloaded": ("Downloaded skills", "What was installed from GitHub, with the repository, "
+                                              "star count and date recorded at install time.",
+                         "Скачанные скиллы", "Что установлено с GitHub, с репозиторием, числом звёзд "
+                                            "и датой, записанными при установке."),
+    "skills_downloaded_remove": ("Remove a downloaded skill", "Deletes `<data>/skills/<name>/`. A skill "
+                                                             "that ships with the bridge is never removed "
+                                                             "this way.",
+                                "Удалить скачанный скилл", "Удаляет `<data>/skills/<name>/`. Скилл, "
+                                                          "поставляемый с мостом, так не удаляется."),
     "mcp_docs": ("Documentation tools", "`?id=` lists the tools of the always-on documentation server "
                                         "(Context7 by default). Connects it on first use: it is hosted "
                                         "over HTTPS, so nothing is installed or spawned.",
@@ -324,6 +353,7 @@ SECTIONS = (
     ("Tunnel", "Туннель", ("tunnel", "tunnel_config", "tunnel_provider", "tunnel_install")),
     ("Skills and tools", "Навыки и инструменты",
      ("skills", "skills_one", "skills_document", "skills_bundle", "skills_validate",
+      "skills_sources", "skills_download", "skills_downloaded", "skills_downloaded_remove",
       "tools", "tool_plan", "tool_install")),
     ("MCP client", "MCP-клиент", ("mcp_status", "mcp_presets", "mcp_docs", "mcp_docs_call",
                                  "mcp_connect", "mcp_disconnect", "mcp_tools", "mcp_call",

@@ -16,7 +16,7 @@ import re
 
 from ..._version import __version__
 from ...core.errors import BadRequest, Conflict, NotFound, TooManyRequests
-from ...toolkit import catalog, installer, mcpserver, mcpservice, registry, skillcatalog, skilldoc, tools
+from ...toolkit import catalog, installer, mcpserver, mcpservice, registry, skillcatalog, skilldoc, skillrank, skillsource, tools
 from ..router import RouteTable
 
 SKILLS_PATH = "/api/skills"
@@ -27,6 +27,8 @@ SKILL_PATH = "/api/skills/"
 #: tail would also accept a route that does not exist yet.
 SKILL_DOC_RE = re.compile(r"^/api/skills/[^/]+/[Ss][Kk][Ii][Ll][Ll]\.md$")
 SKILL_VALIDATE_RE = re.compile(r"^/api/skills/[^/]+/validate$")
+#: A downloaded skill's removal, by exactly the name the spec allows.
+SKILL_DL_RE = re.compile(r"^/api/skills/downloaded/[a-z0-9][a-z0-9-]{0,63}$")
 TOOLS_PATH = "/api/tools"
 MCP_PATH = "/api/mcp"
 PRESETS_PATH = "/api/mcp/presets"
@@ -326,6 +328,99 @@ def delete_mcp_server(handler, path):
     return handler.send_json({"ok": True, "id": server_id})
 
 
+# -- skills from GitHub ------------------------------------------------------
+def get_skills_sources(handler, path):
+    """Search GitHub for skill sources, ranked. The slowest read route there is.
+
+    It reaches the network twice per candidate and is never called by any
+    other route: the panel asks when a person presses Search. The scoring is
+    in `skillrank`, the network in `skillsource`, and both are shown: a person
+    who disagrees with a verdict needs to see the numbers it came from.
+    """
+    query = _query(handler, "q")
+    if not query.strip():
+        raise BadRequest("q is required: what kind of skill are you looking for?")
+    skill = _query(handler, "skill")
+    limit = _query(handler, "limit") or 6
+    try:
+        limit = max(1, min(int(limit), 12))
+    except ValueError:
+        raise BadRequest("limit must be a number") from None
+
+    candidates, error = skillsource.discover(query, skill=skill, limit=limit)
+    # The files themselves, so "on topic" is decided by what a skill says
+    # rather than by which repository happens to be famous. Best-first first,
+    # so the reads go to the candidates that could still win.
+    ordered = skillrank.rank(candidates)
+    texts, read_error = skillsource.read_texts(ordered)
+    ranked = skillrank.rank(candidates, texts=texts)
+    winners = skillsource.best_by_skill(candidates, texts=texts)
+    win_keys = {(c.repository, c.path) for c in winners}
+    rows = []
+    for candidate in ranked:
+        text = texts.get((candidate.repository, candidate.path), "")
+        rows.append({"repository": candidate.repository, "path": candidate.path,
+                     "name": candidate.name, "origin": candidate.origin,
+                     "repo_stars": candidate.repo_stars,
+                     "author_stars": candidate.author_stars,
+                     "author_repos": candidate.author_repos,
+                     "pushed_at": candidate.pushed_at,
+                     "refused": candidate.refused,
+                     "score": skillrank.score(candidate, text=text),
+                     "explanation": skillrank.explain(candidate),
+                     "best": (candidate.repository, candidate.path) in win_keys,
+                     "installed": (skillcatalog.downloaded_dir() / candidate.name
+                                   / "SKILL.md").is_file()})
+    return handler.send_json({"candidates": rows, "best": len(winners),
+                              "error": "; ".join(part for part in (error, read_error) if part),
+                              "query": query, "installed": skillsource.installed()})
+
+
+def post_skills_download(handler, path):
+    """Take one candidate: re-read it, validate it, write it, register it.
+
+    The body names a repository and path, and both are re-fetched here rather
+    than accepted as text: a route that wrote a body-supplied file into the
+    skills folder would be a way to install arbitrary prose as an instruction.
+    The numbers are re-read from GitHub too, so the score in the report is the
+    score of what was actually installed.
+    """
+    data = handler.read_json()
+    _only(data, {"repository", "path", "name"})
+    repository = str(data.get("repository") or "").strip()
+    source_path = str(data.get("path") or "").strip()
+    if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", repository):
+        raise BadRequest("repository must look like owner/name")
+    candidates = skillsource.sources_for(repository, paths=[source_path]) \
+        if source_path.endswith("SKILL.md") else []
+    match = next((c for c in candidates if c.path == source_path), None)
+    if match is None:
+        raise NotFound(f"{repository} has no {source_path}")
+    if match.refused:
+        raise BadRequest(match.refused)
+
+    text = skillsource.fetch_document(match)
+    try:
+        report = skillsource.install(match, text)
+    except skillsource.SkillSourceError as exc:
+        raise BadRequest(str(exc)) from None
+    return handler.send_json({"ok": True, **report,
+                              "skill": skilldoc.get(report["id"]),
+                              "explanation": skillrank.explain(match)})
+
+
+def delete_skills_downloaded(handler, path):
+    """Remove a downloaded skill. A shipped one is not removable this way."""
+    name = path.rsplit("/", 1)[-1]
+    if not skillsource.remove(name):
+        raise NotFound(f"no downloaded skill named {name}")
+    return handler.send_json({"ok": True, "id": name})
+
+
+def get_skills_downloaded(handler, path):
+    return handler.send_json({"skills": skillsource.installed()})
+
+
 # -- the catalogue -----------------------------------------------------------
 def get_mcp_catalogue(handler, path):
     """Search the public registry. The one route here that reaches the network.
@@ -452,6 +547,14 @@ def register(table: RouteTable, ctx) -> None:
     table.add("skills_bundle", get_skills_bundle, methods=("GET",),
               exact=("/api/skills/bundle",))
     table.add("skills_validate", get_skill_validate, methods=("GET",), pattern=SKILL_VALIDATE_RE)
+    table.add("skills_sources", get_skills_sources, methods=("GET",),
+              exact=("/api/skills/sources",))
+    table.add("skills_download", post_skills_download, methods=("POST",),
+              exact=("/api/skills/downloaded",))
+    table.add("skills_downloaded", get_skills_downloaded, methods=("GET",),
+              exact=("/api/skills/downloaded",))
+    table.add("skills_downloaded_remove", delete_skills_downloaded, methods=("DELETE", "POST"),
+              pattern=SKILL_DL_RE)
     table.add("tools", get_tools, methods=("GET",), exact=(TOOLS_PATH,))
     table.add("tool_install", post_tool_install, methods=("POST",),
               exact=("/api/tools/install",))
