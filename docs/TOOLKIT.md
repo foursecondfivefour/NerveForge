@@ -161,12 +161,17 @@ MCP is JSON-RPC 2.0. The handshake is `initialize` (protocol `2025-06-18`) →
   when somebody presses connect. Nothing is spawned at startup, and nothing is respawned in the
   background.
 
-Thirteen presets ship with the address or argv each expects, and `probe()` names exactly what is
-missing:
+Eighteen presets ship with the address or argv each expects, and `probe()` names exactly what
+is missing:
 
 | Preset | Transport | Blocked by |
 |---|---|---|
 | `context7` | http `mcp.context7.com/mcp` (hosted) | nothing: no install, no token |
+| `deepwiki` | http `mcp.deepwiki.com/mcp` (hosted) | nothing; public repositories only |
+| `serena-mcp` | stdio `pip install serena-agent` | `python3`; install from this screen |
+| `github-mcp` | http `127.0.0.1:8082/mcp` | `github-mcp-server` and a token in `headers` |
+| `adb-mcp` | stdio `npx -y android-mcp` | `npx`, a connected and authorised phone |
+| `ios-mcp` | stdio `npx -y ios-mcp` | `npx`, pymobiledevice3, a trusted pairing |
 | `ida-pro-mcp` | http `127.0.0.1:13337/mcp` | IDA 9.4+ and the plugin listening |
 | `ghidra-mcp` | http `127.0.0.1:8080/mcp` | a Ghidra window with the extension, a JVM |
 | `ghidra-headless-mcp` | stdio `uvx pyghidra-mcp` | `uvx`, Ghidra |

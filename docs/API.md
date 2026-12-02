@@ -71,6 +71,8 @@ the public uploads are reachable. Bodies are JSON objects; errors are
 | `POST` | `/api/mcp/config` | Bearer | **Add or change an MCP server.** Either `{"id"}` (mark a preset as configured) or a full description: `transport`, `command` or `url`, optional `env`/`headers`. Validated before it is stored. |
 | `POST` | `/api/mcp/enable` | Bearer | **Enable an MCP server.** `{"id", "enabled"}`. Disabling also disconnects and stops it. |
 | `DELETE/POST` | `/api/mcp/delete` | Bearer | **Remove an MCP server.** Deletes the configured entry and closes any live session. |
+| `GET` | `/api/mcp/catalogue` | Bearer | **MCP catalogue.** `?q=` searches the public MCP registry and returns servers this host could start, with the argv or URL the bridge would use. The one read route that reaches the network; answers are cached for five minutes. |
+| `POST` | `/api/mcp/catalogue/add` | Bearer | **Add from the catalogue.** `{"name"}`. Re-reads the entry from the registry, validates it again, and writes it to `servers.json`. It does not start anything: connect is a separate request. |
 
 ## MCP server
 

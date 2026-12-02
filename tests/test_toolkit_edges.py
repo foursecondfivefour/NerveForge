@@ -58,7 +58,10 @@ class HttpTransportTests(unittest.TestCase):
                              {"ok": True})
 
     def test_the_session_id_is_kept_and_replayed(self):
-        transport = mcp.HttpTransport("http://127.0.0.1:1/mcp")
+        # A session is a pre-2026-07-28 idea, so the transport has to be told it
+        # is speaking one; a modern transport drops the header on purpose.
+        transport = mcp.HttpTransport("http://127.0.0.1:1/mcp",
+                                      protocol=mcp.LEGACY_PROTOCOL_VERSION)
         first = self.answer({"jsonrpc": "2.0", "id": "1", "result": {}}, session="s-1")
         with mock.patch.object(mcp.urllib.request, "urlopen", return_value=first):
             transport.request({"id": "1", "method": "initialize"})
@@ -72,6 +75,20 @@ class HttpTransportTests(unittest.TestCase):
         with mock.patch.object(mcp.urllib.request, "urlopen", side_effect=capture):
             transport.request({"id": "2", "method": "tools/list"})
         self.assertEqual(captured.get("Mcp-session-id"), "s-1")
+
+    def test_a_modern_transport_does_not_send_a_session_id(self):
+        transport = mcp.HttpTransport("http://127.0.0.1:1/mcp")   # modern by default
+        transport._session = "s-1"                                # left over, ignored
+        captured = {}
+
+        def capture(request, timeout):
+            captured.update(request.headers)
+            return self.answer({"jsonrpc": "2.0", "id": "2", "result": {}})
+
+        with mock.patch.object(mcp.urllib.request, "urlopen", side_effect=capture):
+            transport.request({"id": "2", "method": "tools/list"})
+        self.assertNotIn("Mcp-session-id", captured)
+        self.assertEqual(captured["Mcp-protocol-version"], mcp.PROTOCOL_VERSION)
 
     def test_an_sse_answer(self):
         body = (b": keepalive\n\n"
@@ -240,11 +257,26 @@ class ServiceExtraTests(unittest.TestCase):
         registry.upsert(registry.from_spec({"id": "quiet", "transport": "stdio",
                                             "command": ["x"]}))
 
+    def fake_client(self, **attrs):
+        """A stand-in that has already opened, so `connect` can audit it.
+
+        `protocol` and `era` are plain strings because the audit log writes
+        them to JSON, and a bare `MagicMock` cannot be serialised.
+        """
+        client = mock.MagicMock()
+        client.open.return_value = {}
+        client.protocol = mcp.PROTOCOL_VERSION
+        client.era = "modern"
+        client.capabilities = {}
+        client.server_info = {"name": "fake", "version": "1"}
+        for key, value in attrs.items():
+            setattr(client, key, value)
+        return client
+
     def test_a_mute_server_is_still_connected(self):
         service = mcpservice.McpService(self.data)
         self.addCleanup(service.shutdown)
-        client = mock.MagicMock()
-        client.initialize.return_value = {}
+        client = self.fake_client()
         client.list_tools.side_effect = mcp.McpError("no tools here")
         with mock.patch.object(mcpservice.McpService, "_launch", return_value=client):
             session = service.connect("quiet", force=True)
@@ -277,7 +309,7 @@ class ServiceExtraTests(unittest.TestCase):
 
     def test_tools_refreshes_only_when_asked(self):
         service = mcpservice.McpService(self.data)
-        client = mock.MagicMock()
+        client = self.fake_client()
         client.list_tools.return_value = [{"name": "a"}]
         with mock.patch.object(mcpservice.McpService, "_launch", return_value=client):
             service.connect("s", force=True)
@@ -287,7 +319,7 @@ class ServiceExtraTests(unittest.TestCase):
 
     def test_a_tool_that_fails_while_listing_is_a_service_error(self):
         service = mcpservice.McpService(self.data)
-        client = mock.MagicMock()
+        client = self.fake_client()
         client.list_tools.return_value = []
         with mock.patch.object(mcpservice.McpService, "_launch", return_value=client):
             session = service.connect("s", force=True)
@@ -298,7 +330,7 @@ class ServiceExtraTests(unittest.TestCase):
 
     def test_an_unknown_tool_is_refused_without_asking_the_server(self):
         service = mcpservice.McpService(self.data)
-        client = mock.MagicMock()
+        client = self.fake_client()
         client.list_tools.return_value = [{"name": "known"}]
         with mock.patch.object(mcpservice.McpService, "_launch", return_value=client):
             service.connect("s", force=True)
@@ -309,7 +341,7 @@ class ServiceExtraTests(unittest.TestCase):
 
     def test_a_lazy_session_is_filled_before_the_name_check(self):
         service = mcpservice.McpService(self.data)
-        client = mock.MagicMock()
+        client = self.fake_client()
         client.list_tools.side_effect = [[], [{"name": "late"}]]
         with mock.patch.object(mcpservice.McpService, "_launch", return_value=client):
             session = service.connect("s", force=True)
@@ -319,7 +351,7 @@ class ServiceExtraTests(unittest.TestCase):
 
     def test_a_long_answer_is_cut_and_flagged(self):
         service = mcpservice.McpService(self.data)
-        client = mock.MagicMock()
+        client = self.fake_client()
         client.list_tools.return_value = [{"name": "big"}]
         client.call_tool.return_value = {
             "content": [{"type": "text", "text": "x" * (mcpservice.MAX_TOOL_RESULT_CHARS + 10)}]}
@@ -331,7 +363,7 @@ class ServiceExtraTests(unittest.TestCase):
 
     def test_a_call_error_is_audited_and_raised(self):
         service = mcpservice.McpService(self.data)
-        client = mock.MagicMock()
+        client = self.fake_client()
         client.list_tools.return_value = [{"name": "t"}]
         client.call_tool.side_effect = mcp.TransportError("gone")
         with mock.patch.object(mcpservice.McpService, "_launch", return_value=client):

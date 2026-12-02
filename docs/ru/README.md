@@ -1,4 +1,4 @@
-# NerveForge 8.4.0 ⚡ Arena.ai ↔ PC & Android Bridge
+# NerveForge 8.5.0 ⚡ Arena.ai ↔ PC & Android Bridge
 
 ![NerveForge — Build boldly. Ship cleverly.](../../assets/nerveforge-lockup.png)
 
@@ -277,10 +277,10 @@ python3 -m nerveforge.toolkit --serve --allow-write # плюс workspace_write �
 
 ## 🧪 Тестирование и качество кода
 
-Репозиторий покрыт полным набором из **1698 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
+Репозиторий покрыт полным набором из **1762 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
 
 ```bash
-# Запуск 1698 unit-тестов
+# Запуск 1762 unit-тестов
 python3 -m unittest discover -s tests -v
 
 # Проверка байткода Python
@@ -347,7 +347,7 @@ nerveforge/
 │   ├── uzhas_manager.py          # Универсальный запуск команд в любой оболочке
 │   └── workspace_manager.py      # Файловые операции, песочница bwrap, публичные загрузки
 ├── static/                       # Ассеты веб-панели (HTML, CSS, JS)
-├── tests/                        # Набор unit-тестов (1698 тестов)
+├── tests/                        # Набор unit-тестов (1762 тестов)
 ├── pyproject.toml                # Стандарт сборки PEP 517/518
 ├── run.py                        # Точка входа для запуска на месте
 ├── setup.sh                      # Установщик для Linux Mint / Ubuntu

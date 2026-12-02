@@ -293,6 +293,194 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(mcp.summarize_result({})["text"], "")
 
 
+class FakeTransport(mcp.Transport):
+    """Answers by method, and records every message that was sent."""
+
+    name = "fake"
+
+    def __init__(self, answers):
+        self.answers = answers          # method -> result dict, or Exception
+        self.sent = []
+        self.notifications = []
+        self.closed = False
+
+    def request(self, message, timeout=mcp.DEFAULT_TIMEOUT):
+        self.sent.append(message)
+        answer = self.answers.get(message["method"], KeyError(message["method"]))
+        if isinstance(answer, Exception):
+            raise answer
+        return {"jsonrpc": "2.0", "id": message["id"], "result": answer}
+
+    def notify(self, message):
+        self.notifications.append(message)
+
+    def close(self):
+        self.closed = True
+
+
+MODERN_DISCOVER = {
+    "supportedVersions": ["2026-07-28"],
+    "capabilities": {"tools": {}},
+    "instructions": "use tools",
+    "_meta": {mcp.META_SERVER_INFO: {"name": "modern", "version": "9"}},
+}
+
+
+class ModernEraTests(unittest.TestCase):
+    """2026-07-28: no handshake, per-request `_meta`, `server/discover`."""
+
+    def test_a_modern_stdio_server_is_opened_without_initialize(self):
+        transport = FakeTransport({"server/discover": MODERN_DISCOVER})
+        client = mcp.Client(transport)
+        client.open()
+
+        self.assertEqual(client.era, "modern")
+        self.assertEqual(client.protocol, mcp.PROTOCOL_VERSION)
+        self.assertEqual(client.server_info["name"], "modern")
+        self.assertEqual(client.instructions, "use tools")
+        self.assertEqual([m["method"] for m in transport.sent], ["server/discover"])
+        self.assertEqual(transport.notifications, [])
+
+    def test_every_modern_request_carries_version_identity_and_capabilities(self):
+        transport = FakeTransport({"server/discover": MODERN_DISCOVER,
+                                   "tools/list": {"tools": []}})
+        client = mcp.Client(transport)
+        client.open()
+        client.list_tools()
+
+        listing = transport.sent[-1]
+        meta = listing["params"]["_meta"]
+        self.assertEqual(meta[mcp.META_VERSION], mcp.PROTOCOL_VERSION)
+        self.assertEqual(meta[mcp.META_CLIENT_INFO]["name"], mcp.CLIENT_NAME)
+        self.assertEqual(meta[mcp.META_CLIENT_CAPABILITIES], {})
+
+    def test_a_legacy_stdio_server_falls_back_to_the_handshake(self):
+        transport = FakeTransport({"server/discover": mcp.McpError("method not found"),
+                                   "initialize": {"protocolVersion": "2025-06-18",
+                                                  "capabilities": {"tools": {}},
+                                                  "serverInfo": {"name": "old"}}})
+        client = mcp.Client(transport)
+        client.open()
+
+        self.assertEqual(client.era, "legacy")
+        self.assertEqual(client.protocol, mcp.LEGACY_PROTOCOL_VERSION)
+        self.assertEqual([m["method"] for m in transport.sent],
+                         ["server/discover", "initialize"])
+        self.assertEqual([n["method"] for n in transport.notifications],
+                         ["notifications/initialized"])
+
+    def test_a_legacy_session_is_not_upgraded_halfway(self):
+        """The era is a property of the server, so later calls stay legacy."""
+        transport = FakeTransport({"server/discover": mcp.McpError("nope"),
+                                   "initialize": {"protocolVersion": "2025-06-18"},
+                                   "tools/list": {"tools": []}})
+        client = mcp.Client(transport)
+        client.open()
+        client.list_tools()
+        self.assertNotIn("_meta", transport.sent[-1].get("params") or {})
+
+    def test_the_version_the_server_names_wins(self):
+        transport = FakeTransport({"server/discover": {"supportedVersions": ["2025-11-25"],
+                                                       "capabilities": {}}})
+        client = mcp.Client(transport)
+        client.open()
+        self.assertEqual(client.protocol, "2025-11-25")
+
+    def test_ping_uses_a_method_that_still_exists(self):
+        transport = FakeTransport({"server/discover": MODERN_DISCOVER,
+                                   "tools/list": {"tools": []}})
+        client = mcp.Client(transport)
+        client.open()
+        self.assertTrue(client.ping())
+        self.assertEqual(transport.sent[-1]["method"], "tools/list")
+
+    def test_a_legacy_server_is_pinged_the_old_way(self):
+        transport = FakeTransport({"server/discover": mcp.McpError("nope"),
+                                   "initialize": {"protocolVersion": "2025-06-18"},
+                                   "ping": {}})
+        client = mcp.Client(transport)
+        client.open()
+        self.assertTrue(client.ping())
+        self.assertEqual(transport.sent[-1]["method"], "ping")
+
+
+class HttpEraTests(unittest.TestCase):
+    """The HTTP probe reads status codes, which is why it is a separate path."""
+
+    def transport(self, answers):
+        transport = mcp.HttpTransport("https://example.test/mcp")
+        # The probe calls the transport directly; a fake `_post` keeps the
+        # whole client path real while the network stays out of the test.
+        transport._post = lambda message, timeout: answers(message)   # noqa: SLF001
+        return transport
+
+    def test_a_modern_answer_is_taken_as_is(self):
+        def answers(message):
+            return 200, {}, json.dumps({"jsonrpc": "2.0", "id": message["id"],
+                                        "result": MODERN_DISCOVER})
+
+        transport = self.transport(answers)
+        client = mcp.Client(transport)
+        client.open()
+        self.assertEqual(client.era, "modern")
+        self.assertEqual(transport.headers["MCP-Protocol-Version"], mcp.PROTOCOL_VERSION)
+
+    def test_an_unsupported_version_is_retried_with_one_the_server_lists(self):
+        seen = []
+
+        def answers(message):
+            seen.append(dict(transport.headers))
+            version = transport.headers["MCP-Protocol-Version"]
+            if version == "2026-07-28":
+                error = {"jsonrpc": "2.0", "id": message["id"],
+                         "error": {"code": mcp.CODE_UNSUPPORTED_VERSION,
+                                   "message": "Unsupported protocol version",
+                                   "data": {"supported": ["2025-11-25"],
+                                            "requested": version}}}
+                return 400, {}, json.dumps(error)
+            return 200, {}, json.dumps({"jsonrpc": "2.0", "id": message["id"],
+                                        "result": {"supportedVersions": ["2025-11-25"],
+                                                   "capabilities": {}}})
+
+        transport = self.transport(answers)
+        client = mcp.Client(transport)
+        client.open()
+        self.assertEqual(client.era, "modern")
+        self.assertEqual(client.protocol, "2025-11-25")
+        self.assertEqual(transport.headers["MCP-Protocol-Version"], "2025-11-25")
+        self.assertEqual(len(seen), 2)
+
+    def test_a_bare_400_means_the_endpoint_only_speaks_the_handshake(self):
+        def answers(message):
+            if message["method"] == "server/discover":
+                return 400, {}, "not a JSON-RPC answer"
+            if "id" not in message:          # the notification after the handshake
+                return 202, {}, ""
+            return 200, {}, json.dumps({"jsonrpc": "2.0", "id": message["id"],
+                                        "result": {"protocolVersion": "2025-06-18",
+                                                   "capabilities": {},
+                                                   "serverInfo": {"name": "old"}}})
+
+        transport = self.transport(answers)
+        client = mcp.Client(transport)
+        client.open()
+        self.assertEqual(client.era, "legacy")
+        self.assertEqual(transport.headers["MCP-Protocol-Version"],
+                         mcp.LEGACY_PROTOCOL_VERSION)
+
+    def test_a_transport_error_keeps_the_status_it_saw(self):
+        transport = mcp.HttpTransport("https://example.test/mcp")
+        transport._post = lambda message, timeout: (404, {}, json.dumps(     # noqa: SLF001
+            {"jsonrpc": "2.0", "id": "x",
+             "error": {"code": mcp.CODE_METHOD_NOT_FOUND, "message": "no"}}))
+        with self.assertRaises(mcp.TransportError) as caught:
+            transport.request({"jsonrpc": "2.0", "id": 1, "method": "server/discover"})
+        self.assertEqual(caught.exception.status, 404)
+        self.assertEqual(caught.exception.code, mcp.CODE_METHOD_NOT_FOUND)
+        self.assertEqual(mcp.http_status(caught.exception), 404)
+        self.assertEqual(mcp.http_code(caught.exception), mcp.CODE_METHOD_NOT_FOUND)
+
+
 class WaitTests(unittest.TestCase):
     def test_a_server_that_never_answers_reports_not_ready(self):
         client = mock.MagicMock()

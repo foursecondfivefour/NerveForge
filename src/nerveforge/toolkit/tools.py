@@ -161,12 +161,29 @@ CATALOGUE: tuple[ToolSpec, ...] = (
         packages={"brew": "apktool", "choco": "apktool"},
         note="Unpacks resources and smali.",
     ),
+    # The Android platform tools are one download holding three programs, and
+    # they are three different jobs: `adb` drives a running phone, `fastboot`
+    # writes to one that is not booted, and `sideload` is the recovery mode in
+    # between. They get separate ids so a skill can require exactly the one it
+    # needs instead of "the platform tools, somehow".
     ToolSpec(
-        id="adb", label="Android platform tools", category="mobile",
-        binaries=("adb", "fastboot"),
+        id="adb", label="adb (Android Debug Bridge)", category="mobile",
+        binaries=("adb",),
         homepage="https://developer.android.com/tools/releases/platform-tools",
-        packages={"apt": "adb", "brew": "android-platform-tools", "choco": "adb"},
-        note="Talks to a device or an emulator.",
+        github="lzhiyong/android-sdk-tools",
+        github_asset="android-sdk-tools-{version}-linux.zip",
+        github_archive_member="adb",
+        packages={"apt": "adb", "dnf": "android-tools", "brew": "android-platform-tools",
+                  "choco": "adb", "scoop": "adb"},
+        note="Talks to a running device or emulator: install, logcat, shell, screenshots.",
+    ),
+    ToolSpec(
+        id="fastboot", label="fastboot", category="mobile",
+        binaries=("fastboot",),
+        homepage="https://developer.android.com/tools/releases/platform-tools",
+        packages={"apt": "fastboot", "dnf": "android-tools", "brew": "android-platform-tools",
+                  "choco": "adb", "scoop": "adb"},
+        note="Flashes partitions on a device in the bootloader; pairs with `adb reboot bootloader`.",
     ),
     # -- forensics -----------------------------------------------------------
     ToolSpec(

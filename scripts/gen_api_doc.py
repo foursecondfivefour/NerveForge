@@ -154,6 +154,20 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
                                    "Frida, Volatility, Sleuth Kit, YARA, nmap) mapped to this host.",
                     "Пресеты MCP", "Поставляемые пресеты (Context7, IDA, Ghidra, radare2, x64dbg, jadx, "
                                    "Frida, Volatility, Sleuth Kit, YARA, nmap) для этой машины."),
+    "mcp_catalogue": ("MCP catalogue", "`?q=` searches the public MCP registry and returns servers this "
+                                       "host could start, with the argv or URL the bridge would use. "
+                                       "The one read route that reaches the network; answers are cached "
+                                       "for five minutes.",
+                      "Каталог MCP", "`?q=` ищет в публичном реестре MCP и возвращает серверы, которые "
+                                     "эта машина могла бы запустить, вместе с argv или URL, который "
+                                     "использует мост. Единственный читающий маршрут с выходом в сеть; "
+                                     "ответы кешируются на пять минут."),
+    "mcp_catalogue_add": ("Add from the catalogue", "`{\"name\"}`. Re-reads the entry from the registry, "
+                                                   "validates it again, and writes it to `servers.json`. It "
+                                                   "does not start anything: connect is a separate request.",
+                          "Добавить из каталога", "`{\"name\"}`. Заново читает запись из реестра, "
+                                                  "проверяет её и записывает в `servers.json`. Ничего не "
+                                                  "запускает: подключение — отдельный запрос."),
     "mcp_docs": ("Documentation tools", "`?id=` lists the tools of the always-on documentation server "
                                         "(Context7 by default). Connects it on first use: it is hosted "
                                         "over HTTPS, so nothing is installed or spawned.",
@@ -313,7 +327,8 @@ SECTIONS = (
       "tools", "tool_plan", "tool_install")),
     ("MCP client", "MCP-клиент", ("mcp_status", "mcp_presets", "mcp_docs", "mcp_docs_call",
                                  "mcp_connect", "mcp_disconnect", "mcp_tools", "mcp_call",
-                                 "mcp_config_get", "mcp_config_set", "mcp_enable", "mcp_delete")),
+                                 "mcp_config_get", "mcp_config_set", "mcp_enable", "mcp_delete",
+                                 "mcp_catalogue", "mcp_catalogue_add")),
     ("MCP server", "MCP-сервер", ("mcp_server_tools", "mcp_server_call")),
     ("Configurations and system actions", "Конфигурации и системные действия",
      ("configs", "configs_scan", "config_edit", "system_action")),

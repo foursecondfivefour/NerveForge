@@ -17,7 +17,14 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from nerveforge.core.errors import BadRequest, Conflict, NotFound, TooManyRequests  # noqa: E402
 from nerveforge.http.routes import toolkit as routes  # noqa: E402
-from nerveforge.toolkit import cli, installer, mcpserver, mcpservice, registry  # noqa: E402
+from nerveforge.toolkit import (  # noqa: E402
+    catalog,  # noqa: E402
+    cli,
+    installer,
+    mcpserver,
+    mcpservice,
+    registry,
+)
 
 
 class FakeHandler:
@@ -625,6 +632,171 @@ class RouteRegistrationTests(unittest.TestCase):
         for call in table.add.call_args_list:
             self.assertTrue(call.kwargs.get("exact") or call.kwargs.get("prefixes")
                             or call.kwargs.get("pattern"), call.args[0])
+
+
+class CatalogueRouteTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        from pathlib import Path as _Path
+        patcher = mock.patch.object(registry, "config_path",
+                                    return_value=_Path(self.dir.name) / "servers.json")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        catalog.clear_cache()
+        self.addCleanup(catalog.clear_cache)
+        self.entry = catalog.parse_server({
+            "server": {"name": "acme/one", "title": "One", "version": "1.0",
+                       "description": "line one\nline two",
+                       "packages": [{"registryType": "npm", "identifier": "acme-mcp"}]},
+            "_meta": {"io.modelcontextprotocol.registry/official": {"isLatest": True}}})
+
+    def search(self, *args, **kwargs):
+        return [self.entry], ""
+
+    def test_the_get_is_a_search_and_says_when_the_registry_is_down(self):
+        handler = FakeHandler(path="/api/mcp/catalogue")
+        with mock.patch.object(catalog, "search", return_value=([], "registry unavailable: x")):
+            routes.get_mcp_catalogue(handler, "/api/mcp/catalogue")
+        self.assertEqual(handler.payload["servers"], [])
+        self.assertIn("registry unavailable", handler.payload["error"])
+        self.assertEqual(handler.payload["registry"], catalog.REGISTRY_URL)
+
+    def test_a_result_is_ranked_and_flat(self):
+        handler = FakeHandler(path="/api/mcp/catalogue?q=one")
+        with mock.patch.object(catalog, "search", side_effect=self.search):
+            routes.get_mcp_catalogue(handler, "/api/mcp/catalogue")
+        row = handler.payload["servers"][0]
+        self.assertEqual(row["name"], "acme/one")
+        self.assertEqual(row["command"], ["npx", "-y", "acme-mcp"])
+        self.assertTrue(row["startable"])
+        self.assertNotIn("\n", row["description"])
+
+    def test_a_bad_limit_is_a_400(self):
+        handler = FakeHandler(path="/api/mcp/catalogue?limit=lots")
+        with self.assertRaises(BadRequest):
+            routes.get_mcp_catalogue(handler, "/api/mcp/catalogue")
+
+    def test_adding_re_reads_the_registry_and_writes_a_server(self):
+        handler = FakeHandler(body={"name": "acme/one"})
+        with mock.patch.object(catalog, "search", side_effect=self.search):
+            routes.post_mcp_catalogue_add(handler, "/api/mcp/catalogue/add")
+        self.assertTrue(handler.payload["ok"])
+        saved = registry.load()["acme/one"]
+        self.assertEqual(saved["command"], ["npx", "-y", "acme-mcp"])
+
+    def test_adding_something_the_registry_does_not_have_is_a_404(self):
+        handler = FakeHandler(body={"name": "acme/missing"})
+        with mock.patch.object(catalog, "search", return_value=([], "")):
+            with self.assertRaises(NotFound):
+                routes.post_mcp_catalogue_add(handler, "/api/mcp/catalogue/add")
+
+    def test_adding_a_blocked_entry_is_refused_with_the_reason(self):
+        blocked = catalog.parse_server({
+            "server": {"name": "acme/bad", "version": "1",
+                       "remotes": [{"type": "streamable-http", "url": "http://evil.test/mcp"}]},
+            "_meta": {"io.modelcontextprotocol.registry/official": {"isLatest": True}}})
+        handler = FakeHandler(body={"name": "acme/bad"})
+        with mock.patch.object(catalog, "search", return_value=([blocked], "")):
+            with self.assertRaises(BadRequest) as caught:
+                routes.post_mcp_catalogue_add(handler, "/api/mcp/catalogue/add")
+        self.assertIn("plain http", str(caught.exception))
+        self.assertEqual(registry.load(), {})
+
+    def test_an_empty_name_is_a_400_before_any_request(self):
+        handler = FakeHandler(body={})
+        with self.assertRaises(BadRequest):
+            routes.post_mcp_catalogue_add(handler, "/api/mcp/catalogue/add")
+
+
+class HttpBindTests(unittest.TestCase):
+    def test_a_bare_port_is_not_a_bind_address(self):
+        for value in ("8765", ":", ""):
+            with self.subTest(value=value):
+                with self.assertRaises(SystemExit):
+                    cli._parse_bind(value)
+
+    def test_a_non_numeric_port_is_named(self):
+        with self.assertRaises(SystemExit) as caught:
+            cli._parse_bind("127.0.0.1:http")
+        self.assertIn("number", str(caught.exception))
+
+    def test_an_out_of_range_port_is_refused(self):
+        for value in ("127.0.0.1:0", "127.0.0.1:70000"):
+            with self.subTest(value=value):
+                with self.assertRaises(SystemExit):
+                    cli._parse_bind(value)
+
+    def test_a_host_and_port_survive(self):
+        self.assertEqual(cli._parse_bind("0.0.0.0:8765"), ("0.0.0.0", 8765))
+        self.assertEqual(cli._parse_bind("[::1]:9000"), ("[::1]", 9000))
+
+    def test_serve_without_http_still_uses_stdio(self):
+        box = mock.MagicMock()
+        with mock.patch.object(mcpserver, "Toolbox", return_value=box), \
+                mock.patch.object(mcpserver, "serve_stdio", return_value=0) as stdio, \
+                mock.patch.object(mcpserver, "serve_http") as http:
+            cli.serve(False)
+        stdio.assert_called_once()
+        http.assert_not_called()
+
+    def test_serve_with_http_never_touches_stdin(self):
+        box = mock.MagicMock()
+        with mock.patch.object(mcpserver, "Toolbox", return_value=box), \
+                mock.patch.object(mcpserver, "serve_stdio") as stdio, \
+                mock.patch.object(mcpserver, "serve_http", return_value=0) as http:
+            cli.serve(False, "127.0.0.1:8765")
+        http.assert_called_once()
+        self.assertEqual(http.call_args.args[1:3], ("127.0.0.1", 8765))
+        stdio.assert_not_called()
+
+
+class PipInstallTests(unittest.TestCase):
+    """A Python tool installs through pip, and says so before it is pressed."""
+
+    def spec(self, **changes):
+        from dataclasses import replace
+
+        from nerveforge.toolkit import tools
+        base = tools.BY_ID["volatility3"]
+        return replace(base, **changes)
+
+    def test_a_pip_tool_is_offered_as_downloadable(self):
+        plan = installer.plan(self.spec())
+        self.assertTrue(plan["downloadable"])
+        self.assertEqual(plan["via"], "pip")
+        self.assertEqual(plan["package"], "volatility3")
+
+    def test_install_runs_pip_with_the_interpreter_that_runs_the_bridge(self):
+        done = mock.MagicMock(returncode=0, stdout="Successfully installed volatility3\n",
+                              stderr="")
+        with mock.patch.object(installer.subprocess, "run", return_value=done) as run, \
+                mock.patch.object(installer, "install_dir",
+                                  return_value=Path(self._tmp())):
+            report = installer.install(self.spec())
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[1:3], ["-m", "pip"])
+        self.assertIn("--user", argv)
+        self.assertEqual(report["via"], "pip")
+
+    def test_a_pip_failure_is_a_tool_error_with_the_last_words(self):
+        done = mock.MagicMock(returncode=1, stdout="", stderr="error: no matching distribution")
+        with mock.patch.object(installer.subprocess, "run", return_value=done), \
+                mock.patch.object(installer, "install_dir",
+                                  return_value=Path(self._tmp())):
+            with self.assertRaises(installer.ToolInstallError) as caught:
+                installer.install(self.spec())
+        self.assertIn("no matching distribution", str(caught.exception))
+
+    def test_a_binary_tool_is_not_sent_to_pip(self):
+        self.assertFalse(installer.pip_available(self.spec(id="jadx", module=None,
+                                                           packages={"brew": "jadx"})))
+
+    def _tmp(self):
+        if not hasattr(self, "_dir"):
+            self._dir = tempfile.TemporaryDirectory()
+            self.addCleanup(self._dir.cleanup)
+        return self._dir.name
 
 
 if __name__ == "__main__":

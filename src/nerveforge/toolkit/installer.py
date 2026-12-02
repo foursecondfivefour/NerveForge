@@ -16,6 +16,8 @@ tells the operator which command to run instead.
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -105,6 +107,12 @@ def plan(spec: tools.ToolSpec) -> dict:
     The panel shows this before the button is meaningful: which asset, from
     which repo, and whether GitHub publishes a digest for it at all.
     """
+    if pip_available(spec):
+        return {"id": spec.id, "downloadable": True, "via": "pip",
+                "package": spec.packages["pip"], "target": str(install_dir()),
+                "reason": "a Python package; installed with pip into the user site",
+                "homepage": spec.homepage or "https://pypi.org/project/"
+                                              + spec.packages["pip"] + "/"}
     if not spec.download_available():
         return {"id": spec.id, "downloadable": False,
                 "reason": "no standalone release asset; install it with a package manager",
@@ -120,8 +128,43 @@ def plan(spec: tools.ToolSpec) -> dict:
     }
 
 
+def pip_available(spec: tools.ToolSpec) -> bool:
+    """True when the tool is a Python package this bridge could install."""
+    return bool(spec.module) and "pip" in spec.packages and not spec.download_available()
+
+
+def install_pip(spec: tools.ToolSpec, *, target: Path | None = None) -> dict:
+    """`pip install --user` a Python tool, then say where it landed.
+
+    Only for a tool whose whole identity is a Python package (`volatility3`,
+    `pymobiledevice3`): a binary tool would come back as something the bridge
+    cannot run. The install goes into the bridge's own user site, so it is
+    undone with `pip uninstall` and does not touch the system interpreter.
+    """
+    if not pip_available(spec):
+        raise ToolInstallError(f"{spec.id} is not a pip package")
+    target = Path(target or install_dir())
+    target.mkdir(parents=True, exist_ok=True)
+    command = [sys.executable, "-m", "pip", "install", "--upgrade", "--user",
+               str(spec.packages["pip"])]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=900,
+                              check=False)      # noqa: S603 — argv, not a shell
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ToolInstallError(f"pip failed for {spec.id}: {exc}") from exc
+    if done.returncode != 0:
+        tail = (done.stderr or done.stdout or "").strip().splitlines()[-3:]
+        raise ToolInstallError(f"pip refused {spec.id}: " + " / ".join(tail))
+    return {"ok": True, "id": spec.id, "via": "pip", "package": spec.packages["pip"],
+            "path": str(target), "output": (done.stdout or "").strip().splitlines()[-1:]}
+
+
 def install(spec: tools.ToolSpec, *, repo_release=None) -> dict:
     """Download, verify and place one tool; returns a small report."""
+    if pip_available(spec):
+        # A Python tool has no release asset to verify; the package index is
+        # the distribution channel, so the install is the package manager.
+        return install_pip(spec, target=install_dir())
     if not spec.download_available():
         raise ToolInstallError(
             f"{spec.id} publishes no standalone binary; use a package manager "

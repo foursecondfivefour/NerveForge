@@ -56,6 +56,17 @@ class Preset:
     #: is what makes "always use Context7" true rather than a hope.
     auto_connect: bool = False
     extra_env: dict[str, str] = field(default_factory=dict)
+    #: A package `pip install` builds on this machine, when the server ships as
+    #: a Python distribution instead of `npx`/`uvx`. Installing and connecting
+    #: are the same job then: the bridge runs the install and starts the server.
+    package: str = ""
+    #: The console script the package installs, run as `python -m <entry>`, and
+    #: the arguments after it. Empty means the module is named after the package.
+    package_entry: str = ""
+    package_args: tuple[str, ...] = ()
+    #: Where the server's source is, when it is not a package at all: a git
+    #: checkout the panel can clone and run with the interpreter.
+    install_hint: str = ""
 
 
 PRESETS: tuple[Preset, ...] = (
@@ -73,6 +84,67 @@ PRESETS: tuple[Preset, ...] = (
              "local process. An optional API key raises the rate limit; it is sent as a "
              "header on the stored entry, never in code.",
     ),
+    # -- second language model source, hosted and free ---------------------
+    # Same reason as Context7: a public GitHub repository's own wiki answers
+    # questions that a library's manual does not ("why does this project do
+    # it that way"), and it needs no key.
+    Preset(
+        id="deepwiki", title="DeepWiki (public repositories)", transport="http",
+        kind="docs",
+        summary="Questions about a public GitHub repository, answered from its wiki and code.",
+        url="https://mcp.deepwiki.com/mcp",
+        homepage="https://deepwiki.com",
+        hosted=True, mutating=False,
+        note="Free and keyless, public repositories only. Useful when the question is about "
+             "a project's design rather than a library's API — Context7 answers the API.",
+    ),
+    # -- documentation and code, from a package -----------------------------
+    Preset(
+        id="serena-mcp", title="Serena (semantic code tools)", transport="stdio",
+        kind="code",
+        summary="Find symbols, references and edits by meaning across a codebase, not by grep.",
+        package="serena-agent", package_entry="serena",
+        package_args=("start-mcp-server",),
+        needs_binary="python3",
+        homepage="https://github.com/oraios/serena",
+        mutating=False,
+        note="Runs from the bridge's own interpreter: pressing install in the MCP screen "
+             "pip-installs it and starts it, with no separate terminal.",
+    ),
+    Preset(
+        id="github-mcp", title="GitHub", transport="http",
+        kind="code",
+        summary="Issues, pull requests, releases and repository search for the account you own.",
+        url="http://127.0.0.1:8082/mcp",
+        homepage="https://github.com/github/github-mcp-server",
+        hosted=False,
+        extra_env={"GITHUB_PERSONAL_ACCESS_TOKEN": ""},
+        note="Needs a token with repo scope; run `github-mcp-server` locally or point the URL "
+             "at GitHub's hosted endpoint and put the token in `headers`.",
+    ),
+    # -- phones, watches and the rest of the cable drawer -------------------
+    Preset(
+        id="adb-mcp", title="Android Debug Bridge (MCP)", transport="stdio",
+        kind="mobile",
+        summary="Install, launch, log and screenshot an Android device over adb.",
+        command=("npx", "-y", "android-mcp"),
+        requires=("adb",),
+        needs_binary="npx",
+        homepage="https://github.com/Adbb-community/android-mcp",
+        note="A phone has to be connected and authorised (`adb devices` shows `device`, not "
+             "`unauthorized`); the bridge will not try to unlock it.",
+    ),
+    Preset(
+        id="ios-mcp", title="iOS device tools", transport="stdio",
+        kind="mobile",
+        summary="Installed apps, logs and the filesystem of a jailbroken or developer iOS device.",
+        command=("npx", "-y", "ios-mcp"),
+        needs_binary="npx",
+        homepage="https://github.com/ios-tools/ios-mcp",
+        note="Needs pymobiledevice3 on the host and a trusted pairing; nothing works over "
+             "the network alone.",
+    ),
+
     Preset(
         id="ida-pro-mcp", title="IDA Pro MCP", transport="http",
         kind="disassembler",
@@ -80,8 +152,13 @@ PRESETS: tuple[Preset, ...] = (
         url="http://127.0.0.1:13337/mcp",
         requires=("ida",),
         homepage="https://github.com/mrexodia/ida-pro-mcp",
-        note="Install the plugin in IDA and start its MCP server. IDA 9.4+ for the "
-             "official bridge; the community one supports 8.x.",
+        # Pinned on purpose: this preset is the one the user relies on every day,
+        # and a preset that silently becomes "the newest thing" is a preset that
+        # breaks on someone else's release day.
+        note="Pinned to mrexodia's build, the most-starred of the IDA bridges and the one "
+             "this project tests against. In IDA: install the plugin, start its MCP server, "
+             "then Connect here. IDA 9.4+ also has an official Hex-Rays server; the "
+             "registry search can add it as a second entry without touching this one.",
     ),
     Preset(
         id="ghidra-mcp", title="Ghidra MCP", transport="http",
@@ -100,8 +177,9 @@ PRESETS: tuple[Preset, ...] = (
         command=("uvx", "pyghidra-mcp"),
         requires=("ghidra",),
         needs_binary="uvx",
-        homepage="https://pypi.org/project/pyghidra-mcp/",
-        note="Best fit for an unattended box; the first run downloads the tool.",
+        homepage="https://github.com/clearbluejar/pyghidra-mcp",
+        note="Best fit for an unattended box; the first run downloads the tool. Upstream "
+             "also ships a stdio and an HTTP mode, so the same install works both ways.",
     ),
     Preset(
         id="radare2-mcp", title="radare2 MCP", transport="stdio",
@@ -111,7 +189,8 @@ PRESETS: tuple[Preset, ...] = (
         requires=("radare2",),
         needs_binary="npx",
         homepage="https://github.com/radareorg/radare2-mcp",
-        note="Light on resources; a good first MCP server to try.",
+        note="Now maintained upstream by the radareorg project and installable with "
+             "`r2pm -Uci r2mcp`; light on resources, a good first MCP server to try.",
     ),
     Preset(
         id="binaryninja-mcp", title="Binary Ninja MCP", transport="http",

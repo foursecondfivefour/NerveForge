@@ -112,6 +112,21 @@ TOOL_SPECS: tuple[dict, ...] = (
 TOOLS_BY_NAME = {spec["name"]: spec for spec in TOOL_SPECS}
 
 
+class UnsupportedVersion(ValueError):
+    """Raised for a revision we do not speak, carrying the ones we do.
+
+    It travels as a `-32022` error with the `supported` list in `data`, which
+    is the whole mechanism a client needs to retry with a version that works.
+    """
+
+    code = mcp.CODE_UNSUPPORTED_VERSION
+
+    def __init__(self, requested: str, supported: list[str]):
+        super().__init__(f"Unsupported protocol version: {requested}")
+        self.requested = requested
+        self.supported = supported
+
+
 class Toolbox:
     """The receiver-side capabilities a server needs, behind one object.
 
@@ -292,6 +307,34 @@ class McpRequestHandler:
     def __init__(self, toolbox: Toolbox, *, server_name: str = SERVER_NAME):
         self.toolbox = toolbox
         self.server_name = server_name
+        #: Which revision the current request is speaking. Reset on every
+        #: modern request from its `_meta`; set by `initialize` for the legacy
+        #: opening. It exists because `resultType` is required in one era and
+        #: unknown in the other.
+        self.protocol = mcp.PROTOCOL_VERSION
+
+    def is_modern(self, params: dict) -> bool:
+        """True when the request carries the per-request metadata.
+
+        That is the only definition: 2026-07-28 removed the handshake, so a
+        request with no `_meta` can still be a legacy client on the same
+        process, and treating it as modern would answer with fields it has
+        never heard of.
+        """
+        meta = params.get("_meta") if isinstance(params, dict) else None
+        return isinstance(meta, dict) and mcp.META_VERSION in meta
+
+    def _versions_for(self, params: dict) -> list[str]:
+        return list(mcp.SUPPORTED_PROTOCOL_VERSIONS)
+
+    def _result(self, payload: dict, *, modern: bool) -> dict:
+        if modern:
+            payload = dict(payload, resultType="complete")
+            payload.setdefault("_meta", {mcp.META_SERVER_INFO: self.server_info()})
+        return payload
+
+    def server_info(self) -> dict:
+        return {"name": self.server_name, "version": SERVER_VERSION}
 
     # -- protocol ---------------------------------------------------------
     def handle(self, message: dict) -> dict | None:
@@ -306,6 +349,7 @@ class McpRequestHandler:
             return None                       # a notification: nothing to answer
         handler = {
             "initialize": self._initialize,
+            "server/discover": self._discover,
             "tools/list": self._tools_list,
             "tools/call": self._tools_call,
             "ping": lambda params: {},
@@ -317,9 +361,48 @@ class McpRequestHandler:
         try:
             return {"jsonrpc": "2.0", "id": message_id,
                     "result": handler(message.get("params") or {})}
+        except UnsupportedVersion as exc:
+            return {"jsonrpc": "2.0", "id": message_id,
+                    "error": {"code": exc.code, "message": str(exc),
+                              "data": {"supported": exc.supported,
+                                       "requested": exc.requested}}}
         except Exception as exc:              # a tool error must not kill the loop
             code = -32602 if isinstance(exc, (KeyError, ValueError)) else -32603
             return self._error(message_id, code, str(exc))
+
+    def _discover(self, params: dict) -> dict:
+        """`server/discover`: the modern replacement for the opening exchange.
+
+        The version in `_meta` is honoured when we know it and rejected with
+        `UnsupportedProtocolVersionError` when we do not, which is what lets a
+        client fall back instead of guessing.
+        """
+        meta = params.get("_meta") if isinstance(params, dict) else None
+        meta = meta if isinstance(meta, dict) else {}
+        requested = str(meta.get(mcp.META_VERSION) or mcp.PROTOCOL_VERSION)
+        if requested not in mcp.SUPPORTED_PROTOCOL_VERSIONS:
+            raise UnsupportedVersion(requested, list(mcp.SUPPORTED_PROTOCOL_VERSIONS))
+        self.protocol = requested
+        return self._result({
+            "supportedVersions": list(mcp.SUPPORTED_PROTOCOL_VERSIONS),
+            "capabilities": self._capabilities(modern=True),
+            "instructions": self._instructions(),
+            # A cheap cache hint with an honest scope: the tool list changes
+            # only when this binary changes.
+            "ttlMs": 60000,
+            "cacheScope": "public",
+        }, modern=True)
+
+    def _capabilities(self, *, modern: bool) -> dict:
+        capabilities: dict = {"tools": {"listChanged": False}}
+        if modern:
+            capabilities["extensions"] = {}
+        return capabilities
+
+    def _instructions(self) -> str:
+        return ("NerveForge exposes this machine's skills, tool registry, workspace "
+                "and command runner. Prefer list_skills before any reversing work: "
+                "it reports which tools are actually installed here.")
 
     @staticmethod
     def _error(message_id, code: int, text: str) -> dict:
@@ -327,17 +410,21 @@ class McpRequestHandler:
                 "error": {"code": code, "message": text}}
 
     def _initialize(self, params: dict) -> dict:
+        """The legacy handshake, still answered because most servers are it.
+
+        A modern-only server would list its versions here to help a legacy
+        client; this one is dual-era, so it simply answers in the older
+        revision and keeps `server/discover` for clients that ask.
+        """
         requested = params.get("protocolVersion")
-        # Answer with the version we implement; a client that knows better will
-        # renegotiate. Pretending to speak a newer revision is how subtle bugs
-        # start.
+        legacy = [v for v in mcp.SUPPORTED_PROTOCOL_VERSIONS if v < mcp.PROTOCOL_VERSION]
+        answer = requested if requested in legacy else mcp.LEGACY_PROTOCOL_VERSION
+        self.protocol = answer
         return {
-            "protocolVersion": requested if requested == mcp.PROTOCOL_VERSION else mcp.PROTOCOL_VERSION,
-            "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": self.server_name, "version": SERVER_VERSION},
-            "instructions": ("NerveForge exposes this machine's skills, tool registry, workspace "
-                             "and command runner. Prefer list_skills before any reversing work: "
-                             "it reports which tools are actually installed here."),
+            "protocolVersion": answer,
+            "capabilities": self._capabilities(modern=False),
+            "serverInfo": self.server_info(),
+            "instructions": self._instructions(),
         }
 
     def _tools_list(self, params: dict) -> dict:
@@ -390,10 +477,150 @@ def serve_stdio(toolbox: Toolbox, *, stdin=None, stdout=None) -> int:
     return 0
 
 
-def handle_http(toolbox: Toolbox, body: dict) -> tuple[int, dict]:
-    """An HTTP-shaped entry point, for a caller that already has a listener."""
+def serve_http(toolbox: Toolbox, host: str = "127.0.0.1", port: int = 8765, *,
+               ready=None) -> int:
+    """Streamable HTTP on a socket, one request per connection, no session state.
+
+    This is the self-serve entry point: an IDE that only speaks HTTP, or a
+    machine that has no stdio pipe to hand a process, can point at
+    `http://<host>:<port>/mcp` and get the same tools. It is deliberately
+    stateless — every request carries its own `_meta` — because that is what the
+    2026-07-28 revision asks for and because it removes a whole class of
+    "which client is this" bugs.
+
+    `host` defaults to loopback. Binding wider is a decision the operator makes
+    with `--http 0.0.0.0:8765`, and the `Host` check below still refuses a
+    request that arrives under a name it was not told to answer.
+    """
+    import http.server
+    import socketserver
+    import threading
+
+    allowed = {host, "127.0.0.1", "localhost", "::1"}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        server_version = "NerveForge-MCP"
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, fmt, *args):        # quiet by default
+            pass
+
+        def _reply(self, status: int, payload: dict | None = None) -> None:
+            body = json.dumps(payload or {}, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            # The version this server prefers, so a client can see it without
+            # parsing a body it may not be able to read.
+            self.send_header("MCP-Protocol-Version", mcp.PROTOCOL_VERSION)
+            self.end_headers()
+            if body != b"{}" or status != 202:
+                self.wfile.write(body)
+
+        def do_GET(self):                         # noqa: N802 — http.server naming
+            # Streamable HTTP is POST-only here: no SSE stream to resume, and
+            # saying so is friendlier than a timeout.
+            if self.path.rstrip("/") not in ("", "/mcp"):
+                self._reply(404, {"error": {"code": mcp.CODE_METHOD_NOT_FOUND,
+                                            "message": "unknown path"}})
+                return
+            self._reply(405, {"error": {"code": -32600,
+                                        "message": "POST JSON-RPC to this endpoint"}})
+
+        def do_POST(self):                        # noqa: N802
+            if self.path.rstrip("/") not in ("", "/mcp"):
+                self._reply(404, {"error": {"code": mcp.CODE_METHOD_NOT_FOUND,
+                                            "message": "unknown path"}})
+                return
+            # A DNS-rebinding page arrives with its own name in Host; refusing
+            # anything we were not told to answer closes that door.
+            host_header = (self.headers.get("Host") or "").split(":")[0].strip("[]")
+            if host_header not in allowed:
+                self._reply(403, {"error": {"code": -32600,
+                                            "message": "Host not allowed"}})
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = 0
+            if length <= 0 or length > 4 * 1024 * 1024:
+                self._reply(411 if length <= 0 else 413, {})
+                return
+            try:
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+            except (UnicodeDecodeError, ValueError):
+                self._reply(400, {"jsonrpc": "2.0", "id": None,
+                                  "error": {"code": -32700, "message": "parse error"}})
+                return
+            headers = {key.lower(): value for key, value in self.headers.items()}
+            status, answer = handle_http(toolbox, body, method="POST", headers=headers)
+            self._reply(status, answer)
+
+    class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+
+    server = Server((host, port), Handler)
+    if ready is not None:
+        ready(host, port)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        while thread.is_alive():
+            thread.join(0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.shutdown()
+        server.server_close()
+    return 0
+
+
+def handle_http(toolbox: Toolbox, body: dict, *, method: str = "POST",
+                headers: dict | None = None) -> tuple[int, dict]:
+    """One Streamable HTTP request, answered the way the revision says to.
+
+    The status code is part of the protocol here, not a detail of the listener:
+    a modern server must answer `400` with `UnsupportedProtocolVersionError`
+    when the version is not one it speaks, and `404` with `-32601` for a method
+    it does not have. A legacy client gets `200` with whatever JSON-RPC says,
+    because that is all it ever looked at.
+    """
+    headers = {str(key).lower(): value for key, value in (headers or {}).items()}
+    body = body if isinstance(body, dict) else {}
+    params = body.get("params") if isinstance(body.get("params"), dict) else {}
+    meta = params.get("_meta") if isinstance(params.get("_meta"), dict) else {}
+    header_version = headers.get("mcp-protocol-version")
+
+    # A header that disagrees with the body is a client bug the spec makes us
+    # report, and reporting it early keeps it from looking like a tool failure.
+    # A version error wins over a header mismatch: if the header names a
+    # revision we do not speak, that is the more useful answer, and the client
+    # can retry with one it does. The mismatch check is for the case where both
+    # sides are speaking and disagree about which version that is.
+    if header_version and header_version not in mcp.SUPPORTED_PROTOCOL_VERSIONS:
+        return 400, {"jsonrpc": "2.0", "id": body.get("id"),
+                     "error": {"code": mcp.CODE_UNSUPPORTED_VERSION,
+                               "message": f"Unsupported protocol version: {header_version}",
+                               "data": {"supported": list(mcp.SUPPORTED_PROTOCOL_VERSIONS),
+                                        "requested": header_version}}}
+    if header_version and mcp.META_VERSION in meta and header_version != meta[mcp.META_VERSION]:
+        return 400, {"jsonrpc": "2.0", "id": body.get("id"),
+                     "error": {"code": -32600, "message": "HeaderMismatch"}}
+    if header_version and mcp.META_VERSION not in meta:
+        # The header is modern-only; a legacy body carrying it is a mixture we
+        # refuse rather than guess about.
+        return 400, {"jsonrpc": "2.0", "id": body.get("id"),
+                     "error": {"code": -32600, "message": "HeaderMismatch"}}
+
     handler = McpRequestHandler(toolbox)
     answer = handler.handle(body)
     if answer is None:
         return 202, {}
+    error = answer.get("error") if isinstance(answer, dict) else None
+    if isinstance(error, dict):
+        if error.get("code") == mcp.CODE_UNSUPPORTED_VERSION:
+            return 400, answer
+        if error.get("code") == -32601 and mcp.META_VERSION in meta:
+            return 404, answer
     return 200, answer

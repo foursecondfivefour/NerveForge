@@ -146,12 +146,21 @@ class PresetTests(unittest.TestCase):
             with self.subTest(preset=preset.id):
                 self.assertIn(preset.transport, ("stdio", "http"))
                 if preset.transport == "stdio":
-                    self.assertTrue(preset.command)
+                    # A stdio server starts either from an argv the bridge can
+                    # run as-is, or from a pip package it installs first.
+                    self.assertTrue(preset.command or preset.package, preset.id)
+                    if preset.package:
+                        self.assertIn("python3", (preset.needs_binary, "python3"), preset.id)
                 elif preset.hosted:
                     # A hosted endpoint is the exception the flag exists for:
                     # nothing on this machine has to be running for it to work.
                     self.assertTrue(preset.url.startswith("https://"))
                     self.assertTrue(preset.auto_connect or not preset.mutating)
+                elif preset.url.startswith("https://"):
+                    # A hosted third-party endpoint the operator points a token
+                    # at; the bridge still refuses to hold the token in code.
+                    self.assertEqual(preset.extra_env, {}, preset.id)
+                    self.assertIn("headers", preset.note, preset.id)
                 else:
                     self.assertTrue(preset.url.startswith("http://127.0.0.1"))
                 for tool_id in preset.requires:
@@ -159,7 +168,8 @@ class PresetTests(unittest.TestCase):
 
     def test_the_presets_the_user_named_are_present(self):
         ids = {preset.id for preset in registry.PRESETS}
-        for wanted in ("context7", "ida-pro-mcp", "ghidra-mcp", "ghidra-headless-mcp", "radare2-mcp",
+        for wanted in ("context7", "deepwiki", "adb-mcp", "ios-mcp", "serena-mcp", "github-mcp",
+                       "ida-pro-mcp", "ghidra-mcp", "ghidra-headless-mcp", "radare2-mcp",
                        "x64dbg-mcp", "jadx-mcp", "frida-mcp", "volatility-mcp"):
             self.assertIn(wanted, ids)
 
@@ -381,6 +391,12 @@ class AlwaysOnTests(unittest.TestCase):
 
     def client(self, tools=None, server_info=None):
         client = mock.MagicMock()
+        # `open()` is what the service calls now: it decides the protocol era
+        # before anything else happens.
+        client.open.return_value = {}
+        client.protocol = mcp.PROTOCOL_VERSION
+        client.era = "modern"
+        client.capabilities = {"tools": {}}
         client.initialize.return_value = {}
         client.list_tools.return_value = tools if tools is not None else [
             {"name": "resolve-library-id"}, {"name": "get-library-docs"}]

@@ -16,6 +16,7 @@ raw client does not:
 from __future__ import annotations
 
 import json
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -56,12 +57,17 @@ class Session:
             "kind": self.entry.get("kind"),
             "connected": self.client.transport.alive,
             "alive": self.client.transport.alive,
-            "protocol": self.client.protocol,
             "server_info": self.client.server_info,
             "tool_count": len(self.tools),
             "calls": self.calls,
             "uptime_seconds": round(time.time() - self.started_at, 1),
             "last_error": self.last_error,
+            # Which revision this session ended up speaking, and in which era:
+            # the panel shows it, because "connected" said nothing about
+            # whether the server understood us.
+            "protocol": self.client.protocol,
+            "era": self.client.era,
+            "capabilities": sorted((self.client.capabilities or {}).keys()),
         }
 
 
@@ -76,7 +82,10 @@ class McpService:
     def _launch(self, entry: dict) -> mcp.Client:
         client = mcp.make_client(entry)
         try:
-            client.initialize()
+            # `open` probes for the protocol era and falls back on its own; a
+            # failure here is a server that is not there, not a version we
+            # failed to guess.
+            client.open()
         except mcp.McpError:
             client.close()
             raise
@@ -121,6 +130,7 @@ class McpService:
             self.sessions[server_id] = session
             self.audit.write("mcp.connect", server=server_id,
                              transport=entry.get("transport"),
+                             protocol=client.protocol, era=client.era,
                              server_info=_jsonable(client.server_info))
             return session
 
@@ -136,7 +146,7 @@ class McpService:
             "title": preset.title,
             "transport": preset.transport,
             "kind": preset.kind,
-            "command": list(preset.command),
+            "command": list(preset.command or _package_command(preset)),
             "url": preset.url,
             "mutating_gated": True,
             "enabled": True,
@@ -291,6 +301,18 @@ class McpService:
             except McpServiceError as exc:
                 results.append({"id": entry["id"], "ok": False, "error": str(exc)})
         return results
+
+
+def _package_command(preset: registry.Preset) -> tuple[str, ...]:
+    """How to start a server that is a pip package rather than an argv.
+
+    The interpreter is the one running the bridge, so a package installed with
+    `pip install --user` in that environment is found without touching PATH.
+    """
+    if not preset.package:
+        return ()
+    entry = preset.package_entry or preset.package.replace("-", "_")
+    return (sys.executable, "-m", entry, *preset.package_args)
 
 
 _SECRET_WORDS = ("token", "key", "secret", "password", "passwd", "authorization", "cookie")
