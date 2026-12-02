@@ -2,6 +2,64 @@
 
 **English** · [Русский](docs/ru/CHANGELOG.md)
 
+## 8.7.0
+
+The installer stops being three shell scripts that each grew their own answers
+and becomes one Python program with the same steps everywhere. That is a
+smaller change than it sounds, and a more useful one than it looks: the old
+scripts were not wrong, they were separate. `setup.sh` knew about APT,
+`setup_termux.sh` about `pkg`, `setup_windows.ps1` about `winget`, and each had
+its own idea of what "Python is missing" or "the tunnel is not installed"
+should say.
+
+### One program, ten steps, one place to fix a step
+
+`./nerveforge install` runs the same ten steps on Linux, macOS, Windows and
+Termux: Python version, administrator rights, tunnel choice, tunnel download,
+config and data folders, the working folder, a shortcut, a `nerveforge`
+command, a program check, and the start. Each step prints one line saying what
+it found — a path, a version, a reason — and the run stops at the first step
+that cannot go on, with a remedy on the line below it. A step that fails but
+does not block anything (a blocked `cloudflared` download on a machine that
+works fine locally) says so and lets the rest continue.
+
+The ten steps live in `installer/actions.py`, the questions in `menu.py`, the
+rendering in `render.py`. A new step is a function and an entry in one tuple;
+there is no second script to bring in line.
+
+### Three promises the flags keep
+
+- **`--plan` changes nothing.** It goes through the same step table and prints
+  only the steps that would change the machine, so the plan cannot drift from
+  the run.
+- **`--yes` answers the defaults, and the defaults are quiet.** Shortcuts
+  default to yes on a desktop and skip themselves on a server or in Termux; the
+  `nerveforge` command defaults to *no* — it is offered, not assumed. On a
+  headless machine `--yes` installs nothing beyond the folders the bridge needs.
+- **`--uninstall` draws the line at the operator's own content.** It removes
+  the shortcut, the launcher and the downloaded `cloudflared`. It keeps the
+  token, the settings, the installed skills and the audit log, and says that it
+  kept them. An uninstall that deleted a token would be a data-loss bug wearing
+  an installer's clothes.
+
+### The scripts you have keep working
+
+`setup.sh`, `setup_termux.sh` and `setup_windows.ps1` are now hand-overs: they
+find a Python 3.10+, say which one, and run `nerveforge install` with your
+arguments. `run.py` still starts the bridge and `./nerveforge` is the new name
+for it, so a shortcut or a README from an earlier version does not break. The
+Windows script lost its own `winget` logic and its four switches: flags belong
+in `nerveforge install`, where every platform gets them.
+
+### Tests
+
+`InstallerTests` used to read `setup_windows.ps1` and assert on its BOM, its
+`chr(46)` trick and its brace balance — tests of a script, not of an installer.
+They are replaced by 64 tests that run the real steps against a temporary
+`HOME`: an old Python fails with the reason, a relative workspace is refused, a
+declined download is a skip rather than a crash, running twice creates one
+shortcut, `--plan` creates nothing, and `--uninstall` keeps the token.
+
 ## 8.6.0
 
 Skills stop being only the twelve that ship here. The Skills screen has a search

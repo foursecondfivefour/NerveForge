@@ -1,4 +1,4 @@
-# NerveForge 8.6.0 ⚡ Arena.ai ↔ PC & Android Bridge
+# NerveForge 8.7.0 ⚡ Arena.ai ↔ PC & Android Bridge
 
 ![NerveForge — Build boldly. Ship cleverly.](assets/nerveforge-lockup.png)
 
@@ -59,44 +59,52 @@ edit files, build projects and run arbitrary toolchains.
 
 ## 🚀 Quick start
 
-### Step 1 — start the receiver
+### Step 1 — install and start
 
-Pick your platform:
-
-```bash
-# Linux (Ubuntu / Mint / Debian)
-git clone https://github.com/foursecondfivefour/NerveForge.git
-cd NerveForge
-bash setup.sh
-```
-
-```powershell
-# Windows 10 / 11 (PowerShell)
-git clone https://github.com/foursecondfivefour/NerveForge.git
-cd NerveForge
-Set-ExecutionPolicy -Scope Process Bypass
-.\setup_windows.ps1
-
-# Optional switches
-.\setup_windows.ps1 -InstallTunnel              # offer cloudflared/Tailscale via winget
-.\setup_windows.ps1 -TunnelMode cloudflared     # auto (default), cloudflared, tailscale, none
-.\setup_windows.ps1 -NoStart                    # prepare only, do not run
-```
-
-The installer checks Python, picks a tunnel, asks for the working folder and
-runs. Every step says what it found or why it stopped; nothing is installed
-without an explicit `Y`. The token and the full-access passphrase are printed in
-the startup banner. If the panel says **unauthorized**, the token is missing —
-copy it from the banner or paste it on the Settings screen.
+One command, every platform. The installer is a Python program, so it asks the
+same questions and prints the same report on Linux, macOS, Windows and Termux:
 
 ```bash
-# Android (Termux)
 git clone https://github.com/foursecondfivefour/NerveForge.git
 cd NerveForge
-bash setup_termux.sh
+./nerveforge install          # asks a few questions, then starts the bridge
 ```
 
-Or on any OS with Python 3.10+: `python3 run.py`.
+On Windows use `.\nerveforge install` (or `python nerveforge install`). If the
+file is not executable: `python3 nerveforge install`.
+
+It checks Python, asks which tunnel to use, offers to download `cloudflared`,
+asks which folder the agent may work in, and then starts the receiver. Every
+step prints what it found or why it stopped, and nothing that changes the
+machine happens without a `Y` from you.
+
+```bash
+./nerveforge install --plan          # what it would change, and then stop
+./nerveforge install --yes           # take the defaults, no questions
+./nerveforge install --tunnel none   # local only, no public address
+./nerveforge install --json --plan   # the same plan, for another program
+```
+
+| Question | Default |
+|---|---|
+| Tunnel | `auto`: `cloudflared` if present, else Tailscale, else local |
+| Download `cloudflared` into the data folder | ask, never silently |
+| Working folder for the agent | `~/Projects` |
+| Desktop shortcut / menu entry | yes on a desktop, skipped on a server or Termux |
+| `nerveforge` command on `PATH` | no — offered, never assumed |
+| Start the bridge afterwards | yes |
+
+The old entry points still work and now hand over to the same installer, so an
+older README or a shortcut you keep will not break: `bash setup.sh`,
+`bash setup_termux.sh`, `.\setup_windows.ps1`, `python3 run.py`.
+
+To remove what the installer wrote — shortcut, launcher, downloaded
+`cloudflared` — run `./nerveforge uninstall`. Your token, settings, skills and
+audit log are kept: those are yours, not the installer's.
+
+The token and the full-access passphrase are printed in the startup banner. If
+the panel says **unauthorized**, the token is missing — copy it from the banner
+or paste it on the Settings screen.
 
 ### No cloudflared? Let the panel fetch it
 
@@ -249,14 +257,14 @@ Full allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; ad
 
 ## 🧪 Tests and code quality
 
-The repository ships **1834 automated unit tests** (Linux, Windows, Android/Termux, API, security,
+The repository ships **1894 automated unit tests** (Linux, Windows, Android/Termux, API, security,
 tunnels). CI runs them on Linux and Windows:
 
 ```bash
-python3 -m unittest discover -s tests -v      # 1834 tests
+python3 -m unittest discover -s tests -v      # 1894 tests
 python3 -m compileall -q src tests run.py     # Python bytecode
 find static -name '*.js' -print0 | xargs -0 -n1 node --check    # JavaScript syntax  # JS syntax
-bash -n setup.sh && bash -n setup_termux.sh   # shell installers
+bash -n setup.sh && bash -n setup_termux.sh   # hand-over scripts
 python3 scripts/gen_api_doc.py --check        # docs/API.md is current
 python3 scripts/bump_version.py --check       # version artifacts agree
 ```
@@ -312,14 +320,17 @@ nerveforge/
 │   ├── paths.py                  # Per-user data and config locations
 │   ├── platform_support.py       # OS detection and shell registry
 │   ├── toolkit/                  # Skills, tool catalogue and installer, MCP client and server
+│   ├── installer/                # `nerveforge install`: the ten steps, the menu, the report
 │   ├── tunnel/                   # CLIs, manager and providers (cloudflared/tailscale)
 │   ├── uzhas_manager.py          # Shell runner with timeout and tree cancellation
 │   └── workspace_manager.py      # File operations, bwrap sandbox, public uploads
 ├── static/                       # Web panel assets (HTML, CSS, JS)
-├── tests/                        # Unit tests (1834 tests)
+├── tests/                        # Unit tests (1894 tests)
 ├── pyproject.toml                # PEP 517/518 build metadata
-├── run.py                        # Run in place
+├── nerveforge                    # ./nerveforge — start, or `install` step by step
+├── run.py                        # Alias for ./nerveforge (old shortcuts keep working)
 ├── setup.sh / setup_windows.ps1 / setup_termux.sh
+│                                 # Hand-over scripts: find Python, run `nerveforge install`
 ├── AGENTS.md                     # Agent manual
 ├── CHANGELOG.md                  # Release history
 ├── SECURITY.md                   # Security policy

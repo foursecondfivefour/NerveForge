@@ -1,4 +1,4 @@
-# NerveForge 8.6.0 ⚡ Arena.ai ↔ PC & Android Bridge
+# NerveForge 8.7.0 ⚡ Arena.ai ↔ PC & Android Bridge
 
 ![NerveForge — Build boldly. Ship cleverly.](../../assets/nerveforge-lockup.png)
 
@@ -45,45 +45,52 @@
 
 ## 🚀 Руководство пользователя: Как пользоваться приёмником
 
-### Шаг 1: Запуск приёмника на устройстве
+### Шаг 1: Установка и запуск
 
-Выберите вашу платформу:
+Одна команда на любой платформе. Установщик — это программа на Python, поэтому
+одни и те же вопросы и один и тот же отчёт на Linux, macOS, Windows и Termux:
 
-#### 🐧 1. На Linux (Ubuntu / Linux Mint / Debian):
-```bash
-# Клонирование и запуск в 1 команду:
-git clone https://github.com/foursecondfivefour/NerveForge.git
-cd NerveForge
-bash setup.sh
-```
-
-#### 🪟 2. На Windows 10 / 11 (PowerShell):
-```powershell
-git clone https://github.com/foursecondfivefour/NerveForge.git
-cd NerveForge
-Set-ExecutionPolicy -Scope Process Bypass
-.\setup_windows.ps1
-
-# Дополнительные ключи
-.\setup_windows.ps1 -InstallTunnel              # предложить cloudflared/Tailscale из winget
-.\setup_windows.ps1 -TunnelMode cloudflared     # auto (по умолчанию), cloudflared, tailscale, none
-.\setup_windows.ps1 -NoStart                    # только подготовить окружение
-```
-
-Установщик проверяет Python, выбирает туннель, спрашивает рабочую папку и
-запускает приёмник. Каждый шаг сообщает, что найдено или почему остановились;
-ничего не ставится без явного `Y`. Токен и кодовая фраза полного доступа
-печатаются в баннере при старте. Если панель пишет **unauthorized** — нет
-токена: скопируйте его из баннера или вставьте на экране «Настройки».
-
-#### 📱 3. На Android (в приложении Termux):
 ```bash
 git clone https://github.com/foursecondfivefour/NerveForge.git
 cd NerveForge
-bash setup_termux.sh
+./nerveforge install          # задаст несколько вопросов и запустит приёмник
 ```
 
-*(Или универсально на любой ОС с установленным Python 3.10+: `python3 run.py`)*
+На Windows — `.\nerveforge install` (или `python nerveforge install`). Если файл
+не запускается как программа: `python3 nerveforge install`.
+
+Установщик проверяет Python, спрашивает туннель, предлагает скачать
+`cloudflared`, спрашивает папку, в которой разрешено работать агенту, и
+запускает приёмник. Каждый шаг печатает, что найдено или почему остановились,
+и ничего не меняется на машине без вашего `Y`.
+
+```bash
+./nerveforge install --plan          # что изменилось бы, и на этом остановиться
+./nerveforge install --yes           # принять значения по умолчанию, без вопросов
+./nerveforge install --tunnel none   # только локально, без публичного адреса
+./nerveforge install --json --plan   # тот же план для другой программы
+```
+
+| Вопрос | По умолчанию |
+|---|---|
+| Туннель | `auto`: `cloudflared`, если он есть, иначе Tailscale, иначе локально |
+| Скачать `cloudflared` в папку данных | спрашивает, никогда не молча |
+| Рабочая папка для агента | `~/Projects` |
+| Ярлык на рабочем столе / в меню | да на десктопе, пропускается на сервере и в Termux |
+| Команда `nerveforge` в `PATH` | нет — предлагается, но не навязывается |
+| Запустить приёмник после установки | да |
+
+Старые точки входа работают и теперь передают управление тому же установщику,
+так что старый README или сохранённый ярлык ничего не сломают: `bash setup.sh`,
+`bash setup_termux.sh`, `.\setup_windows.ps1`, `python3 run.py`.
+
+Убрать то, что создал установщик — ярлык, лаунчер, скачанный `cloudflared` —
+можно командой `./nerveforge uninstall`. Токен, настройки, скиллы и журнал
+аудита остаются: они ваши, а не установщика.
+
+Токен и кодовая фраза полного доступа печатаются в баннере при старте. Если
+панель пишет **unauthorized** — нет токена: скопируйте его из баннера или
+вставьте на экране «Настройки».
 
 ### Нет cloudflared? Панель скачает его сама
 
@@ -277,10 +284,10 @@ python3 -m nerveforge.toolkit --serve --allow-write # плюс workspace_write �
 
 ## 🧪 Тестирование и качество кода
 
-Репозиторий покрыт полным набором из **1834 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
+Репозиторий покрыт полным набором из **1894 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
 
 ```bash
-# Запуск 1834 unit-тестов
+# Запуск 1894 unit-тестов
 python3 -m unittest discover -s tests -v
 
 # Проверка байткода Python
@@ -338,6 +345,7 @@ nerveforge/
 │   ├── config_manager.py         # Мониторинг конфигураций systemd/autostart
 │   ├── paths.py                  # Разрешение путей данных и конфигураций
 │   ├── platform_support.py       # ОС и реестр оболочек (bash/zsh/sh/fish/PowerShell/CMD/WSL)
+│   ├── installer/                # `nerveforge install`: десять шагов, меню и отчёт
 │   ├── tunnel/                   # CLI, менеджер и провайдеры туннелей (cloudflared/tailscale)
 │   │   ├── cli.py                # запуск приёмника, сигналы, коды возврата
 │   │   ├── manager.py            # ровно один активный провайдер + tunnel.json
@@ -347,12 +355,13 @@ nerveforge/
 │   ├── uzhas_manager.py          # Универсальный запуск команд в любой оболочке
 │   └── workspace_manager.py      # Файловые операции, песочница bwrap, публичные загрузки
 ├── static/                       # Ассеты веб-панели (HTML, CSS, JS)
-├── tests/                        # Набор unit-тестов (1834 тестов)
+├── tests/                        # Набор unit-тестов (1894 тестов)
 ├── pyproject.toml                # Стандарт сборки PEP 517/518
-├── run.py                        # Точка входа для запуска на месте
-├── setup.sh                      # Установщик для Linux Mint / Ubuntu
-├── setup_windows.ps1             # Установщик для Windows 10/11
-├── setup_termux.sh               # Установщик для Android (Termux)
+├── nerveforge                    # ./nerveforge — запуск или `install` по шагам
+├── run.py                        # Синоним ./nerveforge (старые ярлыки работают)
+├── setup.sh                      # Передаёт управление: находит Python и запускает `nerveforge install`
+├── setup_windows.ps1             # То же для Windows PowerShell
+├── setup_termux.sh               # То же для Android (Termux)
 ├── AGENTS.md                     # Инструкция для ИИ-агентов
 ├── CHANGELOG.md                  # История версий
 ├── SECURITY.md                   # Политика безопасности

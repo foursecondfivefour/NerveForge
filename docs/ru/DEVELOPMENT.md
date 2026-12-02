@@ -6,7 +6,8 @@
 
 - Python 3.10 или новее; приложение использует только стандартную библиотеку.
 - Node.js нужен только для проверки синтаксиса JavaScript.
-- На Windows `setup_windows.ps1` разбирает PowerShell; CI выполняет эту проверку на раннере Windows.
+- Установщик написан на Python, поэтому одни и те же шаги выполняются на любой системе;
+  shell-скрипты лишь находят интерпретатор и передают управление `./nerveforge install`.
 - Тесты песочницы Linux в CI построены на моках. Для проверки реальной изоляции нужен хост Mint/Ubuntu с установленными Bubblewrap и `prlimit`.
 
 ## Локальные проверки
@@ -17,7 +18,8 @@
 python3 -m unittest discover -s tests -v
 python3 -m compileall -q src tests run.py
 find static -name '*.js' -print0 | xargs -0 -n1 node --check
-bash -n setup.sh
+bash -n setup.sh && bash -n setup_termux.sh
+python3 nerveforge install --plan                # установщик по-прежнему запускается
 python3 scripts/gen_api_doc.py --check         # docs/API.md актуален
 python3 scripts/bump_version.py --check        # версия одна на все артефакты
 python3 scripts/check_docs.py                  # EN/RU не разъехались

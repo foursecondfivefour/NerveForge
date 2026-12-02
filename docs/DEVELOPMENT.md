@@ -6,7 +6,8 @@
 
 - Python 3.10 or newer; the application code uses the Python standard library.
 - Node.js is needed only for the JavaScript syntax check.
-- On Windows, PowerShell parses `setup_windows.ps1`; CI performs this check on a Windows runner.
+- The installer is Python, so the same steps run on every system; the shell scripts only
+  find an interpreter and hand over to `./nerveforge install`.
 - Linux sandbox tests use mocks in CI. To validate real Linux command isolation, test on a supported Mint/Ubuntu host with Bubblewrap and `prlimit` installed.
 
 ## Local checks
@@ -17,7 +18,8 @@ Run from the repository root:
 python3 -m unittest discover -s tests -v
 python3 -m compileall -q src tests run.py
 find static -name '*.js' -print0 | xargs -0 -n1 node --check
-bash -n setup.sh
+bash -n setup.sh && bash -n setup_termux.sh
+python3 nerveforge install --plan                # the installer still runs
 python3 scripts/gen_api_doc.py --check         # docs/API.md is current
 python3 scripts/bump_version.py --check        # every artifact carries one version
 python3 scripts/check_docs.py                  # EN/RU stay in step
