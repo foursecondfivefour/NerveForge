@@ -70,6 +70,11 @@ const STRINGS = {
     'tunnel.missing': 'Не установлено: {mode}. Установите программу и повторите.',
     'tunnel.error': 'Туннель не переключился: {error}',
     'tunnel.timeout': 'истекло время ожидания',
+    'tunnel.install': 'Скачать cloudflared',
+    'tunnel.installing': 'Скачиваю…',
+    'tunnel.installed': 'Скачано',
+    'tunnel.installedAt': 'cloudflared установлен: {path}',
+    'tunnel.installHint': 'Скачать в папку данных, без root и без изменения PATH',
     'auth.unauthorized': 'Токен не принят. Возьмите его из баннера в терминале или из Настроек.',
     'auth.tokenMissing': 'Панель не получила токен автоматически. Вставьте его на экране «Настройки».',
 
@@ -217,6 +222,11 @@ const STRINGS = {
     'tunnel.missing': 'Not installed: {mode}. Install it and try again.',
     'tunnel.error': 'The tunnel did not switch: {error}',
     'tunnel.timeout': 'timed out',
+    'tunnel.install': 'Download cloudflared',
+    'tunnel.installing': 'Downloading…',
+    'tunnel.installed': 'Downloaded',
+    'tunnel.installedAt': 'cloudflared installed at {path}',
+    'tunnel.installHint': 'Download into the data directory; no root, no PATH change',
     'auth.unauthorized': 'The token was rejected. Copy it from the terminal banner or enter it in Settings.',
     'auth.tokenMissing': 'The panel could not fetch a token on its own. Paste it on the Settings screen.',
 

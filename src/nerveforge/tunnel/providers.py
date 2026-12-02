@@ -47,7 +47,14 @@ class CloudflaredProvider:
 
     @staticmethod
     def binary() -> str | None:
-        return shutil.which("cloudflared") or shutil.which("cloudflared.exe")
+        """A downloaded copy first, then PATH.
+
+        `install` owns that order so it is decided in one place: the panel, the
+        CLI check and the provider itself must agree on what "cloudflared is
+        available" means.
+        """
+        from . import install
+        return install.find_binary()
 
     @classmethod
     def available(cls) -> bool:
@@ -56,7 +63,9 @@ class CloudflaredProvider:
     def start(self, port: int, cwd: Path | None = None) -> str:
         binary = self.binary()
         if not binary:
-            raise ProviderError("cloudflared не найден в PATH")
+            raise ProviderError(
+                "cloudflared не найден. Скачайте его в панели (Туннель → Скачать) "
+                "или установите в PATH.")
         self.proc = subprocess.Popen(
             [binary, "tunnel", "--url", f"http://127.0.0.1:{port}"],
             cwd=str(cwd) if cwd else None,

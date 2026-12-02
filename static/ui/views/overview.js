@@ -144,6 +144,34 @@ export function createOverview({ store, i18n, controller, toast }) {
       cls: 'btn', attrs: { id: 'tunnelApply', type: 'button' },
       dataset: { size: 'sm', variant: 'primary' }, text: t('tunnel.apply'),
     });
+    // Shown only while cloudflared is missing. A download is 40-55 MB, so it
+    // is never started by the panel on its own; the operator clicks it.
+    const installBtn = el('button', {
+      cls: 'btn', attrs: { id: 'tunnelInstall', type: 'button', hidden: '' },
+      dataset: { size: 'sm', variant: 'secondary' }, text: t('tunnel.install'),
+    });
+    let installing = false;
+    installBtn.addEventListener('click', async () => {
+      if (installing) return;
+      installing = true;
+      setAttr(installBtn, 'disabled', '');
+      setText(installBtn, t('tunnel.installing'));
+      try {
+        const result = await controller.installCloudflared();
+        setText(installBtn, t('tunnel.installed'));
+        toast(t('tunnel.installedAt', { path: result.path }));
+        paintError('');
+        paint();
+      } catch (error) {
+        toast(error.message, 'error');
+        paintError(error.message);
+        setText(installBtn, t('tunnel.install'));
+      } finally {
+        installing = false;
+        setAttr(installBtn, 'disabled', null);
+      }
+    });
+
     applyBtn.addEventListener('click', async () => {
       const mode = tunnelSelect.value;
       const caps = store.get().capabilities || {};
@@ -215,7 +243,7 @@ export function createOverview({ store, i18n, controller, toast }) {
             el('span', { cls: 'k', text: t('stat.tunnel') }),
             el('div', {
               cls: 'tunnel-row',
-              children: [tunnelSelect, applyBtn],
+              children: [tunnelSelect, applyBtn, installBtn],
             }),
             el('div', { cls: 'row', children: [tunnelUrl, copyUrl] }),
             tunnelError,
@@ -263,6 +291,11 @@ export function createOverview({ store, i18n, controller, toast }) {
       setAttr(workspace, 'title', root);
 
       const capsData = now.capabilities || {};
+      // The install control is only useful while the binary is missing; once
+      // it is there the tunnel switch is the thing to press.
+      const missing = capsData.cloudflared === false;
+      setAttr(installBtn, 'hidden', missing ? null : '');
+      setAttr(installBtn, 'title', missing ? t('tunnel.installHint') : '');
       const mark = (value) => (value ? '✓' : '—');
       setText(caps, t('stat.capsLine', {
         tailscale: mark(capsData.tailscale),
