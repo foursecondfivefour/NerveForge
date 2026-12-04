@@ -15,20 +15,67 @@ from pathlib import Path
 from .. import uzhas_manager as uzhas
 from ..core.command import check_command, check_timeout
 from ..core.errors import Forbidden, NotFound
+from .phrase import LEGACY_PHRASE, PhraseError, PhraseStore
 
-FULL_ACCESS_PHRASE = "yesiknow"
+# Kept as a name so imports elsewhere keep working; the value now comes from the
+# store, per installation. See services/phrase.py for why this moved.
+FULL_ACCESS_PHRASE = LEGACY_PHRASE
 
 
 class FullAccessService:
-    def __init__(self, state):
+    def __init__(self, state, phrase_store: PhraseStore | None = None):
         self.state = state
-        self.phrase = FULL_ACCESS_PHRASE
+        # Created lazily: a caller that never touches full access must not mint
+        # a phrase, and tests must not write into a real config directory.
+        self._phrases = phrase_store
+
+    # -- passphrase ------------------------------------------------------
+    @property
+    def phrases(self) -> PhraseStore:
+        if self._phrases is None:
+            from .. import paths
+            self._phrases = PhraseStore(paths.config_dir())
+        return self._phrases
+
+    @property
+    def phrase(self) -> str:
+        return self.phrases.get()
+
+    @phrase.setter
+    def phrase(self, value: str) -> None:
+        """Retained for callers that pin a phrase (tests mostly).
+
+        Writing here bypasses the proof-of-current-value check on purpose: it is
+        the in-process equivalent of the operator editing the file, and no route
+        reaches it.
+        """
+        self.phrases._cached = value
+
+    def change_phrase(self, current: str, new: str) -> dict:
+        try:
+            value = self.phrases.replace(current, new)
+        except PhraseError as exc:
+            raise ValueError(str(exc)) from exc
+        self.state.log_uzhas("passphrase_changed", shell="full-access",
+                             command_sha256=None, job_id="", sudo_requested=False)
+        print("[full-access] passphrase changed; the previous value no longer works",
+              flush=True)
+        # Changing the phrase disarms: the operator just proved they are present,
+        # and a running armed shell should not survive a credential rotation.
+        self.disarm("passphrase changed")
+        return {"ok": True, "changed": True, "length": len(value)}
 
     # -- arm/disarm ------------------------------------------------------
     def set_armed(self, armed: bool, duration_seconds=None, confirmation=None,
                   *, require_phrase: bool = True) -> dict:
         if armed and require_phrase and (confirmation or "").strip().lower() != self.phrase.lower():
-            raise ValueError(f"Для полного доступа нужно ввести точно: {self.phrase}")
+            # The value is deliberately not repeated back: it would put the
+            # phrase in a response body, a log and a screenshot, which is the
+            # mistake this whole area exists to undo. The operator has it in the
+            # panel and in the terminal banner.
+            raise ValueError(
+                "the passphrase did not match; it is shown in the panel and printed "
+                "in the terminal that runs NerveForge")
         duration = self.state.uzhas_duration_seconds if duration_seconds is None else duration_seconds
         if (not isinstance(duration, int) or isinstance(duration, bool)
                 or not 60 <= duration <= self.state.uzhas_max_arm_seconds):

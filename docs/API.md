@@ -139,3 +139,9 @@ the public uploads are reachable. Bodies are JSON objects; errors are
 | `POST` | `/api/public/archive` | No | **Archive upload.** No token, create-only, streamed: zip, 7z, tar, gz, xz. Up to 5 GiB, lands in `inbox/archive`, 3/min and 20/hour. |
 | `OPTIONS` | `/api/public/archive` | No | **Archive preflight.** CORS preflight for archive uploads. |
 
+## Not described
+
+| Method | Path | Token | Purpose |
+|---|---|---|---|
+| `POST` | `/api/full-access/passphrase` | Bearer | **Change the passphrase.** `current` and `new`. The bearer token alone is not enough: rotating the second credential is exactly what a leaked token must not authorise by itself. The old value stops working at once and full access is disarmed. Answers `ok`, `changed`, `length` — never the value. |
+

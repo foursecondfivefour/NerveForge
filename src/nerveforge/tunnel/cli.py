@@ -22,12 +22,14 @@ from .. import paths
 from .._version import __version__
 from ..core.console import CHILD_IO, child_env, configure_console
 from ..core.process import process_options, terminate_all
+from ..services.phrase import PhraseStore
 from .commands import read_request, record_error_file
 from .manager import MODES, TunnelManager, choose_mode
 from .providers import CloudflaredProvider, ProviderError, TailscaleProvider
 
 ROOT = Path(__file__).resolve().parents[2]
 PORT = int(os.environ.get("MINT_BRIDGE_PORT", "8766"))
+PHRASE_PATH = "/api/full-access/passphrase"
 
 EXIT_OK = 0
 EXIT_FAILURE = 1
@@ -244,6 +246,17 @@ def _banner(local_url: str, tunnel_url: str | None, error: str | None) -> None:
     print(f"  Токен:            {token}")
     if error:
         print(f"  Предупреждение:   {error}")
+    # The phrase used to be a constant, so it was printed from bridge.main() and
+    # its value was knowable from the source anyway. It is per installation now,
+    # which makes this banner the only place outside the panel that shows it —
+    # and this banner, not bridge.main(), is what a person actually sees.
+    try:
+        phrase = PhraseStore(paths.config_dir()).get()
+    except OSError:
+        phrase = ""
+    if phrase:
+        print(f"  Кодовая фраза:    {phrase}")
+        print(f"  Сменить:          панель → карточка доступа, или POST {PHRASE_PATH}")
     print("=" * 64 + "\n", flush=True)
 
 

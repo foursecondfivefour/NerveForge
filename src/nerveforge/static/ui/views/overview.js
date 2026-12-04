@@ -74,6 +74,48 @@ export function createOverview({ store, i18n, controller, toast }) {
       phraseToggle.disabled = !phrase;
     }
 
+    /* Changing the phrase: three inputs and one button, deliberately not a
+     * dialog. It sits below the arm form so a person who just used the phrase
+     * can rotate it without hunting, and it asks for the current value because
+     * the bearer token alone must not be enough to replace a credential. */
+    const changeCurrent = el('input', {
+      cls: 'input', attrs: { id: 'faChangeCurrent', type: 'password',
+                             autocomplete: 'current-password' },
+    });
+    const changeNew = el('input', {
+      cls: 'input', attrs: { id: 'faChangeNew', type: 'text',
+                             autocomplete: 'new-password' },
+    });
+    const changeBtn = el('button', {
+      cls: 'btn', attrs: { id: 'faChangeBtn', type: 'button' },
+      text: t('access.change'),
+    });
+    const changeNote = el('small', {
+      cls: 'hint', attrs: { id: 'faChangeNote' }, text: t('access.changeHint'),
+    });
+    changeBtn.addEventListener('click', async () => {
+      changeBtn.disabled = true;
+      try {
+        await controller.changePhrase(changeCurrent.value, changeNew.value);
+        changeCurrent.value = '';
+        changeNew.value = '';
+        toast(t('access.changeDone'), 'ok');
+      } catch (error) {
+        toast(error.message, 'error');
+      } finally {
+        changeBtn.disabled = false;
+      }
+    });
+    const changeRow = el('div', {
+      cls: 'access-change', attrs: { id: 'faChangeRow' },
+      children: [
+        field(t('access.changeCurrent'), changeCurrent, 'field'),
+        field(t('access.changeNew'), changeNew, 'field'),
+        changeBtn,
+        changeNote,
+      ],
+    });
+
     const timer = el('span', { cls: 'timer', attrs: { id: 'faTimer' } });
     const pill = el('span', { cls: 'pill', attrs: { id: 'faState' } });
 
@@ -103,6 +145,7 @@ export function createOverview({ store, i18n, controller, toast }) {
             armBtn,
           ],
         }),
+        changeRow,
         el('div', {
           cls: 'access-foot',
           children: [timer, el('span', { cls: 'spacer' }), stopBtn],
@@ -125,6 +168,7 @@ export function createOverview({ store, i18n, controller, toast }) {
         })
         : t('access.timerIdle'));
       if (!sentence.value) sentence.placeholder = now.phrase || '';
+      setAttr(changeRow, 'data-hidden', now.phrase ? null : 'true');
       if (now.armed && now.minutes) minutes.value = now.minutes;
       paintPhrase();
     }

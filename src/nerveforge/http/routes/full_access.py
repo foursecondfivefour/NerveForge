@@ -9,6 +9,7 @@ from ..router import RouteTable
 JOB_PREFIXES = ("/api/full-access/jobs/", "/api/uzhas/jobs/")
 CONFIG_PATHS = ("/api/full-access/config", "/api/uzhas/config")
 STATE_PATHS = ("/api/full-access/state", "/api/uzhas/state")
+PHRASE_PATH = "/api/full-access/passphrase"
 RUN_PATHS = ("/api/full-access/run", "/api/uzhas/run")
 
 
@@ -29,6 +30,26 @@ def post_config(handler, path):
     except ValueError as e:
         raise BadRequest(str(e)) from e
     return handler.send_json(state)
+
+
+def post_phrase(handler, path):
+    """Replace the passphrase. Requires the bearer token *and* the current value.
+
+    The token alone is not enough on purpose: it is the value a plugin, a log or
+    a screenshot can leak, and rotating the second credential is exactly the
+    action a compromised token should not authorise by itself.
+    """
+    data = handler.read_json()
+    if set(data) != {"current", "new"}:
+        raise BadRequest("exactly current and new are accepted")
+    current, new = data.get("current"), data.get("new")
+    if not isinstance(current, str) or not isinstance(new, str):
+        raise BadRequest("current and new must be strings")
+    try:
+        result = handler.app.full_access.change_phrase(current, new)
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
+    return handler.send_json(result)
 
 
 def post_stop(handler, path):
@@ -56,6 +77,7 @@ def register(table: RouteTable, ctx) -> None:
     table.add("full_access_state", get_state, methods=("GET",), exact=STATE_PATHS)
     table.add("full_access_config", post_config, methods=("POST",), exact=CONFIG_PATHS)
     table.add("full_access_stop", post_stop, methods=("POST",), exact=("/api/full-access/stop",))
+    table.add("full_access_passphrase", post_phrase, methods=("POST",), exact=(PHRASE_PATH,))
     table.add("full_access_run", post_run, methods=("POST",), exact=RUN_PATHS)
     table.add("full_access_job", get_job, methods=("GET",),
               pattern=re.compile(r"^/api/(?:full-access|uzhas)/jobs/[^/]+$"))

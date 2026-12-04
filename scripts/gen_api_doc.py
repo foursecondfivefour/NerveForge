@@ -335,6 +335,17 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
                            "Включить/выключить полный доступ", "`armed`, `duration_seconds`, `confirmation` (кодовая фраза)."),
     "full_access_stop": ("Immediate stop", "Kills every full-access process tree.",
                          "Немедленная остановка", "Гасит все деревья процессов полного доступа."),
+    "full_access_passphrase": (
+        "Change the passphrase",
+        "`current` and `new`. The bearer token alone is not enough: rotating the second "
+        "credential is exactly what a leaked token must not authorise by itself. The old "
+        "value stops working at once and full access is disarmed. Answers `ok`, `changed`, "
+        "`length` — never the value.",
+        "Сменить кодовую фразу",
+        "`current` и `new`. Одного bearer-токена недостаточно: ротация второго фактора — "
+        "ровно то, что утёкший токен не должен разрешать сам. Старое значение перестаёт "
+        "работать сразу, полный доступ выключается. Ответ: `ok`, `changed`, `length` — "
+        "никогда само значение."),
     "full_access_run": ("Full-access command", "`command`, `timeout_seconds`, `sudo`, `shell`, `cwd`; answers `202`.",
                         "Команда полного доступа", "`command`, `timeout_seconds`, `sudo`, `shell`, `cwd`; отвечает `202`."),
     "full_access_job": ("Full-access job status", "`GET /api/full-access/jobs/<id>` (alias `/api/uzhas/jobs/<id>`).",

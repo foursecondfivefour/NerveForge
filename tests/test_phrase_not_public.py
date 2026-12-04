@@ -10,7 +10,6 @@ check. It is not part of ``/api/agent-prompt`` and no longer part of
 """
 from __future__ import annotations
 
-import re
 import unittest
 from pathlib import Path
 
@@ -50,24 +49,30 @@ class QuickTests(unittest.TestCase):
 
 
 class SingleSourceTests(unittest.TestCase):
-    def test_the_literal_lives_in_exactly_one_place(self):
-        """Three copies of the same string is how the public one drifted away
-        from the loopback one. One constant, imported everywhere."""
+    def test_the_legacy_value_is_named_in_one_place_only(self):
+        """8.9.0 collapsed three copies into one constant. 8.11.0 goes further:
+        the value is per installation, so the only occurrence left is the name of
+        the old default, kept so an upgrade does not lock anyone out."""
         hits = []
         for path in SRC.rglob("*.py"):
             if "__pycache__" in path.parts:
                 continue
             if "yesiknow" in path.read_text(encoding="utf-8"):
                 hits.append(path.relative_to(SRC).as_posix())
-        self.assertEqual(hits, ["services/full_access.py"],
-                         "the passphrase must be defined once, in full_access.py")
+        self.assertEqual(hits, ["services/phrase.py"],
+                         "the old default may only appear where it is refused")
 
-    def test_python_sources_import_the_constant_not_the_literal(self):
-        pattern = re.compile(r"FULL_ACCESS_PHRASE")
-        self.assertTrue((SRC / "services" / "system.py").read_text(
-            encoding="utf-8").count(pattern.pattern) >= 1)
-        self.assertTrue((SRC / "http" / "app.py").read_text(
-            encoding="utf-8").count(pattern.pattern) >= 1)
+    def test_no_module_reaches_past_the_store_for_the_phrase(self):
+        """A cached copy is how the value reached a public answer once. The
+        service property is the only door."""
+        for name, allowed in (("services/system.py", False),
+                              ("http/routes/system.py", False),
+                              ("services/full_access.py", True)):
+            text = (SRC / name).read_text(encoding="utf-8")
+            if allowed:
+                continue
+            self.assertNotIn("PhraseStore", text, name)
+            self.assertNotIn(".phrase", text, name)
 
 
 if __name__ == "__main__":

@@ -233,6 +233,34 @@ class QuickShapeTests(unittest.TestCase):
         self.assertEqual(quick["local_admin_url"].rsplit(":", 1)[-1], str(quick["local_admin_port"]))
 
 
+class PassphraseRotationTests(unittest.TestCase):
+    """8.11.0: the phrase is per installation and the panel can rotate it."""
+
+    def setUp(self):
+        self.overview = (STATIC / "ui" / "views" / "overview.js").read_text(encoding="utf-8")
+        self.controller = (STATIC / "ui" / "core" / "controller.js").read_text(encoding="utf-8")
+        self.i18n = (STATIC / "ui" / "core" / "i18n.js").read_text(encoding="utf-8")
+
+    def test_the_card_offers_a_change_control(self):
+        self.assertIn("faChangeBtn", self.overview)
+        self.assertIn("faChangeCurrent", self.overview, "the current value must be asked for")
+        self.assertIn("faChangeNew", self.overview)
+
+    def test_the_controller_posts_to_the_route(self):
+        self.assertIn("/api/full-access/passphrase", self.controller)
+        self.assertIn("changePhrase", self.controller)
+
+    def test_both_languages_explain_the_change(self):
+        for key in ("access.change", "access.changeCurrent", "access.changeNew",
+                    "access.changeHint", "access.changeDone"):
+            self.assertEqual(self.i18n.count(f"'{key}'"), 2, f"{key} needs RU and EN")
+
+    def test_the_old_value_is_not_kept_in_the_store_after_a_change(self):
+        body = self.controller.split("async function changePhrase", 1)[1].split("async function", 1)[0]
+        self.assertIn("store.update", body)
+        self.assertIn("phrase: next", body)
+
+
 class TunnelAndPhraseUsabilityTests(unittest.TestCase):
     """Two failures that made the panel look broken to the operator.
 

@@ -2,6 +2,45 @@
 
 **English** · [Русский](docs/ru/CHANGELOG.md)
 
+## 8.11.0
+
+The passphrase was a constant of the build. Every installation shared it, the
+repository published it, and 8.9.0 had to fight the public endpoint that handed
+it out. Moving it out of the public answer fixed the leak without fixing the
+shape of the problem: a value nobody chose and everybody knows is a ritual, not a
+second step.
+
+### It belongs to the installation now
+
+| | Before | Now |
+|---|---|---|
+| Where it comes from | `"yesiknow"`, in the source | generated on first run, or chosen by the operator |
+| Where it lives | three copies in three files | `<config>/phrase`, mode 0600, next to the token |
+| How it changes | rebuild | `POST /api/full-access/passphrase`, or the panel |
+| Who can change it | — | the bearer token **and** the current value |
+
+The route needs both on purpose. The token is the value a plugin, a log line or a
+screenshot leaks; rotating the second credential is exactly the action a leaked
+token must not authorise by itself. A successful change disarms full access and
+the old value stops working immediately.
+
+Three details that are there for a reason:
+
+- **Generated from a word list**, three words and a number, because the operator
+  reads it off a terminal and retypes it on a phone.
+- **Written through a temporary file.** A crash mid-write leaves the previous
+  value readable; an empty `phrase` file would lock the operator out of their own
+  machine.
+- **`yesiknow` is accepted once and refused forever.** Accepted so an upgrade
+  does not lock anyone out of a server they already run; refused as a *new* value
+  because re-adopting it would recreate the 8.9.0 problem in one keystroke.
+
+### The error message stopped repeating the value
+
+`set_armed` used to answer a mismatch with `Для полного доступа нужно ввести
+точно: <the phrase>` — which put the passphrase in a response body, a log line
+and a screenshot. It now says where to find it and nothing more.
+
 ## 8.10.0
 
 The container probe asked whether the process answered, not whether it was

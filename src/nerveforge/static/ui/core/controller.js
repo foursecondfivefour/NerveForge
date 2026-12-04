@@ -174,6 +174,18 @@ export function createController({ store, api, i18n, toast }) {
     return result;
   }
 
+  /* Rotation asks the server to prove nothing on our side: the current value
+   * goes up, the server compares it in constant time, and a mismatch is a 400.
+   * Checking here as well would be a second opinion nothing asked for. */
+  async function changePhrase(current, next) {
+    const result = await api.request('/api/full-access/passphrase', {
+      method: 'POST', body: { current, new: next },
+    });
+    // The old value is dead; the panel must not keep showing it.
+    store.update({ phrase: next, armed: false, unlocked: false, secondsRemaining: 0 });
+    return result;
+  }
+
   async function disarmFullAccess() {
     const result = await api.request('/api/full-access/stop', { method: 'POST', body: {} });
     applyFullAccess(result);
@@ -448,7 +460,7 @@ export function createController({ store, api, i18n, toast }) {
     refreshQuick, refreshQueue, refreshEvents, refreshRequests, refreshAll,
     startPolling, stopPolling,
     startSession, setToken, forgetSession,
-    armFullAccess, disarmFullAccess,
+    armFullAccess, disarmFullAccess, changePhrase,
     runCommand, stopEverything,
     switchTunnel, installCloudflared,
     loadSkills, openSkill, loadTools, installTool,

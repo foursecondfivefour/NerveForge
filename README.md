@@ -1,4 +1,4 @@
-# NerveForge 8.10.0 ⚡ Arena.ai ↔ PC & Android Bridge
+# NerveForge 8.11.0 ⚡ Arena.ai ↔ PC & Android Bridge
 
 ![NerveForge — Build boldly. Ship cleverly.](src/nerveforge/assets/nerveforge-lockup.png)
 
@@ -196,6 +196,9 @@ from Context7, so an agent that sees only `tools/list` still finds current libra
    `127.0.0.1:8767/bootstrap`, the same place the token comes from; it is also printed in the
    terminal banner). Enter it, choose a duration (1 minute to 24 hours; default 24 hours, idle
    timeout 10 minutes) and press **ENABLE**.
+   The phrase is generated per installation on first run. To replace it, use **Change passphrase**
+   in the same card — it asks for the current value, because the bearer token alone must not be
+   able to rotate the second credential.
 3. The status turns **ACTIVE** (green).
 
 To pin the bridge to a project, export `NERVEFORGE_WORKSPACE=/path/to/project` before starting.
@@ -260,11 +263,11 @@ Full allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; ad
 
 ## 🧪 Tests and code quality
 
-The repository ships **1946 automated unit tests** (Linux, Windows, Android/Termux, API, security,
+The repository ships **1975 automated unit tests** (Linux, Windows, Android/Termux, API, security,
 tunnels). CI runs them on Linux and Windows:
 
 ```bash
-python3 -m unittest discover -s tests -v      # 1946 tests
+python3 -m unittest discover -s tests -v      # 1975 tests
 python3 -m compileall -q src tests run.py     # Python bytecode
 find static -name '*.js' -print0 | xargs -0 -n1 node --check    # JavaScript syntax  # JS syntax
 bash -n setup.sh && bash -n setup_termux.sh   # hand-over scripts
@@ -332,7 +335,7 @@ nerveforge/
 │   └── assets/                   # Brand files, shipped inside the package
 ├── docker/                       # Dockerfile, compose stack (see docs/DEPLOY.md)
 ├── ansible/                      # Role, playbook and inventory example
-├── tests/                        # Unit tests (1946 tests)
+├── tests/                        # Unit tests (1975 tests)
 ├── pyproject.toml                # PEP 517/518 build metadata
 ├── nerveforge                    # ./nerveforge — start, or `install` step by step
 ├── run.py                        # Alias for ./nerveforge (old shortcuts keep working)

@@ -49,7 +49,10 @@ class V7BridgeTests(unittest.TestCase):
         conn.close()
         return response.status, json.loads(raw) if raw else {}
 
-    def arm(self, confirmation=bridge.FULL_ACCESS_PHRASE, duration=3600):
+    def arm(self, confirmation=None, duration=3600):
+        if confirmation is None:
+            # Read from the running service: the value is per installation now.
+            confirmation = bridge.app.full_access.phrase
         return self.call("POST", "/api/full-access/config",
                          {"armed": True, "duration_seconds": duration, "confirmation": confirmation})
 
@@ -57,7 +60,8 @@ class V7BridgeTests(unittest.TestCase):
         status, body = self.arm("yes i know")
         self.assertEqual(status, 400)
         self.assertFalse(bridge.uzhas_enabled)
-        self.assertIn(bridge.FULL_ACCESS_PHRASE, body["error"])
+        # Refused without republishing the value in the error.
+        self.assertNotIn("yesiknow", body["error"].lower())
         status, body = self.arm()
         self.assertEqual(status, 200)
         self.assertTrue(body["armed"])

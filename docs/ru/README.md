@@ -1,4 +1,4 @@
-# NerveForge 8.10.0 ⚡ Arena.ai ↔ PC & Android Bridge
+# NerveForge 8.11.0 ⚡ Arena.ai ↔ PC & Android Bridge
 
 ![NerveForge — Build boldly. Ship cleverly.](../../src/nerveforge/assets/nerveforge-lockup.png)
 
@@ -192,6 +192,9 @@ python3 -m nerveforge.toolkit --serve --allow-write # плюс workspace_write �
    * Кодовая фраза уже показана в карточке: панель получает её по loopback из
      `127.0.0.1:8767/bootstrap` — оттуда же, откуда и токен; она же печатается в баннере терминала.
      Введите её в поле.
+   * Фраза генерируется для каждой установки при первом запуске. Заменить её можно кнопкой
+     **«Сменить фразу»** в той же карточке — она спрашивает текущее значение, потому что один
+     bearer-токен не должен уметь менять второй фактор.
    * Выберите желаемую длительность (от 1 минуты до 24 часов; по умолчанию 24 часа, idle-таймаут 10 минут).
    * Нажмите кнопку **ВКЛЮЧИТЬ**.
 3. Статус сменится на **АКТИВЕН** (зелёный индикатор).
@@ -286,10 +289,10 @@ python3 -m nerveforge.toolkit --serve --allow-write # плюс workspace_write �
 
 ## 🧪 Тестирование и качество кода
 
-Репозиторий покрыт полным набором из **1946 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
+Репозиторий покрыт полным набором из **1975 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
 
 ```bash
-# Запуск 1946 unit-тестов
+# Запуск 1975 unit-тестов
 python3 -m unittest discover -s tests -v
 
 # Проверка байткода Python
@@ -361,7 +364,7 @@ nerveforge/
 │   └── assets/                   # Брендовые файлы, внутри пакета
 ├── docker/                       # Dockerfile, compose-стек (см. docs/DEPLOY.md)
 ├── ansible/                      # Роль, плейбук и пример инвентаря
-├── tests/                        # Набор unit-тестов (1946 тестов)
+├── tests/                        # Набор unit-тестов (1975 тестов)
 ├── pyproject.toml                # Стандарт сборки PEP 517/518
 ├── nerveforge                    # ./nerveforge — запуск или `install` по шагам
 ├── run.py                        # Синоним ./nerveforge (старые ярлыки работают)

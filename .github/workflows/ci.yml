@@ -112,8 +112,19 @@ jobs:
           docker inspect nerveforge:ci --format '{{json .Config.Healthcheck.Test}}' | grep -q "get('ok')"
           echo "--- health body ---"
           curl -sf http://127.0.0.1:8766/api/health
-          # The build must not leave the passphrase in a public answer.
-          curl -sf http://127.0.0.1:8766/api/agent-prompt | grep -qv yesiknow
+          # The build must not leave a passphrase in a public answer, and the
+          # phrase must be generated per installation rather than compiled in.
+          PROMPT="$(curl -sf http://127.0.0.1:8766/api/agent-prompt)"
+          echo "$PROMPT" | grep -qv yesiknow
+          echo "$PROMPT" | grep -q 'full_access_phrase_hint'
+          # The container owns a generated phrase: the file exists, is 0600, and
+          # holds something that is not the old default.
+          docker exec nf test -f /home/nerveforge/.config/nerveforge/phrase
+          docker exec nf sh -c 'test "$(stat -c %a /home/nerveforge/.config/nerveforge/phrase)" = 600'
+          GENERATED="$(docker exec nf cat /home/nerveforge/.config/nerveforge/phrase | tr -d '\r\n')"
+          echo "generated phrase length: ${#GENERATED}"
+          test "${#GENERATED}" -ge 8
+          test "$GENERATED" != "yesiknow"
       - name: Container logs on failure
         if: failure()
         run: docker logs nf || true

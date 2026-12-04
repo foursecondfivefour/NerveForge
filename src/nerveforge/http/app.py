@@ -165,9 +165,8 @@ class LocalAdminHandler(BaseJsonHandler):
             # of thing: a credential for the local operator. Neither is ever put
             # in a public answer, and both come back only to the loopback
             # listener after an Origin check.
-            from ..services.full_access import FULL_ACCESS_PHRASE
             return self.send_json({"token": self.expected_token,
-                                   "phrase": FULL_ACCESS_PHRASE})
+                                   "phrase": self.app.full_access.phrase})
         if not self.check_local_origin() or not self.authorized():
             return None
         if path == "/yolo/state":

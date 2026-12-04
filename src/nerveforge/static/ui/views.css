@@ -26,6 +26,11 @@
 .access-top .titles b { font-size: 13px; }
 .access-top .titles small { color: var(--c-text-dim); font-size: 11px; }
 .access-form { display: grid; grid-template-columns: minmax(0, 1fr) 120px auto; gap: var(--s-3); align-items: end; }
+/* Rotating the passphrase: the same shape as the arm form, plus a hint line
+   that explains the two consequences of the change without a modal. */
+.access-change { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--s-3); align-items: end; margin-top: var(--s-3); }
+.access-change .hint { grid-column: 1 / -1; color: var(--fg-dim); }
+.access-change[data-hidden="true"] { display: none; }
 .access-foot { display: flex; align-items: center; gap: var(--s-3); color: var(--c-text-dim); font-size: 11px; }
 .access-foot .timer { font-family: var(--f-mono); }
 .access-foot .spacer { flex: 1; }
@@ -267,6 +272,7 @@
 
 @media (max-width: 900px) {
   .access-form { grid-template-columns: 1fr; }
+  .access-change { grid-template-columns: 1fr; }
   .stats { grid-template-columns: 1fr; }
   .console-bar { grid-template-columns: 1fr; }
   .files { grid-template-columns: 1fr; }
