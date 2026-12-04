@@ -63,6 +63,22 @@ inline `style` attributes; every `var(--…)` in the stylesheets is defined;
 `[hidden]` wins over component display rules; the passphrase is never a
 placeholder; Settings does not rebuild itself while painting.
 
+### Codebase review
+
+The rest of the tree was read in ten stages; each fix below has a regression
+test in `tests/test_review_*.py`.
+
+- **Paths under a symlinked directory were all refused** (`core/safe_path`).
+  The symlink walk climbed from the target to the *resolved* root, which a path
+  built from the unresolved root never reaches, so it went on to `/` and failed
+  on the first symlinked ancestor. On macOS (`/tmp`), Termux (`/sdcard`) and in
+  bind-mounted containers that was every file request in the workspace. The walk
+  now stops at the root; symlinks inside it are still refused.
+- **`.gitignore`, `.editorconfig` and `*.env.example` could not be uploaded**
+  (`core/upload`) although they were on the text allowlist: `Path.suffix` has no
+  suffix for a dotfile and only `.example` for `prod.env.example`. Those entries
+  now match as names and compound suffixes; nothing outside the list does.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

@@ -77,15 +77,16 @@ def resolve_within(raw: str, root: Path, policy: PathPolicy | None = None) -> Pa
         if any(part == ".." for part in candidate.parts):
             raise PathEscape("absolute paths must not contain .. segments")
 
-    if policy.relative_only:
-        target = root / candidate
-        expected_parent = root.resolve()
-    else:
-        target = candidate
-        expected_parent = root
+    target = root / candidate if policy.relative_only else candidate
 
     if policy.forbid_symlinks:
-        _assert_no_symlinks(target, root if not policy.relative_only else expected_parent)
+        # The walk stops at the root *as given*: `target` was built from it, so
+        # a resolved root is never reached when an ancestor of the root is a
+        # symlink (macOS /tmp, Termux /sdcard, a bind-mounted volume), and the
+        # walk then rejected every path on the machine as "symlink in path".
+        # What lies above the approved root is the operator's choice, not the
+        # caller's; the resolved containment check below still applies.
+        _assert_no_symlinks(target, root)
 
     resolved_root = Path(root).resolve()
     try:
@@ -103,17 +104,27 @@ def resolve_within(raw: str, root: Path, policy: PathPolicy | None = None) -> Pa
 
 
 def _assert_no_symlinks(target: Path, stop: Path) -> None:
-    """Walk from ``stop`` down to ``target`` rejecting symlink components."""
+    """Walk from ``target`` up to ``stop`` rejecting symlink components.
+
+    ``stop`` itself is checked (a symlinked root is refused), its ancestors are
+    not. Both the root as given and its resolved form end the walk, so an
+    absolute target spelled either way stops at the same place.
+    """
     try:
-        if target.exists() and target.is_symlink():
+        if target.is_symlink():
             raise PathEscape("symlinks are not allowed here")
         current = target.parent
         stop = Path(stop)
+        stops = {stop}
+        try:
+            stops.add(stop.resolve())
+        except OSError:  # pragma: no cover - unusual filesystems
+            pass
         seen = 0
         while True:
-            if current.exists() and current.is_symlink():
+            if current.is_symlink():
                 raise PathEscape("symlink in path")
-            if current == stop or current.parent == current or seen > 200:
+            if current in stops or current.parent == current or seen > 200:
                 break
             current = current.parent
             seen += 1
