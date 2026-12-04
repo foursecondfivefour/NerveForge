@@ -155,6 +155,14 @@ python3 -m nerveforge.toolkit --install jadx    # скачать, провери
 отклоняется с `409`, пока панель не спросит вас и не перешлёт запрос с
 `allow_mutating`.
 
+Обновление и удаление — обычные операции, а не двери в одну сторону. `POST /api/mcp/update`
+сохраняет `created_at` и пресет из каталога, а прежнюю версию складывает в копию;
+`POST /api/mcp/rollback` возвращает её. Удаление сначала останавливает процесс и оставляет
+копию (`<id>.prev.json`), а удаление последнего сервера удаляет `servers.json` — деинсталляция
+оставляет установку такой, какой она была. `GET /api/mcp/health` объясняет, почему строка не
+запустится (`missing_runtime`, `missing_binary`, `command`, `url`), ещё до запуска процесса, и
+не обращается к сети.
+
 Как сервер, тот же код отдаёт этот мост чужому агенту:
 
 ```bash
@@ -280,8 +288,11 @@ python3 -m nerveforge.toolkit --serve --allow-write # плюс workspace_write �
 | `GET /api/mcp/docs`, `POST /api/mcp/docs/call` | `Bearer <token>` | Актуальная документация библиотек из Context7, включена по умолчанию |
 | `POST /api/mcp/connect`, `/call`, `/disconnect` | `Bearer <token>` | Работа с MCP-сервером; изменения требуют `allow_mutating` |
 | `GET /api/mcp/server/tools` | `Bearer <token>` | Этот мост как MCP-сервер: девять инструментов, запись и запуск помечены |
+| `GET /api/mcp/health` | bearer | Каждый пресет и запись: работает — или код и рецепт |
+| `POST /api/mcp/update`, `/rollback` | bearer | Изменить запись на месте или вернуть версию до последней правки |
+| `DELETE /api/mcp/delete?id=` | bearer | Остановить процесс, удалить запись, оставить `<id>.prev.json` |
 
-Справочник покрывает все 66 маршрутов; [docs/API.md](../../docs/API.md) генерируется из таблицы, поэтому разойтись с кодом не может.
+Справочник покрывает все 77 маршрутов; [docs/API.md](../../docs/API.md) генерируется из таблицы, поэтому разойтись с кодом не может.
 
 Полный allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; свои расширения — `NERVEFORGE_PUBLIC_UPLOAD_EXTRA`. Подробнее: [docs/PUBLIC_UPLOAD.md](../../docs/PUBLIC_UPLOAD.md).
 
@@ -289,10 +300,10 @@ python3 -m nerveforge.toolkit --serve --allow-write # плюс workspace_write �
 
 ## 🧪 Тестирование и качество кода
 
-Репозиторий покрыт полным набором из **2021 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
+Репозиторий покрыт полным набором из **2023 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
 
 ```bash
-# Запуск 2021 unit-тестов
+# Запуск 2023 unit-тестов
 python3 -m unittest discover -s tests -v
 
 # Проверка байткода Python
@@ -364,7 +375,7 @@ nerveforge/
 │   └── assets/                   # Брендовые файлы, внутри пакета
 ├── docker/                       # Dockerfile, compose-стек (см. docs/DEPLOY.md)
 ├── ansible/                      # Роль, плейбук и пример инвентаря
-├── tests/                        # Набор unit-тестов (2021 тестов)
+├── tests/                        # Набор unit-тестов (2023 тестов)
 ├── pyproject.toml                # Стандарт сборки PEP 517/518
 ├── nerveforge                    # ./nerveforge — запуск или `install` по шагам
 ├── run.py                        # Синоним ./nerveforge (старые ярлыки работают)

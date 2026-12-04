@@ -340,7 +340,7 @@ export function createController({ store, api, i18n, toast }) {
   }
 
   async function mcpDelete(id) {
-    const answer = await api.request(`/api/mcp?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    const answer = await api.request(`/api/mcp/delete?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
     await loadMcp();
     return answer;
   }

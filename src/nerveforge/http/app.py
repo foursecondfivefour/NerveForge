@@ -109,6 +109,9 @@ class LocalBridgeHandler(BaseJsonHandler):
     def route_options(self, path: str):
         return dispatch(self, self.app.table, "OPTIONS", path, require_auth=False)
 
+    def route_delete(self, path: str):
+        return dispatch(self, self.app.table, "DELETE", path)
+
     def route_post(self, path: str):
         if path == "/api/local-bootstrap":
             # Token delivery lives only on the loopback listener (127.0.0.1:8767).
@@ -174,6 +177,11 @@ class LocalAdminHandler(BaseJsonHandler):
                                    "mode": "read-only allowlist + sandboxed project workspace"})
         if path in ("/uzhas/state", "/full-access/state"):
             return self.send_json(self.app.full_access.state_state())
+        return self.send_json({"error": "not found"}, 404)
+
+    def route_delete(self, path: str):
+        # The loopback listener is a bootstrap surface, not an API: there is
+        # nothing here a DELETE could mean.
         return self.send_json({"error": "not found"}, 404)
 
     def route_post(self, path: str):

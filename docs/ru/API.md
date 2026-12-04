@@ -115,6 +115,7 @@
 |---|---|---|---|
 | `GET` | `/api/full-access/state`, `/api/uzhas/state` | Bearer | **Состояние полного доступа.** `armed`, остаток таймера, активная задача. |
 | `POST` | `/api/full-access/config`, `/api/uzhas/config` | Bearer | **Включить/выключить полный доступ.** `armed`, `duration_seconds`, `confirmation` (кодовая фраза). |
+| `POST` | `/api/full-access/passphrase` | Bearer | **Сменить кодовую фразу.** `current` и `new`. Одного bearer-токена недостаточно: ротация второго фактора — ровно то, что утёкший токен не должен разрешать сам. Старое значение перестаёт работать сразу, полный доступ выключается. Ответ: `ok`, `changed`, `length` — никогда само значение. |
 | `POST` | `/api/full-access/run`, `/api/uzhas/run` | Bearer | **Команда полного доступа.** `command`, `timeout_seconds`, `sudo`, `shell`, `cwd`; отвечает `202`. |
 | `GET` | `^/api/(?:full-access|uzhas)/jobs/[^/]+$` | Bearer | **Статус задачи полного доступа.** `GET /api/full-access/jobs/<id>` (алиас `/api/uzhas/jobs/<id>`). |
 | `POST` | `/api/full-access/stop` | Bearer | **Немедленная остановка.** Гасит все деревья процессов полного доступа. |
@@ -141,10 +142,4 @@
 | `OPTIONS` | `/api/public/docs` | нет | **Preflight документов.** CORS-preflight для загрузки документов. |
 | `POST` | `/api/public/archive` | нет | **Загрузка архивов.** Без токена, только создание, потоком: zip, 7z, tar, gz, xz. До 5 ГиБ, попадает в `inbox/archive`, 3/мин и 20/час. |
 | `OPTIONS` | `/api/public/archive` | нет | **Preflight архивов.** CORS-preflight для загрузки архивов. |
-
-## Не описано
-
-| Метод | Путь | Токен | Назначение |
-|---|---|---|---|
-| `POST` | `/api/full-access/passphrase` | Bearer | **Сменить кодовую фразу.** `current` и `new`. Одного bearer-токена недостаточно: ротация второго фактора — ровно то, что утёкший токен не должен разрешать сам. Старое значение перестаёт работать сразу, полный доступ выключается. Ответ: `ok`, `changed`, `length` — никогда само значение. |
 

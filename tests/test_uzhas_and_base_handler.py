@@ -452,6 +452,19 @@ class BaseHandlerTests(unittest.TestCase):
         handler.route_options("/x")
         self.assertIn(("status", 404), handler.sent)
 
+    def test_delete_has_an_entry_point(self):
+        """`mcp_delete` was in the route table and in the API docs, and every
+        real request to it was answered by BaseHTTPRequestHandler's HTML 501:
+        the dispatcher knew DELETE, the handler had no `do_DELETE`. A missing
+        `do_*` is invisible from the table and from the docs."""
+        self.assertTrue(callable(getattr(bh.BaseJsonHandler, "do_DELETE", None)),
+                        "BaseJsonHandler must implement do_DELETE or it is dead code")
+
+    def test_an_unknown_delete_is_json_404(self):
+        handler = FakeHandler()
+        handler.route_delete("/x")
+        self.assertIn(("status", 404), handler.sent)
+
 
 def handler_limit():
     return bh.BaseJsonHandler.request_limit

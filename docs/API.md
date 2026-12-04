@@ -115,6 +115,7 @@ the public uploads are reachable. Bodies are JSON objects; errors are
 |---|---|---|---|
 | `GET` | `/api/full-access/state`, `/api/uzhas/state` | Bearer | **Full access state.** `armed`, remaining timer, active job. |
 | `POST` | `/api/full-access/config`, `/api/uzhas/config` | Bearer | **Arm/disarm full access.** `armed`, `duration_seconds`, `confirmation` (passphrase). |
+| `POST` | `/api/full-access/passphrase` | Bearer | **Change the passphrase.** `current` and `new`. The bearer token alone is not enough: rotating the second credential is exactly what a leaked token must not authorise by itself. The old value stops working at once and full access is disarmed. Answers `ok`, `changed`, `length` — never the value. |
 | `POST` | `/api/full-access/run`, `/api/uzhas/run` | Bearer | **Full-access command.** `command`, `timeout_seconds`, `sudo`, `shell`, `cwd`; answers `202`. |
 | `GET` | `^/api/(?:full-access|uzhas)/jobs/[^/]+$` | Bearer | **Full-access job status.** `GET /api/full-access/jobs/<id>` (alias `/api/uzhas/jobs/<id>`). |
 | `POST` | `/api/full-access/stop` | Bearer | **Immediate stop.** Kills every full-access process tree. |
@@ -141,10 +142,4 @@ the public uploads are reachable. Bodies are JSON objects; errors are
 | `OPTIONS` | `/api/public/docs` | No | **Document preflight.** CORS preflight for document uploads. |
 | `POST` | `/api/public/archive` | No | **Archive upload.** No token, create-only, streamed: zip, 7z, tar, gz, xz. Up to 5 GiB, lands in `inbox/archive`, 3/min and 20/hour. |
 | `OPTIONS` | `/api/public/archive` | No | **Archive preflight.** CORS preflight for archive uploads. |
-
-## Not described
-
-| Method | Path | Token | Purpose |
-|---|---|---|---|
-| `POST` | `/api/full-access/passphrase` | Bearer | **Change the passphrase.** `current` and `new`. The bearer token alone is not enough: rotating the second credential is exactly what a leaked token must not authorise by itself. The old value stops working at once and full access is disarmed. Answers `ok`, `changed`, `length` — never the value. |
 

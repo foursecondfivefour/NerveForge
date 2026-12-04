@@ -2,6 +2,56 @@
 
 **English** · [Русский](docs/ru/CHANGELOG.md)
 
+## 8.12.0
+
+Installing an MCP server was a single write, and everything after it was missing.
+Updating replaced the entry wholesale: `created_at` reset and the catalogue
+`preset` disappeared, so a server added in September looked new every time it was
+touched and the line back to the catalogue it came from was gone. Deleting was
+final — the config entry, the running session, no copy — which is the wrong
+default for a file that can only be fixed by hand. And a broken entry announced
+itself as a child process that printed nothing and died.
+
+### The lifecycle now holds together
+
+| Operation | Before | Now |
+|---|---|---|
+| Install | `POST /api/mcp/config` | unchanged |
+| Update | upsert, identity lost | `POST /api/mcp/update`: keeps `created_at` and `preset`, reports `changed`, closes the old session |
+| Undo | — | `POST /api/mcp/rollback`: restores the version saved before the last update or delete |
+| Delete | entry gone, no copy | stops the process first, then saves `<id>.prev.json`, then deletes |
+| Why won't it start | a child that dies silently | `GET /api/mcp/health`: per server, a code and a fix |
+
+The health check looks at the config and at `PATH`, never at the network, so the
+panel can call it on mount and show "Node.js is not on PATH" next to the row that
+needs it rather than after a failed connect.
+
+### Clean means clean
+
+- Deleting the last server deletes `servers.json`; `load()` already treats a
+  missing file as "no servers", so nothing is lost and an uninstall leaves the
+  install as it was found.
+- Backups are one file per server (`<id>.prev.json`), not a growing directory:
+  repeated updates do not pile up.
+- Backups are `0600` and written with a name derived from the id, which is
+  sanitised — `../../escape` cannot write outside the config directory.
+- The CI job runs install → update → rollback → delete four times and fails if
+  the install ends up with a file it did not start with.
+
+### DELETE did not exist
+
+A live request to `DELETE /api/mcp/delete` was answered with
+`BaseHTTPRequestHandler`'s HTML 501: the route was in the table, it was in the
+generated API reference, and `BaseJsonHandler` had no `do_DELETE` at all. Every
+documented way to remove a server from outside the panel returned an HTML error
+page. All three are fixed and there is a test named after the failure, because
+this is the kind of breakage that a route table cannot show.
+
+Two bugs surfaced while writing those checks: `probe()` reported an empty
+`command` for every pip-installed preset, so the panel could not say how Serena
+starts and the health check called a working preset "no command"; and removing
+the last server left an empty `servers.json` behind for good.
+
 ## 8.11.0
 
 The passphrase was a constant of the build. Every installation shared it, the

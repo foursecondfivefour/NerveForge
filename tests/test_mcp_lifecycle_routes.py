@@ -67,20 +67,20 @@ class DeleteRouteTests(RouteCase):
     def test_delete_stops_the_process_before_removing_the_config(self):
         self.add(id="s", transport="stdio", command="python3 -c pass")
         handler = Handler({"id": "s"}, self.app)
-        toolkit.delete_mcp_server(handler, "/api/mcp")
+        toolkit.delete_mcp_server(handler, "/api/mcp/delete")
         self.service.disconnect.assert_called_once_with("s")
         self.assertEqual(registry.load(), {})
 
     def test_delete_reports_that_it_closed_the_session(self):
         self.add(id="s", transport="stdio", command="python3 -c pass")
         handler = Handler({"id": "s"}, self.app)
-        toolkit.delete_mcp_server(handler, "/api/mcp")
+        toolkit.delete_mcp_server(handler, "/api/mcp/delete")
         self.assertTrue(handler.sent["session_closed"])
 
     def test_delete_keeps_a_way_back(self):
         self.add(id="s", transport="stdio", command="python3 -c pass")
         handler = Handler({"id": "s"}, self.app)
-        toolkit.delete_mcp_server(handler, "/api/mcp")
+        toolkit.delete_mcp_server(handler, "/api/mcp/delete")
         self.assertTrue(Path(handler.sent["backup"]).is_file())
         registry.rollback("s")
         self.assertIn("s", registry.load())
@@ -88,7 +88,7 @@ class DeleteRouteTests(RouteCase):
     def test_deleting_an_unknown_server_is_404(self):
         handler = Handler({"id": "ghost"}, self.app)
         with self.assertRaises(NotFound):
-            toolkit.delete_mcp_server(handler, "/api/mcp")
+            toolkit.delete_mcp_server(handler, "/api/mcp/delete")
 
     def test_delete_without_an_id_is_400(self):
         with self.assertRaises(BadRequest):
