@@ -38,6 +38,44 @@ docker compose -f docker/docker-compose.yml logs -f
 | Порты | `8766` панель и API, `8767` loopback-bootstrap |
 | Туннель по умолчанию | `none` |
 
+### Как посмотреть собранный образ
+
+Образ поддаётся аудиту без запуска:
+
+```bash
+docker inspect nerveforge --format '{{json .Config.Labels}}' | python -m json.tool
+docker inspect nerveforge --format '{{json .Config.Healthcheck.Test}}'
+```
+
+| Лейбл | Что означает |
+|---|---|
+| `org.opencontainers.image.version` | версия NerveForge в образе |
+| `org.opencontainers.image.revision` | коммит, из которого собрано |
+| `org.opencontainers.image.created` | время сборки, RFC 3339 |
+| `org.opencontainers.image.licenses` | `MIT` |
+| `com.github.foursecondfivefour.nerveforge.tunnel-default` | `none` |
+
+Проставляются при сборке: `--build-arg NERVEFORGE_VERSION=$(cat VERSION)
+--build-arg NERVEFORGE_REVISION=$(git rev-parse HEAD)
+--build-arg NERVEFORGE_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)`. Если не передать,
+лейблы скажут `unknown` — и средство аудита, которое верит лейблу, поверит и этому.
+
+### Что здесь значит «здоров»
+
+Healthcheck читает `ok` из `/api/health`, а не код ответа. `ok` равен false, если
+не выполнено любое из четырёх условий:
+
+| Проверка | Падает, когда |
+|---|---|
+| `panel` | `static/index.html` нет рядом с пакетом |
+| `data_dir` | каталога данных не существует |
+| `data_writable` | процесс не может в него писать |
+| `token_loaded` | токен не был прочитан при старте |
+
+Проба, которая проверяла только доступность, проходила на мосте вообще без
+панели — так пустая страница могла выглядеть здоровой. Тело ответа публичное:
+булевы признаки и имена файлов, никогда учётные данные.
+
 ### Решения, о которых стоит знать
 
 **Туннель выключен по умолчанию.** Контейнер, который открывает публичный

@@ -20,10 +20,27 @@ FROM python:3.12-slim
 ARG NERVEForge_UID=10001
 ARG NERVEFORGE_GID=10001
 
+# Labels are metadata a platform reads without running the image: an audit
+# tool should be able to answer "what is this, which version, where did it come
+# from, what licence, and when was it built" from the labels alone. The OCI
+# names are the standard; the rest mirror them so `docker inspect` stays legible.
+ARG NERVEFORGE_VERSION=0.0.0
+ARG NERVEFORGE_REVISION=unknown
+ARG NERVEFORGE_CREATED=unknown
+
 LABEL org.opencontainers.image.title="NerveForge" \
       org.opencontainers.image.description="AI agent gateway: a local terminal behind one bearer token" \
       org.opencontainers.image.source="https://github.com/foursecondfivefour/NerveForge" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.url="https://github.com/foursecondfivefour/NerveForge" \
+      org.opencontainers.image.documentation="https://github.com/foursecondfivefour/NerveForge/blob/main/docs/DEPLOY.md" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="foursecondfivefour" \
+      org.opencontainers.image.version="${NERVEFORGE_VERSION}" \
+      org.opencontainers.image.revision="${NERVEFORGE_REVISION}" \
+      org.opencontainers.image.created="${NERVEFORGE_CREATED}" \
+      org.opencontainers.image.base.name="docker.io/library/python:3.12-slim" \
+      com.github.foursecondfivefour.nerveforge.tunnel-default="none" \
+      com.github.foursecondfivefour.nerveforge.audit="commands are hashed into /data/uzhas.jsonl; see SECURITY.md"
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -90,9 +107,15 @@ USER nerveforge
 # answer nothing. The admin listener on 8767 stays on loopback on purpose and is
 # reached through the panel's own proxy, not through a published port.
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD python -c "import urllib.request,sys; \
-sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8766/api/health', timeout=3).status == 200 else 1)"
+# The probe checks meaning, not reachability: a 200 from a bridge whose panel
+# directory is missing or whose token never loaded would otherwise look healthy
+# while the operator sees an empty page. `ok` in the body is false in exactly
+# those cases, and it is cheap — four stat/access calls, no token, no state walk.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD python -c "import json,sys,urllib.request; \
+r = urllib.request.urlopen('http://127.0.0.1:8766/api/health', timeout=4); \
+d = json.load(r); \
+sys.exit(0 if r.status == 200 and d.get('ok') is True else 1)"
 
 # --tunnel none by default: a container that silently opens a public tunnel on
 # start is a surprise, and this product has enough of those behind it already.

@@ -2,6 +2,42 @@
 
 **English** · [Русский](docs/ru/CHANGELOG.md)
 
+## 8.10.0
+
+The container probe asked whether the process answered, not whether it was
+useful. `GET /api/health` returned `{"ok": true}` for a bridge whose panel
+directory was missing — the exact failure 8.9.0 fixed — so a container could sit
+there reporting healthy while the operator saw an empty page.
+
+### The probe now checks meaning
+
+```json
+{"ok": true, "service": "nerveforge", "version": "8.10.0",
+ "checks": {"panel": true, "data_dir": true, "data_writable": true,
+            "token_loaded": true},
+ "uptime_seconds": 42.1, "full_access_armed": false}
+```
+
+`ok` is the conjunction of `checks`, and the image's healthcheck reads `ok`
+rather than the status code. The four conditions are the ones that make the
+bridge useful: a panel to serve, a data directory, a directory that can be
+written to, and a token that loaded.
+
+The answer stays public, so it carries booleans and file names only — never the
+token, never the passphrase, never an absolute path. `uptime_seconds` is
+monotonic: a container clock can jump, and an uptime that goes backwards reads
+worse than none.
+
+### The image is auditable without being run
+
+`docker inspect` now answers what a platform or an auditor needs: the full
+`org.opencontainers.image.*` set (title, description, version, revision, created,
+source, url, documentation, licenses, vendor, base name), plus two
+project-specific labels saying that the default tunnel is `none` and that
+commands are hashed into `/data/uzhas.jsonl`. CI passes version, revision and
+build time as build args and fails if the labels are empty — a declared label
+with no value is worse than no label, because an audit tool will trust it.
+
 ## 8.9.0
 
 The second step of arming full access was published. `GET /api/agent-prompt`
