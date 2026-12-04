@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import paths
 from . import platform_support as host
+from .core.atomic import replace as replace_file
 from .core.command import CommandError, check_command, check_timeout
 from .core.console import CHILD_IO
 from .core.process import terminate_process_tree
@@ -175,7 +176,7 @@ def write_file(raw: str, content: str) -> dict:
             f.flush()
             os.fsync(f.fileno())
         paths.secure_chmod(Path(tmp), 0o600)
-        os.replace(tmp, path)
+        replace_file(tmp, path)
     finally:
         try:
             os.unlink(tmp)

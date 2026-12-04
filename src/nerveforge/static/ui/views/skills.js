@@ -7,7 +7,7 @@
  * button offered is the one that can actually fix it — a verified download
  * from the tool's own releases.
  */
-import { el, fill, setText, setAttr, touches } from '../core/dom.js';
+import { el, fill, safeUrl, setText, setAttr, touches } from '../core/dom.js';
 
 const STATE_ORDER = ['ready', 'partial', 'blocked'];
 
@@ -122,7 +122,10 @@ export function createSkills({ store, i18n, controller, toast }) {
     }
     setAttr(bodyPanel, 'hidden', null);
     setText(bodyTitle, open.title);
-    setText(bodyText, open.body || open.summary);
+    // The fetched document wins over the list row, which a reload of the list
+    // replaces with one that has no body.
+    const fetched = state.skillsBody && state.skillsBody.id === open.id ? state.skillsBody.body : '';
+    setText(bodyText, fetched || open.body || open.summary);
   }
 
   function paintTools() {
@@ -235,6 +238,7 @@ export function createSkills({ store, i18n, controller, toast }) {
       ];
       if (check && check.reason) children.push(el('p', { cls: 'meta', text: check.reason }));
       if (row.edited) children.push(el('p', { cls: 'meta', text: t('skills.dlBackup') }));
+      if (row.shadowed) children.push(el('p', { cls: 'meta', text: t('skills.dlShadowed') }));
 
       const actions = [];
       const checkButton = el('button', {
@@ -281,6 +285,8 @@ export function createSkills({ store, i18n, controller, toast }) {
         text: t('skills.dlRemove'),
       });
       removeButton.addEventListener('click', async () => {
+        // The file is deleted, not hidden; MCP removal already asked first.
+        if (!window.confirm(t('skills.dlRemoveConfirm', { name: row.id }))) return;
         removeButton.disabled = true;
         try {
           await controller.skillRemove(row.id);
@@ -296,7 +302,7 @@ export function createSkills({ store, i18n, controller, toast }) {
       actions.push(removeButton);
       if (row.repository) {
         actions.push(el('a', {
-          cls: 'link', attrs: { href: `https://github.com/${row.repository}`,
+          cls: 'link', attrs: { href: safeUrl(`https://github.com/${row.repository}`),
             target: '_blank', rel: 'noreferrer' }, text: t('skills.findOpen'),
         }));
       }
@@ -347,8 +353,11 @@ export function createSkills({ store, i18n, controller, toast }) {
       if (row.refused) {
         children.push(el('p', { cls: 'meta', text: row.refused }));
       }
+      if (row.shipped) {
+        children.push(el('p', { cls: 'meta', text: t('skills.findShipped', { name: row.name }) }));
+      }
       const actions = [];
-      if (!row.refused && row.score > 0) {
+      if (!row.refused && !row.shipped && row.score > 0) {
         const button = el('button', {
           cls: 'btn', attrs: { type: 'button' }, dataset: { size: 'sm', variant: 'secondary' },
           text: row.installed ? t('skills.findReinstall') : t('skills.findInstall'),
@@ -364,7 +373,7 @@ export function createSkills({ store, i18n, controller, toast }) {
             paintFind();
           } catch (error) {
             toast(error.message, 'error');
-            setText(button, t('skills.findInstall'));
+            setText(button, row.installed ? t('skills.findReinstall') : t('skills.findInstall'));
             button.disabled = false;
           }
         });
@@ -372,7 +381,7 @@ export function createSkills({ store, i18n, controller, toast }) {
       }
       if (row.repository) {
         actions.push(el('a', {
-          cls: 'link', attrs: { href: `https://github.com/${row.repository}`, target: '_blank',
+          cls: 'link', attrs: { href: safeUrl(`https://github.com/${row.repository}`), target: '_blank',
             rel: 'noreferrer' }, text: t('skills.findOpen'),
         }));
       }

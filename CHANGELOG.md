@@ -230,6 +230,148 @@ test in `tests/test_review_*.py`.
   `--build-arg NERVEFORGE_UID` works (the ARG was spelled `NERVEForge_UID`). CI
   now parses `setup_windows.ps1` with both PowerShell editions.
 
+- **Review follow-up — runtime.** A command whose background child left the
+  process group (`setsid`, `nohup … &`) no longer turns a timeout or a disarm
+  into "could not run the command" with the output lost. `ensure_admin` probes
+  the root helper itself (new `ping` action) instead of `sudo -n /usr/bin/true`,
+  so a sudoers rule for the helper alone works. Windows listeners use
+  `SO_EXCLUSIVEADDRUSE` instead of `SO_REUSEADDR`, which let a second process
+  share 8766. `NERVEFORGE_PORT` is honoured and a bad port is a clear message,
+  not an import-time traceback. The token, the passphrase, `config-monitor.json`
+  and the tunnel request/error files are written through unique 0600 temp files
+  (concurrent writers used to collide on one fixed `.tmp`); the upload budget
+  follows its module setting like the other limits.
+
+- **Review follow-up — MCP.** `--serve --http` refused every standard
+  2025-06-18 / 2025-11-25 client with `400 HeaderMismatch`: those revisions
+  require the `MCP-Protocol-Version` header and have no `_meta` to match it, so
+  only the modern revision is now held to that check (this project's own legacy
+  client failed against its own server). A stdio server's `stderr_tail` kept
+  the first 200 lines and never showed the error that came later; it is now the
+  newest 200, appended under the lock. An error result with an image is
+  reported as truncated; the stdio server reads bytes and writes UTF-8, so a
+  non-UTF-8 line or a cp1252 console no longer ends it.
+
+- **Review follow-up — tools and skills.** The panel's jadx install copied only
+  the `bin/jadx` launcher out of the zip, without `lib/*.jar`, so it could never
+  start (on Windows it installed the POSIX script). Tools that are a launcher
+  plus files (jadx everywhere, radare2 on Windows with its DLLs) are now
+  unpacked whole into `tools/<id>/` — regular files only, `..`, absolute names
+  and links refused, 1 GiB cap — and a reinstall swaps the folder. A pip tool
+  installs without `--user` inside a virtualenv (where pip refuses it: the
+  Ansible deployment), reports the real site directory and is visible without a
+  restart. Skill files are written through unique temp names, `SOURCE` too and
+  0600, and `remove` clears the temp files a failed write left behind.
+
+- **Review follow-up — downloader and installer.** Every download failure said
+  "cloudflared", including a jadx checksum error; messages now name the
+  repository. `services.system` no longer imports from `http.routes`
+  (`public_kinds` lives in `core.upload`), and `limit_human` no longer prints
+  "0 GiB" for a limit under a gibibyte. The installer's start step works from a
+  checkout without `run.py` (it now puts `src` on `PYTHONPATH`); running as
+  administrator is a warning without a misleading `"fatal": true` in the JSON
+  report; the tunnel step reports the installed version; one `make_executable`
+  that keeps the file's mode.
+
+- **Review follow-up — container.** The compose file published
+  `127.0.0.1:8767:8767`, but the bridge binds the bootstrap listener to the
+  container's own loopback, which no port mapping reaches, and the Dockerfile
+  promised a panel proxy that does not exist. The mapping is gone and the
+  Dockerfile, compose file and DEPLOY guide say how to get the token in a
+  container (the banner in `docker compose logs`, or `/data/config/token`, pasted
+  in Settings). The loopback bind stays: the `Origin` check stops browsers, not
+  other containers on the network.
+
+- **Review follow-up — Windows.** Concurrent writers of the token or the
+  config-monitor state could crash on Windows: `MoveFileEx` answers "access
+  denied" while another writer is replacing the same file, where POSIX `rename`
+  simply wins. `core.atomic.replace` retries that short window on Windows only,
+  and secret, atomic and workspace writes use it. Three older tests assumed
+  POSIX (`SO_REUSEADDR` on the bridge socket, jadx's single-file launcher) and
+  are now platform-aware.
+
+- **Review follow-up — release tag and asset fallback.** `nf_version`, the tag
+  Ansible's source mode clones, stayed at `v8.12.0` after the bump to 8.12.1
+  because `scripts/bump_version.py` neither bumped nor checked it; it now does
+  both for the role defaults, the inventory example and DEPLOY.md (a `v8.12.1`
+  release tag must exist before a source-mode deploy of this version). The
+  tool-download fallback compared only the project name and the last
+  extension, so `radare2-…-macos-x86_64.tar.gz` could stand in for the wanted
+  Android tarball; it now requires the platform words and the full extension to
+  agree and ignores only the version.
+
+- **Web panel review — backend.** The panel page carried `connect-src 'self'`,
+  and a browser enforces the *page's* policy, so every call to the loopback
+  admin listener (token bootstrap, passphrase, YOLO, full-access window) was
+  refused before it was sent; a page served to a loopback client now lists
+  `http://127.0.0.1:8767` and `http://localhost:8767`, a page served through a
+  tunnel keeps the strict policy. A failed tunnel switch left its notice for ten
+  minutes, so it showed under a working tunnel and a retry failed on its first
+  poll with the old message; a new request and a successful switch now clear
+  it. With `--keep-funnel` a request to stop was dropped silently and the panel
+  waited out its timeout; the refusal is now reported. In the MCP catalog a
+  non-numeric star count broke the whole search and a `javascript:` repository
+  became a link; both are now neutralised.
+
+- **Web panel review — frontend.** "Forget token" dropped the token before
+  disarming, so full access and YOLO stayed on; they are now turned off first.
+  `unlocked` stuck after the window expired; it now follows the server (armed
+  or YOLO). A save left the editor's reference copy at the old text. Boolean
+  attributes went through `el()` as strings (`spellcheck: 'false'` turned it
+  on). The passphrase was compared stricter than the server does, a saved token
+  skipped the bootstrap so a rotated token or the phrase never arrived, and a
+  `localStorage` that throws stopped the boot. Each poll repainted every view
+  even when nothing changed. Registry links go through `safeUrl`, the console
+  keeps at most 2000 output blocks, deleting a downloaded skill asks first, the
+  sandbox run button can no longer be re-enabled mid-run by a poll, and the
+  store declares every key the views read. Logic tests run the real modules in
+  node (`tests/panel_harness.mjs`).
+
+- **MCP store review.** The mutation gate missed the common write verbs
+  (`update_issue`, `edit_file`, `move_file`, `merge_pull_request`,
+  `push_files`, `add-…`), so they ran without the operator's confirmation; the
+  list now covers them. Offline, every read of `/api/mcp` retried the
+  always-on documentation server and paid a full connect timeout; a failure is
+  now left alone for 60 s (an explicit connect still tries). One slow launch
+  held the service lock, so the MCP screen and every other connect hung behind
+  it; launches are now serialised per server. A catalogue placeholder
+  (`TOKEN=""`) overrode the token exported in the shell. Adding a catalogue
+  entry twice replaced it and the values typed into it since (now a 409, and
+  the panel shows it as added). Deleting a preset that was only connected
+  stopped it and then answered 404. A package preset could not be stored
+  through `POST /api/mcp/config`, and a blocked package hid a usable remote of
+  the same registry entry. In the panel, a disabled or unreachable server's
+  409 was offered as "this tool changes state — run anyway?", delete and
+  rollback left the dead session's tools open, and a schema property that is
+  not an object broke the argument skeleton.
+
+- **Skills store review.** A downloaded skill with the name of a shipped one
+  was written, reported as installed, never shown and could not be removed; it
+  is now refused, the finder says why, and a leftover folder is marked and
+  removable. A reinstall from the finder replaced a hand-edited `SKILL.md`
+  with no copy; the old file is kept as `SKILL.md.bak`. In the panel the
+  finder kept offering "Install" after an install, and a removal left its
+  check result, the open document and "Reinstall" behind.
+
+- **Refused uploads on Windows.** A public upload refused by its name or size
+  was answered before its body was read, and Windows turns a close with unread
+  data into a reset: the client saw "connection reset" instead of the 400 and
+  its reason (and the Windows CI job failed on it intermittently). A body of up
+  to 64 KiB is now read before the refusal; a large declared body still is not.
+
+- **MCP store search.** The registry matches a substring of the server *name*
+  only, and names look like `io.github.<owner>/<repo>`: a search for "github"
+  matched nearly every entry, two words matched nothing, descriptions were
+  never looked at, and the panel listed the first twenty alphabetically
+  because the ranking had no notion of relevance. `catalog.find` now asks for
+  each subject word separately (as written and as the start of the short name,
+  following a second page for broad words), merges the answers and ranks them
+  by where the words occur — short name, title, owner, description — with a
+  hit in the hosting prefix counting for nothing. Stop words ("mcp server
+  for…") are dropped, common Russian subjects are translated ("файлы" →
+  filesystem), off-topic entries are left out instead of padding the list,
+  and one failed request no longer empties the answer.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

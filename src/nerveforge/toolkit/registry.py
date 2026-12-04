@@ -706,7 +706,11 @@ def preset_for(server_id: str) -> dict | None:
     preset = PRESETS_BY_ID.get(server_id)
     return None if preset is None else {
         "id": preset.id, "title": preset.title, "transport": preset.transport,
-        "kind": preset.kind, "summary": preset.summary, "command": list(preset.command),
+        "kind": preset.kind, "summary": preset.summary,
+        # A package preset (serena) has no argv of its own; an empty one made
+        # `POST /api/mcp/config {"preset": ...}` fail with "command must be a
+        # non-empty list" for a preset the panel connects without trouble.
+        "command": list(preset.command) or list(_package_argv(preset)),
         "url": preset.url, "requires": list(preset.requires),
         "mutating": preset.mutating, "homepage": preset.homepage,
         "extra_env": dict(preset.extra_env),

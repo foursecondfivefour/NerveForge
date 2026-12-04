@@ -6,7 +6,9 @@ string, and a start is a call into the tunnel CLI that is replaced in tests.
 """
 from __future__ import annotations
 
+import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -62,9 +64,15 @@ def write_launcher(target: Path, root: Path, python: str) -> Path:
 
 
 def make_executable(path: Path) -> None:
+    """chmod +x, keeping the rest of the mode; nothing to do on Windows.
+
+    The one implementation: `actions` had its own copy that added the bits,
+    while this one forced 0755 over whatever the file had.
+    """
     if sys.platform.startswith("win"):
         return
-    path.chmod(0o755)
+    mode = path.stat().st_mode
+    path.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
 def command_targets() -> Path | None:
@@ -187,9 +195,17 @@ def start_bridge(ctx, step):
     """
     root = ctx.root
     entry = root / "run.py"
-    argv = [ctx.python().executable, str(entry if entry.is_file() else root / "src")]
-    if not entry.is_file():
+    env = None
+    if entry.is_file():
+        argv = [ctx.python().executable, str(entry)]
+    else:
+        # `-m nerveforge` from a checkout needs `src` on the path; without it
+        # the start step failed with "No module named nerveforge" unless the
+        # package happened to be pip-installed as well.
         argv = [ctx.python().executable, "-m", "nerveforge"]
+        env = dict(os.environ)
+        env["PYTHONPATH"] = os.pathsep.join(
+            filter(None, (str(root / "src"), env.get("PYTHONPATH", ""))))
     tunnel = str(ctx.answer("tunnel", "auto"))
     if tunnel and tunnel != "auto":
         argv += ["--tunnel", tunnel]
@@ -198,7 +214,7 @@ def start_bridge(ctx, step):
         argv += ["--port", str(port)]
     ctx.say(f"$ {' '.join(argv)}")
     try:
-        done = subprocess.run(argv, cwd=str(root), check=False)   # noqa: S603
+        done = subprocess.run(argv, cwd=str(root), env=env, check=False)   # noqa: S603
     except KeyboardInterrupt:
         return step.done("stopped by Ctrl+C")
     except OSError as exc:

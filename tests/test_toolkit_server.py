@@ -1,6 +1,7 @@
 """NerveForge as an MCP server, and the tool installer's edge cases."""
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -252,14 +253,16 @@ class InstallerTests(unittest.TestCase):
         return mock.patch.object(tunnel_install.urllib.request, "urlopen",
                                  return_value=Response(blob))
 
-    def test_a_zip_with_a_directory_is_unpacked_by_basename(self):
+    @mock.patch.object(tools, "_host_system", return_value="linux")  # jadx's launcher differs on Windows
+    def test_a_zip_with_a_directory_is_unpacked_by_basename(self, _host):
         blob = make_zip({"jadx-1.0/bin/jadx": b"#!sh", "jadx-1.0/lib/a.jar": b"PK"})
         with self.download(blob):
             report = installer.install(tools.BY_ID["jadx"], repo_release=self.release("jadx-1.0.zip", blob))
         self.assertEqual(Path(report["path"]).read_bytes(), b"#!sh")
         self.assertEqual(report["id"], "jadx")
 
-    def test_a_zip_falls_back_to_the_spec_id(self):
+    @mock.patch.object(tools, "_host_system", return_value="linux")  # jadx's launcher differs on Windows
+    def test_a_zip_falls_back_to_the_spec_id(self, _host):
         blob = make_zip({"bin/jadx.bat": b"x", "bin/jadx": b"right"})
         with self.download(blob):
             report = installer.install(tools.BY_ID["jadx"], repo_release=self.release("jadx-1.0.zip", blob))
@@ -354,7 +357,9 @@ class InstallerTests(unittest.TestCase):
 
     def test_binary_name_uses_the_archive_member_when_given(self):
         self.assertEqual(installer.binary_name(tools.BY_ID["radare2"]), "radare2.exe")
-        self.assertEqual(installer.binary_name(tools.BY_ID["jadx"]), "jadx")
+        self.assertEqual(installer.binary_name(tools.BY_ID["adb"]), "adb")
+        self.assertEqual(installer.binary_name(tools.BY_ID["jadx"]),
+                         "jadx.exe" if os.name == "nt" else "jadx")
 
     def test_status_attaches_a_plan_to_every_row(self):
         with mock.patch.object(tools, "_host_system", return_value="linux"):

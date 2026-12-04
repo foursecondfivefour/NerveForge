@@ -17,10 +17,30 @@ from __future__ import annotations
 import os
 import stat
 import tempfile
+import time
 from pathlib import Path
 
 #: Prefix for the temporary files. Shared so a leftover is recognisable.
 TEMP_PREFIX = ".nerveforge-"
+
+
+def replace(source, target, *, attempts: int = 50) -> None:
+    """``os.replace`` that survives a concurrent writer on Windows.
+
+    POSIX ``rename`` is atomic however many writers race. Windows'
+    ``MoveFileEx`` instead fails with "access denied" while another process or
+    thread is replacing or reading the same target, so two writers of the token
+    (the bridge and the tunnel CLI) could make one of them crash. The window is
+    milliseconds wide; a short retry closes it.
+    """
+    for attempt in range(attempts):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if os.name != "nt" or attempt == attempts - 1:
+                raise
+            time.sleep(0.01 * (attempt + 1) if attempt < 10 else 0.1)
 
 
 def _default_mode(target: Path) -> int:
@@ -55,7 +75,7 @@ def atomic_write(target: Path, data: bytes, *, mode: int | None = None,
         os.chmod(tmp, mode)
         # The rename is what makes the change visible; everything above is
         # invisible to a reader of ``target``.
-        os.replace(tmp, target)
+        replace(tmp, target)
     finally:
         try:
             os.unlink(tmp)
@@ -85,7 +105,7 @@ def atomic_write_text(target: Path, text: str, *, encoding: str = "utf-8",
             handle.flush()
             os.fsync(handle.fileno())
         os.chmod(tmp, mode)
-        os.replace(tmp, target)
+        replace(tmp, target)
     finally:
         try:
             os.unlink(tmp)
@@ -93,4 +113,4 @@ def atomic_write_text(target: Path, text: str, *, encoding: str = "utf-8",
             pass
 
 
-__all__ = ["atomic_write", "atomic_write_text", "TEMP_PREFIX"]
+__all__ = ["atomic_write", "atomic_write_text", "replace", "TEMP_PREFIX"]

@@ -6,6 +6,11 @@
  */
 import { el, fill, field, setText, setAttr } from '../core/dom.js';
 
+/* Output blocks (one per append) kept on screen. Every command's output was appended for the life of
+ * the tab, and one verbose build (the output limit is tens of megabytes) left
+ * the page slow for everything after it. */
+const MAX_BLOCKS = 2000;
+
 const SUGGESTIONS = {
   windows: ['Get-Location', 'Get-ChildItem', 'git status', 'tailscale status', 'systeminfo', 'ipconfig /all'],
   android: ['pwd', 'ls -la', 'termux-battery-status', 'getprop ro.build.version.release', 'uname -a', 'df -h'],
@@ -46,6 +51,7 @@ export function createConsole({ store, i18n, controller, toast }) {
     const atBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
     if (clearBtn) clearBtn.disabled = false;
     output.appendChild(el('span', { cls: kind, text: text.endsWith('\n') ? text : text + '\n' }));
+    while (output.childElementCount > MAX_BLOCKS) output.firstElementChild.remove();
     if (atBottom) output.scrollTop = output.scrollHeight;
   }
 

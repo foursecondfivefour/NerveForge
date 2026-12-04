@@ -149,6 +149,33 @@ KINDS: dict[str, UploadKind] = {
 }
 
 
+#: Where each streaming class lands inside the workspace; text goes to the root.
+CLASS_DIRS = {"media": "inbox/media", "document": "inbox/docs", "archive": "inbox/archive"}
+
+
+def _human(size: int) -> str:
+    for unit, scale in (("GiB", 1024 ** 3), ("MiB", 1024 ** 2), ("KiB", 1024)):
+        if size >= scale:
+            value = size / scale
+            return f"{value:g} {unit}" if value == int(value) else f"{value:.1f} {unit}"
+    return f"{size} B"
+
+
+def public_kinds() -> dict:
+    """Class summary for ``/api/quick`` and the docs.
+
+    Here rather than in the HTTP route module: `services.system` needs it, and
+    a service importing from `http.routes` had the layers the wrong way round.
+    """
+    return {
+        name: {"suffixes": sorted(kind.suffixes), "limit_bytes": kind.limit,
+               # `// 1024**3` printed "0 GiB" for any limit under a gibibyte.
+               "limit_human": _human(kind.limit),
+               "store": CLASS_DIRS.get(name, "") or "."}
+        for name, kind in KINDS.items()
+    }
+
+
 @dataclass
 class ReceivedFile:
     """What was written, and enough to verify it later."""

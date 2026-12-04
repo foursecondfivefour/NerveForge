@@ -30,6 +30,7 @@ import urllib.request
 from pathlib import Path
 
 from .. import paths
+from ..core.atomic import TEMP_PREFIX, atomic_write, atomic_write_text
 from . import skillrank
 
 API = "https://api.github.com"
@@ -560,6 +561,12 @@ def install(candidate: skillrank.Candidate, text: str) -> dict:
 
     if not skillcatalog.name_is_valid(name):
         raise SkillSourceError(f"{name!r} is not a valid skill name")
+    if name in skillcatalog.BY_ID:
+        # The catalogue never lets a download shadow a shipped skill, so such a
+        # file was written, reported as installed, and then never shown — nor
+        # removable, because removal refused shipped names.
+        raise SkillSourceError(f"{name} is a skill that ships with NerveForge; "
+                               "a download cannot replace it")
     clean, why = check_document(text, expected_name=name)
     if why:
         raise SkillSourceError(f"refusing to install {candidate.repository}: {why}")
@@ -567,25 +574,31 @@ def install(candidate: skillrank.Candidate, text: str) -> dict:
     target_dir = skills_dir() / name
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / "SKILL.md"
-    staged = target_dir / ".SKILL.md.tmp"
-    staged.write_bytes(clean.encode("utf-8"))
-    os.replace(staged, target)
-    try:
-        paths.secure_chmod(target, 0o600)
-    except (OSError, AttributeError):     # pragma: no cover - platform dependent
-        pass
-    (target_dir / "SOURCE").write_text(
-        f"{candidate.repository}\n{candidate.path}\n"
-        f"stars={candidate.repo_stars}\n"
-        f"author_stars={candidate.author_stars}\n"
-        f"pushed_at={candidate.pushed_at}\n"
-        f"score={skillrank.score(candidate)}\n", encoding="utf-8")
+    # A reinstall from the finder replaced the file with no copy, although
+    # this docstring promised one: a hand-edited procedure was simply lost.
+    # (`update` moves the file aside itself, so then there is nothing here.)
+    if target.is_file():
+        previous = target.read_bytes()
+        if previous != clean.encode("utf-8"):
+            atomic_write(target_dir / "SKILL.md.bak", previous, mode=0o600)
+    # Unique temp names (core.atomic): the fixed `.SKILL.md.tmp` was left
+    # behind by a failed write, and two installs of one skill raced on it.
+    # SOURCE goes the same way, so a crash cannot leave half an origin record.
+    atomic_write(target, clean.encode("utf-8"), mode=0o600)
+    atomic_write_text(target_dir / "SOURCE",
+                      f"{candidate.repository}\n{candidate.path}\n"
+                      f"stars={candidate.repo_stars}\n"
+                      f"author_stars={candidate.author_stars}\n"
+                      f"pushed_at={candidate.pushed_at}\n"
+                      f"score={skillrank.score(candidate)}\n", mode=0o600)
     return {"id": name, "path": str(target), "repository": candidate.repository,
             "source_path": candidate.path, "score": skillrank.score(candidate)}
 
 
 def installed() -> list[dict]:
     """Skills downloaded here, with the origin recorded at install time."""
+    from . import skillcatalog
+
     root = skills_dir()
     rows = []
     if not root.is_dir():
@@ -596,6 +609,8 @@ def installed() -> list[dict]:
             continue
         origin = _read_origin(folder)
         rows.append({"id": folder.name, "path": str(file),
+                     # Hidden behind the shipped skill of the same name.
+                     "shadowed": folder.name in skillcatalog.BY_ID,
                      "repository": origin.get("repository", ""),
                      "source_path": origin.get("path", ""),
                      "stars": origin.get("stars", ""),
@@ -612,16 +627,21 @@ def remove(name: str) -> bool:
 
     # The route takes the last path segment as-is; on Windows a segment made of
     # `..` and backslashes is several path components, and this deletes by name.
-    if name in skillcatalog.BY_ID or not skillcatalog.name_is_valid(name):
+    # A shipped name is allowed: this only ever touches the data directory, and
+    # a folder there with a shipped name is a leftover nothing else can remove.
+    if not skillcatalog.name_is_valid(name):
         return False
     folder = skills_dir() / name
     file = folder / "SKILL.md"
     if not file.is_file():
         return False
     file.unlink()
-    for extra in ("SOURCE", "SKILL.md.bak"):
-        leftover = folder / extra
-        if leftover.is_file():
+    for leftover in folder.iterdir():
+        # Ours only: the origin record, the backup, and temp files a failed
+        # write left (the old fixed `.SKILL.md.tmp`, `core.atomic`'s prefix).
+        # Anything else was put there by someone else and keeps the folder.
+        if leftover.is_file() and (leftover.name in ("SOURCE", "SKILL.md.bak", ".SKILL.md.tmp")
+                                   or leftover.name.startswith(TEMP_PREFIX)):
             leftover.unlink()
     try:
         folder.rmdir()

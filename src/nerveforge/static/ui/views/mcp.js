@@ -7,7 +7,7 @@
  * tool list appear, and only the tools whose names look like reads are one
  * click — the rest ask first.
  */
-import { el, fill, setText, setAttr, touches } from '../core/dom.js';
+import { el, fill, setText, setAttr, touches, safeUrl } from '../core/dom.js';
 
 const BLOCKER = {
   server: 'mcp.blocker.server',
@@ -147,9 +147,9 @@ export function createMcp({ store, i18n, controller, toast }) {
         });
         actions.push(connect);
       }
-      if (preset.homepage) {
-        actions.push(el('a', { cls: 'link', attrs: { href: preset.homepage, target: '_blank', rel: 'noreferrer' },
-          text: t('mcp.setup') }));
+      if (safeUrl(preset.homepage)) {
+        actions.push(el('a', { cls: 'link', attrs: { href: safeUrl(preset.homepage), target: '_blank',
+          rel: 'noreferrer' }, text: t('mcp.setup') }));
       }
       if (isConfigured) {
         // Two operations that always exist together: take it out, or put back
@@ -269,7 +269,9 @@ export function createMcp({ store, i18n, controller, toast }) {
   function skeleton(schema) {
     const props = schema.properties || {};
     const sample = {};
-    for (const [name, spec] of Object.entries(props)) {
+    for (const [name, raw] of Object.entries(props)) {
+      // A schema is a stranger's document: `true` and `null` are both seen.
+      const spec = raw && typeof raw === 'object' ? raw : {};
       const type = Array.isArray(spec.type) ? spec.type[0] : spec.type;
       if (spec.default !== undefined) sample[name] = spec.default;
       else if (type === 'number' || type === 'integer') sample[name] = 0;
@@ -325,8 +327,11 @@ export function createMcp({ store, i18n, controller, toast }) {
       copyOut(result.text || '');
     } catch (error) {
       /* A gated tool answers 409; the operator gets one confirmation, and the
-       * retry carries allow_mutating. That is the whole approval UI. */
-      if (error.status === 409 || /changes state|mutat/i.test(error.message)) {
+       * retry carries allow_mutating. That is the whole approval UI. The
+       * status alone is not enough: a server that is disabled or cannot be
+       * reached is a 409 too, and it used to be offered as "this tool changes
+       * state — run it anyway?", with a retry that could only fail again. */
+      if (error.status === 409 && /changes state/i.test(error.message)) {
         if (!window.confirm(t('mcp.confirmMutating', { tool: state.mcpTool }))) {
           copyOut(t('mcp.cancelled'));
           return;
@@ -375,6 +380,7 @@ export function createMcp({ store, i18n, controller, toast }) {
       return;
     }
     setText(catalogueStatus, t('mcp.catalogueCount', { n: rows.length }));
+    const stored = configuredIds();
     for (const row of rows) {
       const badge = row.startable ? t('mcp.catalogueStartable') : t('mcp.catalogueBlocked');
       const children = [
@@ -391,7 +397,11 @@ export function createMcp({ store, i18n, controller, toast }) {
         children.push(el('p', { cls: 'meta', text: row.blocked_by }));
       }
       const actions = [];
-      if (row.startable) {
+      if (row.startable && stored.has(row.name)) {
+        // Already in the list: a second add would replace the stored entry and
+        // the values typed into it since, so it is not offered.
+        actions.push(el('span', { cls: 'tag', text: t('mcp.catalogueAddedShort') }));
+      } else if (row.startable) {
         const add = el('button', {
           cls: 'btn', attrs: { type: 'button' }, dataset: { size: 'sm', variant: 'secondary' },
           text: t('mcp.catalogueAdd'),
@@ -411,9 +421,10 @@ export function createMcp({ store, i18n, controller, toast }) {
         });
         actions.push(add);
       }
-      if (row.repository) {
-        actions.push(el('a', { cls: 'link', attrs: { href: row.repository, target: '_blank', rel: 'noreferrer' },
-          text: t('mcp.setup') }));
+      // The registry is anyone's to publish to: only a web address is a link.
+      if (safeUrl(row.repository)) {
+        actions.push(el('a', { cls: 'link', attrs: { href: safeUrl(row.repository), target: '_blank',
+          rel: 'noreferrer' }, text: t('mcp.setup') }));
       }
       if (actions.length) children.push(el('div', { cls: 'actions', children: actions }));
       catalogueRows.appendChild(el('article', { cls: 'card', dataset: { ready: row.startable ? 'true' : 'false' },
@@ -453,7 +464,7 @@ export function createMcp({ store, i18n, controller, toast }) {
    * invited the second click that then failed. */
   function paintAll(state, changed = null) {
     if (touches(changed, ['mcp', 'mcpPresets', 'mcpHealth'])) paintPresets();
-    if (touches(changed, ['mcpCatalogue', 'mcpCatalogueError'])) paintCatalogue();
+    if (touches(changed, ['mcp', 'mcpCatalogue', 'mcpCatalogueError'])) paintCatalogue();
     if (touches(changed, ['mcp', 'mcpOpen', 'mcpTools', 'mcpTool'])) paintSessions();
     if (touches(changed, ['mcpTool', 'mcpToolSchema'])) paintToolForm();
   }

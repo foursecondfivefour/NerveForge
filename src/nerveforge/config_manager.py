@@ -210,9 +210,25 @@ def ensure_admin() -> None:
     sudo = shutil.which('sudo')
     if not helper.is_file() or not sudo:
         raise ConfigError('Не установлен ограниченный root-helper. Запустите python3 scripts/install_system_helper.py один раз.')
-    p = subprocess.run([sudo, '-n', '/usr/bin/true'], capture_output=True, timeout=5)
-    if p.returncode:
-        raise ConfigError('sudo -n без пароля недоступен для этого действия')
+    # Probe the command that will really run. `sudo -n /usr/bin/true` failed
+    # under the natural narrow rule (NOPASSWD for the helper only), and passed
+    # for a rule that allows `true` but not the helper. Any JSON answer means
+    # sudo ran the helper as root: an older helper without `ping` says
+    # "unsupported action", which still proves that.
+    try:
+        p = subprocess.run([sudo, '-n', '/usr/bin/python3', str(helper)],
+                           input=json.dumps({'action': 'ping'}), capture_output=True,
+                           timeout=10, **CHILD_IO)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise ConfigError(f'sudo -n без пароля недоступен для этого действия: {e}') from e
+    try:
+        answer = json.loads(p.stdout or '')
+    except ValueError:
+        answer = None
+    if not isinstance(answer, dict):
+        reason = (p.stderr or '').strip()[-300:]
+        raise ConfigError('sudo -n без пароля недоступен для этого действия'
+                          + (f': {reason}' if reason else ''))
 
 
 def _admin_helper(payload: dict) -> dict:

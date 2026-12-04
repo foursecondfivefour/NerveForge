@@ -100,6 +100,11 @@ def main() -> int:
         raise SystemExit('request too large')
     req = json.loads(raw.decode('utf-8'))
     action = req.get('action')
+    if action == 'ping':
+        # `ensure_admin` asks for this: it proves that sudo runs exactly this
+        # helper without a password, which a probe of another command cannot.
+        print(json.dumps({'ok': True, 'pong': True}))
+        return 0
     if action == 'write':
         path, _ = safe_system_path(str(req.get('path', '')))
         content = req.get('content')

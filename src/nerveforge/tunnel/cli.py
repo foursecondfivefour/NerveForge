@@ -21,14 +21,15 @@ from pathlib import Path
 from .. import paths
 from .._version import __version__
 from ..core.console import CHILD_IO, child_env, configure_console
+from ..core.netserver import port_from_env
 from ..core.process import process_options, terminate_all
 from ..services.phrase import PhraseStore
-from .commands import read_request, record_error_file
+from .commands import clear_error_file, read_request, record_error_file
 from .manager import MODES, TunnelManager, choose_mode
 from .providers import CloudflaredProvider, ProviderError, TailscaleProvider
 
 ROOT = Path(__file__).resolve().parents[2]
-PORT = int(os.environ.get("MINT_BRIDGE_PORT", "8766"))
+PORT = port_from_env()
 PHRASE_PATH = "/api/full-access/passphrase"
 
 EXIT_OK = 0
@@ -137,7 +138,9 @@ class Lifecycle:
         env["PYTHONPATH"] = os.pathsep.join(
             filter(None, (str(ROOT / "src"), env.get("PYTHONPATH", "")))
         )
-        env["MINT_BRIDGE_PORT"] = str(port)
+        # Both names: the bridge prefers NERVEFORGE_PORT, and an inherited one
+        # must not override the --port this process was given.
+        env["NERVEFORGE_PORT"] = env["MINT_BRIDGE_PORT"] = str(port)
         env["NERVEFORGE_VERBOSE_HTTP"] = "1" if verbose_http else "0"
         self.bridge = subprocess.Popen(
             [sys.executable, "-u", "-m", "nerveforge.bridge"], cwd=ROOT, env=env,
@@ -186,9 +189,15 @@ class Lifecycle:
 def poll_requests(manager: TunnelManager, port: int) -> None:
     """Apply one queued switch from ``POST /api/tunnel/config``, if any."""
     request = read_request(manager.data_dir)
-    if request is None or manager.keep_funnel and request["mode"] == "none":
+    if request is None:
         return
     mode = request["mode"]
+    if manager.keep_funnel and mode == "none":
+        # Dropped silently, the panel waited out its timeout and then said
+        # "timed out" about a refusal that had been decided at once.
+        record_error_file(manager.data_dir, "туннель запущен с --keep-funnel: "
+                                            "выключить его из панели нельзя")
+        return
     try:
         # `start` returns the URL (or None), not `(mode, url)`: unpacking it
         # raised on every switch from the panel — TypeError for "none",
@@ -196,6 +205,7 @@ def poll_requests(manager: TunnelManager, port: int) -> None:
         # changed, so the switch happened but was reported as an error and
         # the status line was never printed. The test mocked a tuple.
         url = manager.start(mode, port, cwd=ROOT)
+        clear_error_file(manager.data_dir)
         print(f"[туннель] переключён в {mode}: {url or 'локально'}", flush=True)
     except ProviderError as exc:
         manager.stop()

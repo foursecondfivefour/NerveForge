@@ -60,6 +60,14 @@ class ImageTests(unittest.TestCase):
         self.assertTrue(build_args <= declared, build_args - declared)
         self.assertNotIn("NERVEForge", dockerfile)
 
+    def test_the_bootstrap_port_is_not_published_to_nowhere(self):
+        # The admin listener binds the container's loopback; a host mapping
+        # cannot reach it, so publishing it only pretended to work.
+        self.assertIn('("127.0.0.1", LOCAL_ADMIN_PORT)', read("src/nerveforge/bridge.py"))
+        compose = read("docker/docker-compose.yml")
+        self.assertNotRegex(compose, r'(?m)^\s+- "[^"]*8767:8767"')
+        self.assertNotIn("panel's own proxy", read("docker/Dockerfile"))
+
     def test_compose_does_not_weaken_the_image_healthcheck(self):
         self.assertNotRegex(read("docker/docker-compose.yml"), r"(?m)^\s+healthcheck:")
 

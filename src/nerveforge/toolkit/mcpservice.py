@@ -27,6 +27,10 @@ from . import mcp, registry
 
 TOOL_CACHE_SECONDS = 120
 MAX_TOOL_RESULT_CHARS = 64 * 1024
+#: How long a failed always-on connection is left alone. `GET /api/mcp` opens
+#: the documentation server, and the panel reads that route on every visit and
+#: every refresh: offline, each read paid a full connect timeout again.
+ALWAYS_ON_RETRY_SECONDS = 60.0
 
 
 class McpServiceError(RuntimeError):
@@ -77,6 +81,13 @@ class McpService:
         self.data_dir = data_dir
         self.sessions: dict[str, Session] = {}
         self._lock = threading.RLock()
+        #: One gate per server id. `_lock` used to be held for the whole of a
+        #: launch — an `npx` that downloads a package takes a minute — and
+        #: `status()` needs it, so the MCP screen and every other connect hung
+        #: behind one slow server.
+        self._gates: dict[str, threading.Lock] = {}
+        #: Always-on ids whose last connect failed: `(monotonic time, error)`.
+        self._always_on_failures: dict[str, tuple[float, str]] = {}
         self.audit = audit or AuditLog(data_dir / "mcp-audit.jsonl")
 
     # -- lifecycle --------------------------------------------------------
@@ -87,6 +98,11 @@ class McpService:
         # started without it. `env` is added to the bridge's own environment;
         # replacing it would drop PATH and the server would not start at all.
         extra_env = entry.get("env") if isinstance(entry.get("env"), dict) else None
+        # An empty value is a placeholder — the catalogue writes every variable
+        # a package declares with "" so the operator can see what to fill in —
+        # and it used to *override* the bridge's environment: a token exported
+        # in the shell reached the server as an empty string.
+        extra_env = {key: value for key, value in (extra_env or {}).items() if value != ""}
         env = {**os.environ, **extra_env} if extra_env else None
         cwd = entry.get("cwd") or None
         client = mcp.make_client(entry, env=env, cwd=cwd)
@@ -107,9 +123,16 @@ class McpService:
         IDA and Ghidra routinely die with the GUI and come back on their own.
         """
         with self._lock:
-            existing = self.sessions.get(server_id)
-            if existing is not None and not force and existing.client.transport.alive:
-                return existing
+            gate = self._gates.setdefault(server_id, threading.Lock())
+        # The gate serialises connects of *this* server (two clicks must not
+        # start two children); the shared lock is only held for the dict.
+        with gate:
+            with self._lock:
+                existing = self.sessions.get(server_id)
+                if existing is not None and not force and existing.client.transport.alive:
+                    return existing
+                if existing is not None:
+                    self.sessions.pop(server_id, None)
             if existing is not None:
                 self._shutdown(existing)
                 if not force:
@@ -136,7 +159,9 @@ class McpService:
                 # Connected but mute about its tools is still a usable session;
                 # the first tools() call will retry and report the error.
                 session.last_error = str(exc)
-            self.sessions[server_id] = session
+            with self._lock:
+                self.sessions[server_id] = session
+                self._always_on_failures.pop(server_id, None)
             self.audit.write("mcp.connect", server=server_id,
                              transport=entry.get("transport"),
                              protocol=client.protocol, era=client.era,
@@ -203,10 +228,20 @@ class McpService:
             if session is not None and session.client.transport.alive:
                 results.append({"id": server_id, "ok": True, "reused": True})
                 continue
+            failed = self._always_on_failures.get(server_id)
+            if failed is not None:
+                waited = time.monotonic() - failed[0]
+                if waited < ALWAYS_ON_RETRY_SECONDS:
+                    # Reported, not retried: an explicit connect still tries.
+                    results.append({"id": server_id, "ok": False, "error": failed[1],
+                                    "retry_in": round(ALWAYS_ON_RETRY_SECONDS - waited)})
+                    continue
             try:
                 self.connect(server_id, force=session is not None)
                 results.append({"id": server_id, "ok": True, "reused": False})
             except McpServiceError as exc:
+                with self._lock:
+                    self._always_on_failures[server_id] = (time.monotonic(), str(exc))
                 results.append({"id": server_id, "ok": False, "error": str(exc)})
         return results
 
@@ -367,7 +402,14 @@ def _redact_value(value, depth: int = 0):
 
 
 _MUTATING_HINTS = ("rename", "patch", "set_", "write", "create", "delete", "remove",
-                   "run", "exec", "continue", "breakpoint", "comment", "type", "define")
+                   "run", "exec", "continue", "breakpoint", "comment", "type", "define",
+                   # The common verbs of the servers people actually add — the
+                   # filesystem server's `edit_file`/`move_file`, GitHub's
+                   # `update_issue`/`merge_pull_request`/`push_files` — went
+                   # through ungated, because none of them was on the list.
+                   "update", "edit", "move", "merge", "push", "fork", "insert",
+                   "drop", "kill", "send", "upload", "install", "commit", "replace",
+                   "modify", "save", "apply", "reset", "add_", "terminate")
 
 
 def _looks_mutating(tool: str) -> bool:
@@ -379,5 +421,6 @@ def _looks_mutating(tool: str) -> bool:
     cost of a false positive is one extra click; the cost of a false negative is
     a renamed function in someone's database with no warning.
     """
-    lowered = (tool or "").lower()
+    # `add-comment` and `add_comment` are the same verb; servers use both.
+    lowered = (tool or "").lower().replace("-", "_")
     return any(hint in lowered for hint in _MUTATING_HINTS)

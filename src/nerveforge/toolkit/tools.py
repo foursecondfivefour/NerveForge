@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import shutil
 import sys
 from dataclasses import dataclass, field
@@ -41,12 +42,22 @@ class ToolSpec:
     github_asset_android: str = ""
     #: The file to pull out of an archive, when the asset is not the binary.
     github_archive_member: str = ""
+    #: Per system (linux | windows | macos | android): the command's path
+    #: inside an archive that must be unpacked whole into `tools/<id>/`, because
+    #: the command is a launcher that needs the rest (jadx: `bin/jadx` and
+    #: `lib/*.jar`; radare2 on Windows: `radare2.exe` and its DLLs). Pulling out
+    #: the one file installed a launcher that could not start.
+    github_archive_tree: dict[str, str] = field(default_factory=dict)
     #: Package names per manager. `None` means "no package manager knows it".
     packages: dict[str, str] = field(default_factory=dict)
     #: Where to read about installing it by hand.
     homepage: str = ""
     note: str = ""
     privileged: bool = False      # needs administrator/root to be useful
+
+    def archive_entry(self, system: str | None = None) -> str:
+        """The command inside a whole-archive install here, or ""."""
+        return self.github_archive_tree.get(system or _host_system(), "")
 
     def download_available(self, system: str | None = None) -> bool:
         template = self.asset_template(system)
@@ -89,6 +100,7 @@ CATALOGUE: tuple[ToolSpec, ...] = (
         github_asset_windows="radare2-{version}-w64.zip",
         github_asset_android="radare2-{version}-android-aarch64.tar.gz",
         github_archive_member="radare2.exe",
+        github_archive_tree={"windows": "bin/radare2.exe"},
         homepage="https://rada.re/",
         packages={"apt": "radare2", "brew": "radare2", "pkg": "radare2"},
         note="Terminal-first; r2mcp and r2pipe script it from an agent.",
@@ -152,7 +164,8 @@ CATALOGUE: tuple[ToolSpec, ...] = (
         github_asset="jadx-{version}.zip",
         github_asset_windows="jadx-{version}.zip",
         github_asset_android="jadx-{version}.zip",
-        github_archive_member="jadx",
+        github_archive_tree={"linux": "bin/jadx", "macos": "bin/jadx",
+                             "android": "bin/jadx", "windows": "bin/jadx.bat"},
         homepage="https://github.com/skylot/jadx",
         packages={"brew": "jadx", "choco": "jadx"},
         note="APK to Java; jadx-ai-mcp exposes it over MCP.",
@@ -300,6 +313,9 @@ def find_binary(spec: ToolSpec) -> str | None:
     # Windows (`installer.binary_name`). Looking only for the bare command name
     # meant a tool installed by the panel on Windows — and radare2 or yara,
     # whose member is not one of their command names — still showed "missing".
+    entry = spec.archive_entry()
+    if entry and (local / spec.id / entry).is_file():
+        return str(local / spec.id / entry)
     names = list(spec.binaries)
     if spec.github_archive_member:
         names.append(spec.github_archive_member)
@@ -386,41 +402,62 @@ def match_asset(assets: list[dict], wanted: str) -> dict | None:
     """Pick the asset named ``wanted``; if it is not there, the closest sibling.
 
     Templates are written against a release convention that projects change
-    without warning — a `v` prefix appears, a build number moves, a suffix is
-    added. A strict name match would turn every such change into a broken
-    button, so the fallback compares the normalised stems and accepts a match
-    whose prefix and suffix both agree.
+    without warning — a `v` prefix appears, a build number moves. A strict name
+    match would turn every such change into a broken button, so the fallback
+    ignores the version and accepts a sibling whose project name, platform
+    words and extension all agree (`_name_shape`).
     """
     for asset in assets:
         if isinstance(asset, dict) and asset.get("name") == wanted:
             return asset
     if "{" in wanted:
         return None                       # the version was never resolved
-    wanted_tail = wanted.rsplit(".", 1)[-1].lower()
+    # Everything but the version must agree: the project name before it, and
+    # the platform words and the full extension after it. Comparing only the
+    # last extension let `radare2-5.9.9-macos-x86_64.tar.gz` stand in for the
+    # wanted `radare2-5.9.8-android-aarch64.tar.gz` — another platform's
+    # binary, installed and reported as a success.
+    shape = _name_shape(wanted)
+    if not shape[0]:
+        return None
     for asset in assets:
         if not isinstance(asset, dict):
             continue
         name = str(asset.get("name") or "")
-        if not name:
-            continue
-        if name.rsplit(".", 1)[-1].lower() != wanted_tail:
-            continue
-        # Compare the part before the version: `jadx-1.5.8.zip` and
-        # `jadx-1.5.7.zip` share `jadx`, which is the project's choice of name
-        # and the only thing stable across releases.
-        prefix = _name_prefix(wanted)
-        if prefix and _name_prefix(name) == prefix:
+        if name and _name_shape(name) == shape:
             return asset
     return None
 
 
-def _name_prefix(name: str) -> str:
-    """The project part of an asset name: everything before a version-looking token."""
-    stem = name.rsplit(".", 1)[0]
-    for index, part in enumerate(stem.split("-")):
-        if part[:1].isdigit():
-            return "-".join(stem.split("-")[:index])
-    return stem
+_EXTENSION_RE = re.compile(r"(\.tar\.[a-z0-9]+|\.[a-z0-9]+)$")
+_VERSION_PART_RE = re.compile(r"v?\d")
+
+
+def _name_shape(name: str) -> tuple[str, tuple[str, ...], str]:
+    """``(project, platform words, extension)`` of an asset name, lower-case.
+
+    `jadx-1.5.8.zip` → ``("jadx", (), ".zip")``;
+    `radare2-5.9.8-android-aarch64.tar.gz` →
+    ``("radare2", ("android", "aarch64"), ".tar.gz")``. Version-looking parts
+    (a digit, or `v` and a digit) are left out wherever they are, so a moved
+    build number does not break the match.
+    """
+    lowered = name.lower()
+    match = _EXTENSION_RE.search(lowered)
+    extension = match.group(1) if match else ""
+    stem = lowered[: len(lowered) - len(extension)]
+    parts = stem.split("-")
+    project: list[str] = []
+    words: list[str] = []
+    seen_version = False
+    for part in parts:
+        if _VERSION_PART_RE.match(part):
+            seen_version = True
+        elif seen_version:
+            words.append(part)
+        else:
+            project.append(part)
+    return "-".join(project), tuple(words), extension
 
 
 def search(query: str) -> list[dict]:

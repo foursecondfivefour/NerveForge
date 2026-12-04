@@ -36,6 +36,7 @@ Two decisions worth the words:
 """
 from __future__ import annotations
 
+import collections
 import json
 import queue
 import subprocess
@@ -155,7 +156,10 @@ class StdioTransport(Transport):
         self.argv = list(argv)
         self._pending: dict[str, queue.Queue] = {}
         self._lock = threading.Lock()
-        self._stderr: list[str] = []
+        #: The newest lines. A list that stopped growing at 200 kept the first
+        #: 200, so `stderr_tail` showed the start-up chatter, never the error
+        #: that came after it.
+        self._stderr: collections.deque[str] = collections.deque(maxlen=200)
         try:
             self.proc = subprocess.Popen(
                 self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -202,12 +206,13 @@ class StdioTransport(Transport):
         if stream is None:  # pragma: no cover
             return
         for line in stream:
-            if len(self._stderr) < 200:
-                self._stderr.append(line.decode("utf-8", "replace").rstrip())
+            text = line.decode("utf-8", "replace").rstrip()
+            with self._lock:
+                self._stderr.append(text)
 
     def stderr_tail(self, limit: int = 20) -> list[str]:
         with self._lock:
-            return self._stderr[-limit:]
+            return list(self._stderr)[-limit:] if limit > 0 else []
 
     # -- api --------------------------------------------------------------
     def send(self, message: dict) -> None:
@@ -294,7 +299,7 @@ class HttpTransport(Transport):
         #: Only the legacy era has a session. The modern one is stateless by
         #: definition, and sending a header the server does not expect is how a
         # 400 gets diagnosed as the wrong thing.
-        self._session: str | None = None if protocol >= "2026-07-28" else None
+        self._session: str | None = None
 
     def _post(self, message: dict, timeout: float) -> tuple[int, dict, str]:
         data = json.dumps(message, ensure_ascii=False).encode("utf-8")
@@ -658,7 +663,9 @@ def summarize_result(result: dict) -> dict:
     text = "\n".join(parts)
     return {
         "text": text,
-        "truncated": bool(result.get("isError")) is False and other > 0,
+        # Something the server sent is not in `text`. An error result can carry
+        # an image or a resource too; that is dropped just the same.
+        "truncated": other > 0,
         "non_text_items": other,
         "is_error": bool(result.get("isError")),
     }

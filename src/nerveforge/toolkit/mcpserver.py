@@ -485,18 +485,29 @@ def serve_stdio(toolbox: Toolbox, *, stdin=None, stdout=None) -> int:
     """Line-delimited JSON-RPC on stdio until the client goes away."""
     import sys
 
-    stdin = stdin or sys.stdin
-    stdout = stdout or sys.stdout
-    handler = McpRequestHandler(toolbox)
-    for line in stdin:
-        line = line.strip()
-        if not line:
-            continue
+    if stdin is None:
+        # Bytes: a line that is not UTF-8 is a parse error for that line. A
+        # text stdin raised UnicodeDecodeError out of the loop and ended the
+        # server for every request after it.
+        stdin = getattr(sys.stdin, "buffer", sys.stdin)
+    if stdout is None:
+        stdout = sys.stdout
         try:
-            message = json.loads(line)
+            # ensure_ascii=False below: a cp1252 console stdout cannot encode
+            # a Cyrillic file name and would raise on the first such answer.
+            stdout.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError, OSError):
+            pass
+    handler = McpRequestHandler(toolbox)
+    for raw in stdin:
+        try:
+            text = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+            message = json.loads(text.strip()) if text.strip() else None
         except ValueError:
             stdout.write(json.dumps(handler._error(None, -32700, "parse error")) + "\n")
             stdout.flush()
+            continue
+        if message is None:
             continue
         answer = handler.handle(message)
         if answer is not None:
@@ -582,9 +593,12 @@ def serve_http(toolbox: Toolbox, host: str = "127.0.0.1", port: int = 8765, *,
             status, answer = handle_http(toolbox, body, method="POST", headers=headers)
             self._reply(status, answer)
 
-    class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    from ..core.netserver import ExclusiveBindMixin
+
+    class Server(ExclusiveBindMixin, socketserver.ThreadingMixIn, http.server.HTTPServer):
+        # Reuse on POSIX only; on Windows SO_REUSEADDR lets a second process
+        # share the port (core.netserver).
         daemon_threads = True
-        allow_reuse_address = True
 
     server = Server((host, port), Handler)
     if ready is not None:
@@ -673,9 +687,11 @@ def handle_http(toolbox: Toolbox, body: dict, *, method: str = "POST",
     if header_version and mcp.META_VERSION in meta and header_version != meta[mcp.META_VERSION]:
         return 400, {"jsonrpc": "2.0", "id": body.get("id"),
                      "error": {"code": -32600, "message": "HeaderMismatch"}}
-    if header_version and mcp.META_VERSION not in meta:
-        # The header is modern-only; a legacy body carrying it is a mixture we
-        # refuse rather than guess about.
+    if header_version == mcp.PROTOCOL_VERSION and mcp.META_VERSION not in meta:
+        # Only the modern revision carries the version in `_meta`. A
+        # 2025-06-18 or 2025-11-25 client MUST send this header and has no
+        # `_meta` to match it with; refusing that refused every standard
+        # client of those revisions (and this project's own legacy client).
         return 400, {"jsonrpc": "2.0", "id": body.get("id"),
                      "error": {"code": -32600, "message": "HeaderMismatch"}}
 

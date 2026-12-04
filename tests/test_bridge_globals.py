@@ -5,6 +5,7 @@ what keeps older scripts and tests working after state moved into an object.
 Getting it wrong is silent: a write lands in the wrong place and the process
 keeps a stale second copy of the truth.
 """
+import os
 import sys
 import tempfile
 import unittest
@@ -228,15 +229,21 @@ class HandlerTests(unittest.TestCase):
 
 class ServerTests(unittest.TestCase):
     def test_the_server_reuses_its_address(self):
-        self.assertTrue(bridge.ReusableHTTPServer.allow_reuse_address)
+        # On Windows SO_REUSEADDR lets a second process steal the port, so the
+        # bind is exclusive there instead (see core.netserver).
+        self.assertEqual(bridge.ReusableHTTPServer.allow_reuse_address, os.name != "nt")
         self.assertTrue(bridge.ReusableHTTPServer.daemon_threads)
 
-    def test_a_bound_socket_sets_nodelay(self):
-        """Without TCP_NODELAY every panel request waits on a delayed ack."""
+    def test_a_bound_socket_sets_the_platform_reuse_option(self):
+        import socket
         server = bridge.ReusableHTTPServer(("127.0.0.1", 0), bridge.Handler)
         try:
-            self.assertTrue(server.socket.getsockopt(  # SO_REUSEADDR is on
-                __import__("socket").SOL_SOCKET, __import__("socket").SO_REUSEADDR))
+            if os.name == "nt":
+                self.assertTrue(server.socket.getsockopt(
+                    socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE))
+            else:
+                self.assertTrue(server.socket.getsockopt(
+                    socket.SOL_SOCKET, socket.SO_REUSEADDR))
         finally:
             server.server_close()
 

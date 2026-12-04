@@ -11,10 +11,11 @@ one managing this bridge) must not fire later, on an unrelated start.
 from __future__ import annotations
 
 import json
-import os
 import time
 from pathlib import Path
 from threading import RLock
+
+from .. import paths
 
 REQUEST_NAME = "tunnel-request.json"
 ERROR_NAME = "tunnel-error.json"
@@ -34,12 +35,7 @@ def write_request(data_dir: Path, mode: str, ttl: float = REQUEST_TTL) -> dict:
     """Queue a switch request for the tunnel process."""
     target = request_path(data_dir)
     payload = {"mode": mode, "expires_at": time.time() + ttl}
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_suffix(".tmp")
-    tmp.write_text(json.dumps(payload), encoding="utf-8")
-    if os.name != "nt":
-        tmp.chmod(0o600)
-    tmp.replace(target)
+    paths.write_secret(target, json.dumps(payload))
     return payload
 
 
@@ -65,9 +61,23 @@ def record_error_file(data_dir: Path, message: str, ttl: float = 600.0) -> None:
     """Write a failed-switch notice for the panel (bridge reads it back)."""
     target = Path(data_dir) / ERROR_NAME
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps({"message": message, "at": time.time(),
-                                      "expires_at": time.time() + ttl}), encoding="utf-8")
+        # Atomic: the bridge polls this file and used to read it half-written,
+        # which it treated as corrupt and deleted — the error was never shown.
+        paths.write_secret(target, json.dumps({"message": message, "at": time.time(),
+                                               "expires_at": time.time() + ttl}))
+    except OSError:
+        pass
+
+
+def clear_error_file(data_dir: Path) -> None:
+    """Forget the last failure: a new switch was asked for, or one succeeded.
+
+    The notice used to live out its ten-minute expiry whatever happened next,
+    so the panel showed it under a tunnel that was working, and a retry was
+    reported as failed on its very first poll — with the previous error.
+    """
+    try:
+        (Path(data_dir) / ERROR_NAME).unlink()
     except OSError:
         pass
 
@@ -132,6 +142,9 @@ class TunnelCommands:
 
     def request(self, mode: str) -> dict:
         with self._lock:
+            # A new attempt starts clean; see clear_error_file.
+            self._last_error = None
+            clear_error_file(self._dir())
             write_request(self._dir(), mode)
         return {"ok": True, "requested": mode, "applied": False,
                 "message": "переключение выполнит процесс туннеля"}

@@ -4,6 +4,7 @@ These are the paths a user hits once and remembers: a paginated tool list, a
 400 from a bridge that does not exist, a tarball instead of a zip, a session
 whose server dies before it can say what tools it has.
 """
+import dataclasses
 import io
 import json
 import sys
@@ -398,7 +399,8 @@ class InstallerExtraTests(unittest.TestCase):
         return mock.patch.object(tunnel_install.urllib.request, "urlopen",
                                  return_value=Response(blob))
 
-    def test_a_tarball_asset(self):
+    @mock.patch.object(tools, "_host_system", return_value="linux")  # jadx's launcher differs on Windows
+    def test_a_tarball_asset(self, _host):
         buffer = io.BytesIO()
         with tarfile.open(fileobj=buffer, mode="w:gz") as bundle:
             body = b"#!sh"
@@ -456,7 +458,10 @@ class InstallerExtraTests(unittest.TestCase):
         with self.download(blob):
             with mock.patch.object(installer, "extract",
                                    side_effect=lambda *a: __import__("shutil").copyfile(target, a[2])):
-                report = installer.install(tools.BY_ID["jadx"],
+                # A single-member tool: jadx itself is now unpacked whole.
+                member_tool = dataclasses.replace(tools.BY_ID["jadx"], github_archive_tree={},
+                                                  github_archive_member="jadx")
+                report = installer.install(member_tool,
                                            repo_release=self.release("jadx-1.0.tar.gz", blob))
         self.assertEqual(report["id"], "jadx")
 
@@ -517,8 +522,8 @@ class ToolExtraTests(unittest.TestCase):
         self.assertIsNone(tools.match_asset([{"name": "jadx-1.0.tar.gz"}], "jadx-1.0.zip"))
 
     def test_a_name_without_a_version_is_its_own_prefix(self):
-        self.assertEqual(tools._name_prefix("build.zip"), "build")
-        self.assertEqual(tools._name_prefix("pkg-1.0-win.zip"), "pkg")
+        self.assertEqual(tools._name_shape("build.zip"), ("build", (), ".zip"))
+        self.assertEqual(tools._name_shape("pkg-1.0-win.zip"), ("pkg", ("win",), ".zip"))
 
 
 class CliExtraTests(unittest.TestCase):

@@ -36,7 +36,7 @@ docker compose -f docker/docker-compose.yml logs -f
 | Runtime dependencies | none beyond the interpreter |
 | `cloudflared` | installed at build time (override with `--build-arg CLOUDFLARED_VERSION=…`) |
 | User | `nerveforge` (uid 10001), not root |
-| Ports | `8766` panel + API, `8767` loopback bootstrap |
+| Ports | `8766` panel + API; `8767` (bootstrap) stays inside the container |
 | Default tunnel | `none` |
 
 ### Inspecting a built image
@@ -99,9 +99,13 @@ must be writable by uid 10001 (`chown 10001:10001 DIR`, or
 **`/workspace` is where the agent works.** Mount the project there. It is
 read-write on purpose: a bridge that cannot write files is a read-only API.
 
-**Port 8767 is loopback only.** That listener hands out the token and the
-passphrase after an `Origin` check. Publishing it on `0.0.0.0` defeats the check;
-the compose file maps it to `127.0.0.1` and nothing else.
+**Port 8767 stays inside the container.** That listener hands out the token and
+the passphrase after an `Origin` check, and it binds the container's own
+loopback, which no `-p` mapping reaches; the compose file does not publish it.
+The `Origin` check stops browsers, not other processes, so the loopback bind is
+the protection and should stay. In a container, take the token from the banner
+(`docker compose logs nerveforge`) or `docker compose exec nerveforge cat
+/data/config/token` and paste it in the panel under Settings.
 
 **Outbound access is the point.** The container needs to reach the internet for
 tunnels, GitHub (skills, tool catalogue) and Context7 (documentation lookups).
@@ -147,7 +151,7 @@ a vault or a log.
 ### Variables you will actually change
 
 ```yaml
-nf_version: "v8.12.0"      # a tag (v-prefixed), branch or commit
+nf_version: "v8.12.1"      # a tag (v-prefixed), branch or commit
 nf_tunnel: none            # none | cloudflared | tailscale | auto
 nf_workspace: /srv/nerveforge/workspace
 nf_public_upload_extra: "" # e.g. ".txt,.log" to extend the drop box

@@ -31,15 +31,18 @@ const initial = {
   fullAccess: null,
 
   /* workspace */
+  yoloEnabled: false,
   unlocked: false,
   cwd: '.',
   entries: [],
   openFile: '',
+  fileContent: '',
   fileDirty: false,
   fileStatus: '',
 
   /* jobs and queues */
   jobRunning: false,
+  jobStatus: null,
   pending: [],
   events: [],
   requests: [],
@@ -48,12 +51,14 @@ const initial = {
   skills: [],
   skillsSummary: {},
   openSkill: null,
+  skillsBody: null,
   skillState: '',
   skillCandidates: [],
   skillFindError: '',
   downloadedSkills: [],
   skillChecks: {},
   tools: [],
+  toolsSummary: {},
 
   /* mcp */
   mcp: null,
@@ -74,6 +79,16 @@ const initial = {
 
 let state = { ...initial };
 
+/* Every poll parses a fresh JSON answer, so `platform`, `capabilities`,
+ * `tunnel` and friends were new objects every six seconds and counted as
+ * changed: the console rebuilt its shell list under an open dropdown and every
+ * view repainted for nothing. Plain data is compared by value. */
+function same(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  try { return JSON.stringify(a) === JSON.stringify(b); } catch (_) { return false; }
+}
+
 export function createStore() {
   return {
     get: () => state,
@@ -81,11 +96,14 @@ export function createStore() {
     /** Merge a partial state; notify subscribers with the changed keys. */
     update(patch) {
       const changed = [];
+      const applied = {};
       for (const [key, value] of Object.entries(patch)) {
-        if (state[key] !== value) changed.push(key);
+        if (same(state[key], value)) continue;
+        changed.push(key);
+        applied[key] = value;
       }
       if (!changed.length) return;
-      state = { ...state, ...patch };
+      state = { ...state, ...applied };
       listeners.forEach((fn) => fn(state, changed));
     },
 
