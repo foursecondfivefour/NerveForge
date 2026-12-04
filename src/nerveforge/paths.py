@@ -63,17 +63,30 @@ def write_secret(path: Path, text: str) -> None:
     written that way. A temporary file created 0600 and renamed over the target
     has no such window, and a reader sees the old value or the new one.
     """
+    import tempfile
+
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
+    # A unique name (mkstemp creates it 0600): with one fixed `<name>.tmp`, two
+    # writers — the bridge and the tunnel CLI both mint and save — removed each
+    # other's file and one of them failed on O_EXCL or on the rename.
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
     try:
-        tmp.unlink()
-    except FileNotFoundError:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    finally:
+        try:
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass
+    # The fixed name older releases used; a crash could leave it behind.
+    try:
+        path.with_name(path.name + ".tmp").unlink()
+    except OSError:
         pass
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(text)
-    os.replace(tmp, path)
     try:
         secure_chmod(path, 0o600)
     except OSError:

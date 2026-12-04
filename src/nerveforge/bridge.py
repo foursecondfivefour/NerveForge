@@ -29,6 +29,7 @@ from ._version import __version__
 from .core.console import configure_console
 from .core.errors import Conflict
 from .core.logging_setup import get_logger
+from .core.netserver import ExclusiveBindMixin, port_from_env
 from .http.app import AppContext, LocalBridgeHandler, build_context
 from .http.app import LocalAdminHandler as _BaseAdminHandler
 from .service.state import ReceiverState
@@ -38,7 +39,7 @@ from .services.system import AGENT_DOCS_MARKDOWN, get_agent_prompt  # noqa: F401
 configure_console()
 
 HOST = os.environ.get("NERVEFORGE_BIND", "127.0.0.1")
-PORT = int(os.environ.get("MINT_BRIDGE_PORT", "8766"))
+PORT = port_from_env()
 LOCAL_ADMIN_PORT = 8767  # mirrored in services.system.LOCAL_ADMIN_PORT
 PHRASE_PATH = "/api/full-access/passphrase"
 VERBOSE_HTTP = os.environ.get("NERVEFORGE_VERBOSE_HTTP") == "1"
@@ -173,18 +174,10 @@ def uzhas_idle_monitor() -> None:
         state.uzhas_state()
 
 
-class ReusableHTTPServer(ThreadingHTTPServer):
-    allow_reuse_address = True
+class ReusableHTTPServer(ExclusiveBindMixin, ThreadingHTTPServer):
+    # Reuse on POSIX, exclusive on Windows: see core.netserver.
     daemon_threads = True
     request_queue_size = 256
-
-    def server_bind(self):
-        super().server_bind()
-        import socket
-        try:
-            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        except (OSError, AttributeError):
-            pass
 
     def get_request(self):
         import socket

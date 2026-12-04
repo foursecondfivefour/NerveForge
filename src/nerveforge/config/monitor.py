@@ -60,16 +60,12 @@ class ConfigMonitor:
         self.last_scan = last_scan if isinstance(last_scan, (int, float)) else None
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self.path.with_suffix(".tmp")
         payload = {"snapshot": self.snapshot, "events": self.events[-MAX_EVENTS:],
                    "last_scan": self.last_scan}
-        temp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-        try:
-            paths.secure_chmod(temp, 0o600)
-        except OSError:
-            pass
-        temp.replace(self.path)
+        # paths.write_secret: a unique temp name created 0600. The fixed
+        # `config-monitor.tmp` was created at the umask (0644) before the chmod,
+        # and two saves at once (the loop and a scan from the API) raced on it.
+        paths.write_secret(self.path, json.dumps(payload, ensure_ascii=False))
 
     # -- scanning ---------------------------------------------------------
     def scan(self) -> dict:

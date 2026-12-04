@@ -239,16 +239,20 @@ class AdminHelperClientTests(unittest.TestCase):
     def test_ensure_admin_checks_that_sudo_needs_no_password(self):
         with patch.object(cm.shutil, "which", return_value="/usr/bin/sudo"), \
              patch.object(Path, "is_file", return_value=True), \
-             patch.object(cm.subprocess, "run", return_value=completed(1)) as run:
+             patch.object(cm.subprocess, "run",
+                          return_value=completed(1, "", "sudo: a password is required")) as run:
             with self.assertRaises(cm.ConfigError) as caught:
                 cm.ensure_admin()
         self.assertIn("sudo -n", str(caught.exception))
-        self.assertEqual(run.call_args[0][0][-2:], ["-n", "/usr/bin/true"])
+        self.assertIn("password is required", str(caught.exception))
+        # The probe is the helper itself, the command that will really run.
+        self.assertEqual(run.call_args[0][0][1:3], ["-n", "/usr/bin/python3"])
+        self.assertEqual(run.call_args[0][0][-1], str(cm.HELPER_PATH))
 
     def test_ensure_admin_passes_when_sudo_is_passwordless(self):
         with patch.object(cm.shutil, "which", return_value="/usr/bin/sudo"), \
              patch.object(Path, "is_file", return_value=True), \
-             patch.object(cm.subprocess, "run", return_value=completed(0)):
+             patch.object(cm.subprocess, "run", return_value=completed(0, '{"ok": true, "pong": true}')):
             cm.ensure_admin()
 
     def test_the_payload_is_json_on_stdin(self):

@@ -21,6 +21,7 @@ from pathlib import Path
 from .. import paths
 from .._version import __version__
 from ..core.console import CHILD_IO, child_env, configure_console
+from ..core.netserver import port_from_env
 from ..core.process import process_options, terminate_all
 from ..services.phrase import PhraseStore
 from .commands import read_request, record_error_file
@@ -28,7 +29,7 @@ from .manager import MODES, TunnelManager, choose_mode
 from .providers import CloudflaredProvider, ProviderError, TailscaleProvider
 
 ROOT = Path(__file__).resolve().parents[2]
-PORT = int(os.environ.get("MINT_BRIDGE_PORT", "8766"))
+PORT = port_from_env()
 PHRASE_PATH = "/api/full-access/passphrase"
 
 EXIT_OK = 0
@@ -137,7 +138,9 @@ class Lifecycle:
         env["PYTHONPATH"] = os.pathsep.join(
             filter(None, (str(ROOT / "src"), env.get("PYTHONPATH", "")))
         )
-        env["MINT_BRIDGE_PORT"] = str(port)
+        # Both names: the bridge prefers NERVEFORGE_PORT, and an inherited one
+        # must not override the --port this process was given.
+        env["NERVEFORGE_PORT"] = env["MINT_BRIDGE_PORT"] = str(port)
         env["NERVEFORGE_VERBOSE_HTTP"] = "1" if verbose_http else "0"
         self.bridge = subprocess.Popen(
             [sys.executable, "-u", "-m", "nerveforge.bridge"], cwd=ROOT, env=env,

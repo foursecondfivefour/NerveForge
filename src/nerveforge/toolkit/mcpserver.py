@@ -582,9 +582,12 @@ def serve_http(toolbox: Toolbox, host: str = "127.0.0.1", port: int = 8765, *,
             status, answer = handle_http(toolbox, body, method="POST", headers=headers)
             self._reply(status, answer)
 
-    class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    from ..core.netserver import ExclusiveBindMixin
+
+    class Server(ExclusiveBindMixin, socketserver.ThreadingMixIn, http.server.HTTPServer):
+        # Reuse on POSIX only; on Windows SO_REUSEADDR lets a second process
+        # share the port (core.netserver).
         daemon_threads = True
-        allow_reuse_address = True
 
     server = Server((host, port), Handler)
     if ready is not None:

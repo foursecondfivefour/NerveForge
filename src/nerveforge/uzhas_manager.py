@@ -15,6 +15,8 @@ from .core.limits import Limits
 from .core.process import process_options, terminate_process_tree
 
 MAX_OUTPUT = 50 * 1024 * 1024
+#: How long to wait for the pipe to close after the process tree was stopped.
+DRAIN_SECONDS = 5.0
 #: The runner is the last line before a shell sees the string. Callers normally
 #: enforce the operator-configured limit first; this is the backstop if one
 #: does not, and it uses the same default so the two cannot disagree.
@@ -35,6 +37,30 @@ def set_limits(max_output: int | None = None) -> dict:
 def _shorten(output: str, limit: int | None = None) -> str:
     limit = limit or MAX_OUTPUT
     return output if len(output) <= limit else output[:limit] + "\n… вывод обрезан …"
+
+
+def _drain(proc: subprocess.Popen) -> str:
+    """What a stopped command printed, even when its pipe never closes.
+
+    `terminate_process_tree` stops the process group. A grandchild that left
+    the group (`setsid`, `nohup ... &`, a daemon) keeps the stdout pipe open,
+    and `communicate` then times out: the timeout or cancellation used to end as
+    `UzhasError("Не удалось выполнить команду")` and the output was lost. Take
+    what was read so far and close the pipe instead.
+    """
+    try:
+        output, _ = proc.communicate(timeout=DRAIN_SECONDS)
+        return output or ""
+    except subprocess.TimeoutExpired as exc:
+        partial = exc.output or b""
+        text = partial.decode("utf-8", "replace") if isinstance(partial, bytes) else str(partial)
+        try:
+            if proc.stdout is not None:
+                proc.stdout.close()
+            proc.wait(timeout=1)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        return text + "\n(фоновый процесс вне группы держал вывод открытым; чтение прекращено)"
 
 
 def supported_shells() -> set[str]:
@@ -162,14 +188,14 @@ def run(command: str, timeout_seconds: int, sudo: bool = False,
         while True:
             if cancel_event is not None and cancel_event.is_set():
                 terminate_process_tree(proc)
-                output, _ = proc.communicate(timeout=5)
+                output = _drain(proc)
                 return {"status": "cancelled", "return_code": 130,
                         "output": _shorten((output or "") + "\nЗапуск и дочерние процессы остановлены: удалённый доступ выключен.", out_limit),
                         "timeout_seconds": timeout_seconds, "shell": shell or default_shell(), "sudo_requested": sudo}
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 terminate_process_tree(proc)
-                output, _ = proc.communicate(timeout=5)
+                output = _drain(proc)
                 return {"status": "timeout", "return_code": 124,
                         "output": _shorten((output or "") + f"\nОстановлено по таймауту {timeout_seconds} секунд.", out_limit),
                         "timeout_seconds": timeout_seconds, "shell": shell or default_shell(), "sudo_requested": sudo}

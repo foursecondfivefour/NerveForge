@@ -106,8 +106,12 @@ class ReceiverState:
 
         Same shape as the text drop box: a per-minute and a per-hour window, and
         the minute slot is returned when the hour window refuses, so a rejected
-        upload does not consume the short window either.
+        upload does not consume the short window either. The limits are read
+        from the module on every call, like the other slots, so a changed
+        `UPLOAD_MAX_PER_*` applies without rebuilding the state.
         """
+        self.limiter_upload_minute.limit = UPLOAD_MAX_PER_MINUTE
+        self.limiter_upload_hour.limit = UPLOAD_MAX_PER_HOUR
         if not self.limiter_upload_minute.allow():
             return False
         if not self.limiter_upload_hour.allow():

@@ -230,6 +230,18 @@ test in `tests/test_review_*.py`.
   `--build-arg NERVEFORGE_UID` works (the ARG was spelled `NERVEForge_UID`). CI
   now parses `setup_windows.ps1` with both PowerShell editions.
 
+- **Review follow-up — runtime.** A command whose background child left the
+  process group (`setsid`, `nohup … &`) no longer turns a timeout or a disarm
+  into "could not run the command" with the output lost. `ensure_admin` probes
+  the root helper itself (new `ping` action) instead of `sudo -n /usr/bin/true`,
+  so a sudoers rule for the helper alone works. Windows listeners use
+  `SO_EXCLUSIVEADDRUSE` instead of `SO_REUSEADDR`, which let a second process
+  share 8766. `NERVEFORGE_PORT` is honoured and a bad port is a clear message,
+  not an import-time traceback. The token, the passphrase, `config-monitor.json`
+  and the tunnel request/error files are written through unique 0600 temp files
+  (concurrent writers used to collide on one fixed `.tmp`); the upload budget
+  follows its module setting like the other limits.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.
