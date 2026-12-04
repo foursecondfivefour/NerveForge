@@ -144,11 +144,16 @@ class PhraseStore:
         """Write through a temporary file: a torn write must not brick arming."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.parent / (self.path.name + _TMP_SUFFIX)
-        tmp.write_text(value + "\n", encoding="utf-8")
+        # Created 0600 rather than chmod-ed afterwards: write_text() makes the
+        # file with the process umask (usually 0644), and for that window the
+        # new passphrase was readable by every local user.
         try:
-            tmp.chmod(0o600)
-        except OSError:
+            tmp.unlink()
+        except FileNotFoundError:
             pass
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(value + "\n")
         os.replace(tmp, self.path)
         try:
             self.path.chmod(0o600)

@@ -73,9 +73,12 @@ class WorkspaceService:
             job = state.workspace_jobs.get(job_id)
             if not job:
                 return
-            if not state.yolo_enabled:
+            # The same rule as `_require_unlock`. This used to check YOLO alone,
+            # so with full access armed and YOLO off the request was accepted
+            # and every job then failed with "YOLO was switched off".
+            if not state.yolo_enabled and not state.uzhas_state()["armed"]:
                 job.update({"status": "error", "return_code": 403,
-                            "output": "Project YOLO был выключен до старта задачи.",
+                            "output": "Project YOLO и полный доступ выключены до старта задачи.",
                             "finished_at": time.time()})
                 return
             job["status"] = "running"

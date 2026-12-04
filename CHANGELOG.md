@@ -100,6 +100,23 @@ test in `tests/test_review_*.py`.
 - **An exception outside the route table** (the loopback admin listener) closed
   the connection with no status; it is now a JSON 500, logged to stderr.
 
+- **Disarming could be refused** (`services/full_access`): `{"armed": false}`
+  with an invalid `duration_seconds` was validated like arming and answered 400,
+  leaving full access armed. The stop switch now ignores the duration.
+- **A non-string `confirmation`** reached `.strip()` and came back as a 500 (or
+  a dropped connection from the loopback listener); it is a 400 now. The phrase
+  comparison for arming is constant-time, like the one for rotation already was.
+- **The passphrase file was briefly world-readable** (`services/phrase`): the
+  temporary file was created with the umask (usually 0644) and `chmod`-ed after
+  the write. It is created 0600.
+- **Workspace jobs failed under full access** (`services/workspace`): the door
+  let a run in when full access was armed, but the job checked YOLO alone and
+  ended every time with "YOLO was switched off". Both now apply the same rule.
+- **A refused executor submit wedged the approval queue** (`services/approval`):
+  the request stayed `executing`, owned the queue, and every later command got
+  "another command is pending" until a restart. It is put back to `pending` and
+  the answer is a 409.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.
