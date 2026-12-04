@@ -108,6 +108,23 @@ jobs:
           exit 0
       - name: JavaScript syntax
         run: find src/nerveforge/static -name '*.js' -print0 | xargs -0 -n1 node --check
+      # (the Windows job's own syntax check is above; the two jobs do not share
+      # steps, which is why the Windows one is written separately)
+      - name: The passphrase is generated, not compiled in
+        shell: pwsh
+        run: |
+          # Windows keeps the config under %APPDATA%, so the file is found
+          # through the library rather than by a hard-coded path.
+          $env:PYTHONPATH = "src"
+          python -c @"
+          import sys
+          from nerveforge import paths
+          from nerveforge.services.phrase import PhraseStore, LEGACY_PHRASE
+          store = PhraseStore(paths.config_dir())
+          phrase = store.get()
+          assert phrase and phrase != LEGACY_PHRASE, phrase
+          print('generated phrase length:', len(phrase))
+          "@
       - name: Generated docs and version consistency
         run: |
           python scripts/gen_api_doc.py --check

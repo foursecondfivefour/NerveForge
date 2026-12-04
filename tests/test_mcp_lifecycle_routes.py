@@ -14,16 +14,9 @@ from unittest.mock import MagicMock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from nerveforge.core.errors import BadRequest, NotFound  # noqa: E402
 from nerveforge.http.routes import toolkit  # noqa: E402
 from nerveforge.toolkit import registry  # noqa: E402
-
-
-class BadRequest(Exception):
-    pass
-
-
-class NotFound(Exception):
-    pass
 
 
 class Handler:
@@ -48,14 +41,11 @@ class RouteCase(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self._config = registry.config_path
         registry.config_path = lambda: self.root / "mcp" / "servers.json"
-        self._bad, self._notfound = toolkit.BadRequest, toolkit.NotFound
-        toolkit.BadRequest, toolkit.NotFound = BadRequest, NotFound
         self.service = MagicMock()
         self.service.disconnect.return_value = True
         self.app = MagicMock(mcp=self.service)
 
     def tearDown(self):
-        toolkit.BadRequest, toolkit.NotFound = self._bad, self._notfound
         registry.config_path = self._config
         self.tmp.cleanup()
 

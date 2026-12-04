@@ -47,93 +47,94 @@ class RegistryCase(unittest.TestCase):
 
 class IdentityTests(RegistryCase):
     def test_an_update_keeps_created_at(self):
-        first = self.add(id="s", transport="stdio", command="python3 -c pass", preset="p")
+        first = self.add(id="s", transport="stdio", command=[sys.executable, "-c", "pass"], preset="p")
         created = first["created_at"]
         time.sleep(0.01)
-        result = registry.update("s", {"command": "python3 -c other"})
+        result = registry.update("s", {"command": [sys.executable, "-c", "other"]})
         self.assertEqual(result["server"]["created_at"], created,
                          "an update must not make a two-month-old server look new")
 
     def test_an_update_keeps_the_preset_it_came_from(self):
-        self.add(id="s", transport="stdio", command="python3 -c pass", preset="context7")
-        result = registry.update("s", {"command": "python3 -c other"})
+        self.add(id="s", transport="stdio", command=[sys.executable, "-c", "pass"], preset="context7")
+        result = registry.update("s", {"command": [sys.executable, "-c", "other"]})
         self.assertEqual(result["server"]["preset"], "context7",
                          "the catalogue link is part of the entry, not of the write")
 
     def test_an_update_reports_what_changed(self):
-        self.add(id="s", transport="stdio", command="python3 -c one")
-        result = registry.update("s", {"command": "python3 -c two"})
+        self.add(id="s", transport="stdio", command=[sys.executable, "-c", "one"])
+        result = registry.update("s", {"command": [sys.executable, "-c", "two"]})
         self.assertIn("command", result["changed"])
 
     def test_an_identical_update_says_so(self):
-        self.add(id="s", transport="stdio", command="python3 -c same")
-        result = registry.update("s", {"command": "python3 -c same"})
+        self.add(id="s", transport="stdio", command=[sys.executable, "-c", "same"])
+        result = registry.update("s", {"command": [sys.executable, "-c", "same"]})
         self.assertEqual(result["changed"], [])
 
     def test_updating_an_unknown_id_is_a_key_error_not_a_create(self):
         with self.assertRaises(KeyError):
-            registry.update("nope", {"command": "python3 -c pass"})
+            registry.update("nope", {"command": [sys.executable, "-c", "pass"]})
         self.assertEqual(registry.load(), {}, "an update must never create")
 
 
 class BackupTests(RegistryCase):
     def test_an_update_leaves_exactly_one_previous_version(self):
-        self.add(id="s", transport="stdio", command="python3 -c one")
-        registry.update("s", {"command": "python3 -c two"})
-        registry.update("s", {"command": "python3 -c three"})
+        self.add(id="s", transport="stdio", command=[sys.executable, "-c", "one"])
+        registry.update("s", {"command": [sys.executable, "-c", "two"]})
+        registry.update("s", {"command": [sys.executable, "-c", "three"]})
         backups = list((self.root / "mcp").glob("*.prev.json"))
         self.assertEqual(len(backups), 1, f"backups accumulate: {backups}")
         previous = json.loads(backups[0].read_text(encoding="utf-8"))
-        self.assertEqual(previous["command"], ["python3", "-c", "two"])
+        self.assertEqual(previous["command"], [sys.executable, "-c", "two"])
 
+    @unittest.skipIf(os.name == "nt", "POSIX file modes do not exist on Windows")
     def test_the_backup_is_private(self):
-        self.add(id="s", transport="stdio", command="python3 -c one")
-        result = registry.update("s", {"command": "python3 -c two"})
+        self.add(id="s", transport="stdio", command=[sys.executable, "-c", "one"])
+        result = registry.update("s", {"command": [sys.executable, "-c", "two"]})
         mode = os.stat(result["backup"]).st_mode & 0o777
         self.assertEqual(mode, 0o600)
 
     def test_rollback_restores_the_previous_version(self):
-        self.add(id="s", transport="stdio", command="python3 -c one")
-        registry.update("s", {"command": "python3 -c two"})
+        self.add(id="s", transport="stdio", command=[sys.executable, "-c", "one"])
+        registry.update("s", {"command": [sys.executable, "-c", "two"]})
         result = registry.rollback("s")
-        self.assertEqual(result["server"]["command"], ["python3", "-c", "one"])
-        self.assertEqual(registry.load()["s"]["command"], ["python3", "-c", "one"])
+        self.assertEqual(result["server"]["command"], [sys.executable, "-c", "one"])
+        self.assertEqual(registry.load()["s"]["command"], [sys.executable, "-c", "one"])
 
     def test_rollback_without_a_backup_is_a_key_error(self):
-        self.add(id="s", transport="stdio", command="python3 -c one")
+        self.add(id="s", transport="stdio", command=[sys.executable, "-c", "one"])
         with self.assertRaises(KeyError):
             registry.rollback("s")
 
     def test_a_backup_belonging_to_another_id_is_refused(self):
         """Guards against restoring the wrong file after a rename."""
-        self.add(id="a", transport="stdio", command="python3 -c one")
-        registry.update("a", {"command": "python3 -c two"})
+        self.add(id="a", transport="stdio", command=[sys.executable, "-c", "one"])
+        registry.update("a", {"command": [sys.executable, "-c", "two"]})
         with self.assertRaises(KeyError):
             registry.rollback("b")
 
 
 class DeleteTests(RegistryCase):
     def test_delete_removes_the_entry_and_keeps_one_copy(self):
-        self.add(id="s", transport="stdio", command="python3 -c one")
+        self.add(id="s", transport="stdio", command=[sys.executable, "-c", "one"])
         result = registry.remove_with_backup("s")
         self.assertEqual(registry.load(), {})
         self.assertTrue(Path(result["backup"]).is_file())
 
     def test_a_delete_can_be_undone(self):
-        self.add(id="s", transport="stdio", command="python3 -c one")
+        self.add(id="s", transport="stdio", command=[sys.executable, "-c", "one"])
         registry.remove_with_backup("s")
         registry.rollback("s")
-        self.assertEqual(registry.load()["s"]["command"], ["python3", "-c", "one"])
+        self.assertEqual(registry.load()["s"]["command"], [sys.executable, "-c", "one"])
 
     def test_deleting_twice_is_a_key_error(self):
-        self.add(id="s", transport="stdio", command="python3 -c one")
+        self.add(id="s", transport="stdio", command=[sys.executable, "-c", "one"])
         registry.remove_with_backup("s")
         with self.assertRaises(KeyError):
             registry.remove_with_backup("s")
 
     def test_a_hostile_id_cannot_escape_the_config_directory(self):
         """The id becomes a file name; `../../etc/passwd` must not."""
-        self.add(id="../../escape", transport="stdio", command="python3 -c one")
+        self.add(id="../../escape", transport="stdio", command=[sys.executable, "-c", "one"])
         result = registry.remove_with_backup("../../escape")
         path = Path(result["backup"]).resolve()
         self.assertEqual(path.parent, (self.root / "mcp").resolve(),
@@ -144,22 +145,22 @@ class NoLitterTests(RegistryCase):
     def test_removing_the_last_server_removes_the_config_file(self):
         """An empty `servers.json` is a file the operator did not ask for, and
         the first thing they check after deleting the last server."""
-        self.add(id="s", transport="stdio", command="python3 -c pass")
+        self.add(id="s", transport="stdio", command=[sys.executable, "-c", "pass"])
         self.assertTrue(registry.config_path().exists())
         registry.remove_with_backup("s")
         self.assertFalse(registry.config_path().exists())
 
     def test_a_missing_config_file_still_reads_as_no_servers(self):
         self.assertEqual(registry.load(), {})
-        self.add(id="s", transport="stdio", command="python3 -c pass")
+        self.add(id="s", transport="stdio", command=[sys.executable, "-c", "pass"])
         self.assertIn("s", registry.load())
 
     def test_four_full_cycles_leave_one_backup_and_no_config(self):
         config = registry.config_path()
         before = sorted(p.name for p in config.parent.iterdir()) if config.parent.exists() else []
         for round_number in range(4):
-            self.add(id="cycle", transport="stdio", command=f"python3 -c pass #{round_number}")
-            registry.update("cycle", {"command": f"python3 -c pass #{round_number + 1}"})
+            self.add(id="cycle", transport="stdio", command=[sys.executable, "-c", f"pass #{round_number}"])
+            registry.update("cycle", {"command": [sys.executable, "-c", f"pass #{round_number + 1}"]})
             registry.rollback("cycle")
             registry.remove_with_backup("cycle")
         after = sorted(p.name for p in config.parent.iterdir()) if config.parent.exists() else []
@@ -170,7 +171,7 @@ class NoLitterTests(RegistryCase):
 
 class HealthTests(RegistryCase):
     def test_a_working_entry_is_reported_ok(self):
-        self.add(id="ok", transport="stdio", command=f"{sys.executable} -c pass")
+        self.add(id="ok", transport="stdio", command=[sys.executable, "-c", "pass"])
         row = next(r for r in registry.health()["servers"] if r["id"] == "ok")
         self.assertTrue(row["ok"], row["problems"])
 
@@ -197,9 +198,12 @@ class HealthTests(RegistryCase):
         self.assertEqual(row["problems"][0]["code"], "command")
 
     def test_a_relative_binary_is_looked_up_in_path(self):
-        self.add(id="sh", transport="stdio", command="sh -c true")
-        row = next(r for r in registry.health()["servers"] if r["id"] == "sh")
-        self.assertTrue(row["ok"])
+        """`sh` does not exist on Windows, so the check asks PATH for something
+        every platform has: the interpreter running the test."""
+        binary = os.path.basename(sys.executable)
+        self.add(id="interp", transport="stdio", command=[binary, "-c", "pass"])
+        row = next(r for r in registry.health()["servers"] if r["id"] == "interp")
+        self.assertTrue(row["ok"], row["problems"])
 
     def test_health_never_touches_the_network(self):
         """It is called by the panel on every render; a slow check would make
@@ -270,6 +274,12 @@ class ProcessTests(unittest.TestCase):
 
     @staticmethod
     def _alive(pid: int) -> bool:
+        """`os.kill(pid, 0)` is a permission probe on POSIX and a *termination*
+        on Windows, so it is not used here."""
+        if os.name == "nt":
+            out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}"],
+                                 capture_output=True, text=True).stdout
+            return str(pid) in out
         try:
             os.kill(pid, 0)
         except OSError:
@@ -282,7 +292,9 @@ class ProcessTests(unittest.TestCase):
 
         entry = registry.from_spec({
             "id": "fake", "transport": "stdio",
-            "command": f"{sys.executable} {self.server}",
+            # A list, not a string: a string is split the way a shell would,
+            # and `C:\Program Files\...` does not survive that.
+            "command": [sys.executable, str(self.server)],
         }, preset="fake")
         registry.upsert(entry)
 
@@ -298,14 +310,15 @@ class ProcessTests(unittest.TestCase):
             time.sleep(0.05)
         self.assertFalse(self._alive(pid), "the child outlived its configuration")
         self.assertEqual(registry.load(), {})
-        # And nothing is left running the script: `ps` matches the exact path,
-        # not the word, or the check finds its own command line.
-        listing = subprocess.run(["ps", "-eo", "pid,args"], capture_output=True,
-                                 text=True).stdout
-        left = [line for line in listing.splitlines()
-                if str(self.server) in line and "ps -eo" not in line
-                and "unittest" not in line]
-        self.assertEqual(left, [], f"left behind: {left}")
+        # And nothing is left running the script. `ps` exists on POSIX only;
+        # the pid check above already covers the Windows case.
+        if os.name != "nt":
+            listing = subprocess.run(["ps", "-eo", "pid,args"], capture_output=True,
+                                     text=True).stdout
+            left = [line for line in listing.splitlines()
+                    if str(self.server) in line and "ps -eo" not in line
+                    and "unittest" not in line]
+            self.assertEqual(left, [], f"left behind: {left}")
 
 
 if __name__ == "__main__":
