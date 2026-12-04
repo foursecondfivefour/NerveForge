@@ -41,8 +41,12 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
               "`.js`, `.json`, `.svg`, `.png`, `.webp`, `.ico`, `.woff2`. Без токена."),
     "docs": ("Agent documentation", "Markdown API manual (same text as `/api/docs`).",
              "Документация для агентов", "Markdown-справка по API (тот же текст в `/api/docs`)."),
-    "agent_prompt": ("Agent prompt", "Ready-made system prompt and endpoint list.",
-                     "Промпт для агента", "Готовый системный промпт и список эндпоинтов."),
+    "agent_prompt": ("Agent prompt", "Ready-made system prompt and endpoint list. Public, and "
+                                     "deliberately free of credentials: it says to ask the operator "
+                                     "for the passphrase instead of publishing it.",
+                     "Промпт для агента", "Готовый системный промпт и список эндпоинтов. Публичный "
+                                          "и намеренно без учётных данных: велит спросить у "
+                                          "оператора фразу, а не публикует её."),
     "health": ("Liveness probe", "`{\"ok\": true}`; used by the tunnel at startup.",
                "Проверка живости", "`{\"ok\": true}`; используется туннелем при старте."),
     "admin_hint": ("Admin listener address",
@@ -56,9 +60,11 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
     "limits_set": ("Set limits", "`max_command_mb`, `max_output_mb`, `max_body_mb`; 0 and `false` are rejected.",
                    "Задать лимиты", "`max_command_mb`, `max_output_mb`, `max_body_mb`; 0 и `false` отклоняются."),
     "quick": ("State summary", "Platform, shells, tunnel, full access, limits, upload allowlist, "
-                               "`local_admin_url`, `phrase`.",
+                               "`local_admin_url`. Carries no credentials: the token is obtained "
+                               "from the loopback listener and so is the passphrase.",
               "Сводка состояния", "Платформа, оболочки, туннель, полный доступ, лимиты, allowlist "
-                                   "загрузок, `local_admin_url`, `phrase`."),
+                                   "загрузок, `local_admin_url`. Учётных данных не содержит: токен "
+                                   "берётся у loopback-слушателя, фраза — там же."),
     "tunnel": ("Tunnel state", "`mode`, `url`, `updated_at`, `pending` (a request is queued), `error` "
                               "(why the last switch failed, or `null`).",
                "Состояние туннеля", "`mode`, `url`, `updated_at`, `pending` (есть неприменённая заявка), `error` "

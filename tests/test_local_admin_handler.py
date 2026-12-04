@@ -98,7 +98,7 @@ class BootstrapTests(unittest.TestCase):
         handler = FakeAdmin(headers={"Origin": PANEL})
         with patch.object(FakeAdmin, "origins", {PANEL}):
             handler.route_get("/bootstrap")
-        self.assertEqual(handler.payload, {"token": "t" * 40})
+        self.assertEqual(handler.payload["token"], "t" * 40)
 
     def test_a_foreign_origin_gets_no_token(self):
         handler = FakeAdmin(headers={"Origin": "https://evil.example"})
@@ -106,6 +106,22 @@ class BootstrapTests(unittest.TestCase):
             handler.route_get("/bootstrap")
         self.assertEqual(handler.status, 403)
         self.assertNotIn("token", handler.payload or {})
+
+    def test_the_passphrase_rides_along_with_the_token(self):
+        """The panel needs it to arm full access, and this listener is the only
+        place outside the terminal banner where it exists."""
+        from nerveforge.services.full_access import FULL_ACCESS_PHRASE
+        handler = FakeAdmin(headers={"Origin": PANEL})
+        with patch.object(FakeAdmin, "origins", {PANEL}):
+            handler.route_get("/bootstrap")
+        self.assertEqual(handler.payload["phrase"], FULL_ACCESS_PHRASE)
+
+    def test_a_foreign_origin_gets_no_passphrase_either(self):
+        handler = FakeAdmin(headers={"Origin": "https://evil.example"})
+        with patch.object(FakeAdmin, "origins", {PANEL}):
+            handler.route_get("/bootstrap")
+        self.assertEqual(handler.status, 403)
+        self.assertNotIn("phrase", handler.payload or {})
 
     def test_bootstrap_does_not_require_a_bearer_token(self):
         """It is how the panel gets one in the first place; requiring it would

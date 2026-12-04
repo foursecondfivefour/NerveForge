@@ -99,7 +99,9 @@ class V7BridgeTests(unittest.TestCase):
     def test_quick_and_tunnel_endpoints(self):
         status, body = self.call("GET", "/api/quick")
         self.assertEqual(status, 200)
-        self.assertEqual(body["phrase"], bridge.FULL_ACCESS_PHRASE)
+        # The passphrase is loopback-only now: the panel reads it from
+        # 127.0.0.1:8767/bootstrap together with the token.
+        self.assertNotIn("phrase", body)
         self.assertIn("capabilities", body)
         status, body = self.call("GET", "/api/tunnel")
         self.assertEqual(status, 200)

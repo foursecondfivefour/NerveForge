@@ -225,8 +225,10 @@ class QuickShapeTests(unittest.TestCase):
         from nerveforge import bridge
         quick = bridge.quick_state()
         for key in ("version", "platform", "tunnel", "full_access", "limits",
-                    "local_admin_port", "local_admin_url", "phrase", "capabilities"):
+                    "local_admin_port", "local_admin_url", "capabilities"):
             self.assertIn(key, quick)
+        # 8.9.0 removed it: the passphrase reaches the panel over loopback only.
+        self.assertNotIn("phrase", quick)
         self.assertTrue(quick["local_admin_url"].startswith("http://127.0.0.1:"))
         self.assertEqual(quick["local_admin_url"].rsplit(":", 1)[-1], str(quick["local_admin_port"]))
 
@@ -254,7 +256,10 @@ class TunnelAndPhraseUsabilityTests(unittest.TestCase):
 
     def test_passphrase_is_still_never_hardcoded(self):
         self.assertNotIn("yesiknow", self.js)
-        self.assertIn("now.phrase", self.overview, "it comes from /api/quick")
+        self.assertIn("now.phrase", self.overview, "it comes from the loopback bootstrap")
+        self.assertNotIn("quick.phrase", self.controller,
+                         "the public /api/quick answer must not carry the passphrase anymore")
+        self.assertIn("bootstrapSession", self.controller)
 
     def test_tunnel_error_is_rendered_and_kept_after_the_toast(self):
         self.assertIn("tunnelError", self.overview)
@@ -369,7 +374,7 @@ class BootstrapAndAdminAccessTests(unittest.TestCase):
         self.assertIn("local_admin_url", self.api)
 
     def test_bootstrap_tries_more_than_one_route(self):
-        body = self.api.split("async bootstrapToken()", 1)[1].split("return '';", 1)[0]
+        body = self.api.split("async bootstrapSession()", 1)[1].split("return { token: '', phrase: '' };", 1)[0]
         self.assertGreaterEqual(body.count("attempts.push"), 2,
                                 "one route is not enough: the listener may be unreachable")
 

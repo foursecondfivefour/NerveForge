@@ -1,4 +1,4 @@
-# Security policy — NerveForge 8.8.0
+# Security policy — NerveForge 8.9.0
 
 **English** · [Русский](docs/ru/SECURITY.md)
 
@@ -21,10 +21,15 @@ example configs. The local panel receives the token only from the loopback addre
 
 ## Full access
 
-`POST /api/full-access/config` (bearer plus the exact passphrase `yesiknow`) enables an arbitrary
-shell **remotely** — a deliberate change from 6.x, where arming was local only. The passphrase
-guards against a stray click; it is not a second factor. Anyone who knows both the token and the
-address can send the same phrase.
+`POST /api/full-access/config` (bearer plus the passphrase printed in the terminal at startup)
+enables an arbitrary shell **remotely** — a deliberate change from 6.x, where arming was local
+only. The passphrase guards against a stray click; it is not a second factor. Anyone who knows the
+token can read the phrase from the local panel and send it.
+
+The phrase is deliberately **not** in any public answer. `GET /api/agent-prompt` used to publish it
+to whoever knew the URL, which made the second step of a two-step switch pointless; since 8.9.0 it
+tells the agent to ask the operator instead. The panel receives it from the loopback listener
+`127.0.0.1:8767/bootstrap`, together with the token, after the same Origin check.
 
 Once armed:
 
