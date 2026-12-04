@@ -78,7 +78,10 @@ def command_targets() -> Path | None:
     """
     import os
 
-    name = "nerveforge.exe" if os.name == "nt" else "nerveforge"
+    # `.cmd`, not `.exe`: `write_launcher` writes a batch file for either name,
+    # and a batch file called `nerveforge.exe` is "not a valid Win32
+    # application" — the command the installer put on PATH never ran.
+    name = "nerveforge.cmd" if os.name == "nt" else "nerveforge"
     home = Path.home()
     candidates = [home / ".local" / "bin", home / "bin"]
     if os.name == "nt":

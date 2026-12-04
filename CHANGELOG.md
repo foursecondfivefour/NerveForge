@@ -204,6 +204,15 @@ test in `tests/test_review_*.py`.
   it holds the public URL); a status, error or request file that parses but has
   the wrong shape no longer turns `GET /api/tunnel` into a 500.
 
+- **The `nerveforge` command the installer put on PATH never ran on Windows**:
+  it was a batch file named `nerveforge.exe` ("not a valid Win32
+  application"). It is now `nerveforge.cmd`, and `uninstall` also removes the
+  Python file the shim runs.
+- **`setup_windows.ps1` died with a stack trace on a machine without Python**:
+  the Microsoft Store alias writes to stderr, which `$ErrorActionPreference =
+  'Stop'` turns into a terminating error in Windows PowerShell 5.1, so the
+  friendly "install Python" message never appeared. The probe now tolerates it.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

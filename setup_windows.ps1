@@ -30,8 +30,20 @@ function Find-Python {
             '-c',
             'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)'
         )
-        & $exe.Source @probe 2>$null
-        if ($LASTEXITCODE -eq 0) { return $exe.Source }
+        # The Microsoft Store alias (WindowsApps\python.exe) and a `py` with no
+        # interpreter behind it both write to stderr; with
+        # $ErrorActionPreference = 'Stop', Windows PowerShell 5.1 turns that
+        # into a terminating error, and the script died with a red stack trace
+        # instead of the message below. A failed probe means "try the next one".
+        try {
+            $ErrorActionPreference = 'Continue'
+            & $exe.Source @probe 2>$null
+            if ($LASTEXITCODE -eq 0) { return $exe.Source }
+        } catch {
+            continue
+        } finally {
+            $ErrorActionPreference = 'Stop'
+        }
     }
     return $null
 }

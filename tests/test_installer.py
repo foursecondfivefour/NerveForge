@@ -262,7 +262,7 @@ class CommandStepTests(TempHome):
 
     def test_a_launcher_is_a_python_file_with_an_absolute_root(self):
         target = self.root / ".local" / "bin" / (
-            "nerveforge.exe" if sys.platform.startswith("win") else "nerveforge")
+            "nerveforge.cmd" if sys.platform.startswith("win") else "nerveforge")
         with mock.patch.object(apps, "command_targets", return_value=target):
             step = actions.install_command(self.ctx(command=True), Step("command", "Command"))
         self.assertIs(step.outcome, Outcome.DONE)
@@ -287,7 +287,7 @@ class CommandStepTests(TempHome):
             self.assertIsNone(apps.command_targets())
         local.mkdir(parents=True)
         on_path = os.pathsep.join([str(system), str(local)])
-        expected = local / ("nerveforge.exe" if os.name == "nt" else "nerveforge")
+        expected = local / ("nerveforge.cmd" if os.name == "nt" else "nerveforge")
         with mock.patch.dict(os.environ, {"PATH": on_path}), \
                 mock.patch.object(Path, "home", return_value=self.root):
             self.assertEqual(apps.command_targets(), expected)
