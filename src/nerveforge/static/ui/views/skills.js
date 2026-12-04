@@ -238,6 +238,7 @@ export function createSkills({ store, i18n, controller, toast }) {
       ];
       if (check && check.reason) children.push(el('p', { cls: 'meta', text: check.reason }));
       if (row.edited) children.push(el('p', { cls: 'meta', text: t('skills.dlBackup') }));
+      if (row.shadowed) children.push(el('p', { cls: 'meta', text: t('skills.dlShadowed') }));
 
       const actions = [];
       const checkButton = el('button', {
@@ -352,8 +353,11 @@ export function createSkills({ store, i18n, controller, toast }) {
       if (row.refused) {
         children.push(el('p', { cls: 'meta', text: row.refused }));
       }
+      if (row.shipped) {
+        children.push(el('p', { cls: 'meta', text: t('skills.findShipped', { name: row.name }) }));
+      }
       const actions = [];
-      if (!row.refused && row.score > 0) {
+      if (!row.refused && !row.shipped && row.score > 0) {
         const button = el('button', {
           cls: 'btn', attrs: { type: 'button' }, dataset: { size: 'sm', variant: 'secondary' },
           text: row.installed ? t('skills.findReinstall') : t('skills.findInstall'),

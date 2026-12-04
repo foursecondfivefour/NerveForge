@@ -327,6 +327,32 @@ test in `tests/test_review_*.py`.
   store declares every key the views read. Logic tests run the real modules in
   node (`tests/panel_harness.mjs`).
 
+- **MCP store review.** The mutation gate missed the common write verbs
+  (`update_issue`, `edit_file`, `move_file`, `merge_pull_request`,
+  `push_files`, `add-…`), so they ran without the operator's confirmation; the
+  list now covers them. Offline, every read of `/api/mcp` retried the
+  always-on documentation server and paid a full connect timeout; a failure is
+  now left alone for 60 s (an explicit connect still tries). One slow launch
+  held the service lock, so the MCP screen and every other connect hung behind
+  it; launches are now serialised per server. A catalogue placeholder
+  (`TOKEN=""`) overrode the token exported in the shell. Adding a catalogue
+  entry twice replaced it and the values typed into it since (now a 409, and
+  the panel shows it as added). Deleting a preset that was only connected
+  stopped it and then answered 404. A package preset could not be stored
+  through `POST /api/mcp/config`, and a blocked package hid a usable remote of
+  the same registry entry. In the panel, a disabled or unreachable server's
+  409 was offered as "this tool changes state — run anyway?", delete and
+  rollback left the dead session's tools open, and a schema property that is
+  not an object broke the argument skeleton.
+
+- **Skills store review.** A downloaded skill with the name of a shipped one
+  was written, reported as installed, never shown and could not be removed; it
+  is now refused, the finder says why, and a leftover folder is marked and
+  removable. A reinstall from the finder replaced a hand-edited `SKILL.md`
+  with no copy; the old file is kept as `SKILL.md.bak`. In the panel the
+  finder kept offering "Install" after an install, and a removal left its
+  check result, the open document and "Reinstall" behind.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

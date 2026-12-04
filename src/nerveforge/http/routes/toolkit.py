@@ -333,6 +333,11 @@ def delete_mcp_server(handler, path):
     if not server_id:
         raise BadRequest("id is required")
     server_id = str(server_id)
+    # An id that is not stored is a 404 *before* anything happens: deleting a
+    # preset that was only connected (context7) used to stop its session and
+    # then answer "unknown server", which reads as "nothing was done".
+    if server_id not in registry.load():
+        raise NotFound(f"unknown MCP server: {server_id}")
     stopped = _service(handler).disconnect(server_id)
     try:
         result = registry.remove_with_backup(server_id)
@@ -442,8 +447,13 @@ def get_skills_sources(handler, path):
                      "score": skillrank.score(candidate, text=text),
                      "explanation": skillrank.explain(candidate),
                      "best": (candidate.repository, candidate.path) in win_keys,
-                     "installed": (skillcatalog.downloaded_dir() / candidate.name
-                                   / "SKILL.md").is_file()})
+                     # A name the bridge ships cannot be installed (it would be
+                     # hidden behind the shipped skill); the panel says so
+                     # instead of offering a button that is refused.
+                     "shipped": candidate.name in skillcatalog.BY_ID,
+                     "installed": (candidate.name not in skillcatalog.BY_ID
+                                   and (skillcatalog.downloaded_dir() / candidate.name
+                                        / "SKILL.md").is_file())})
     return handler.send_json({"candidates": rows, "best": len(winners),
                               "error": "; ".join(part for part in (error, read_error) if part),
                               "query": query, "installed": skillsource.installed()})
@@ -586,6 +596,12 @@ def post_mcp_catalogue_add(handler, path):
         raise BadRequest(f"{name} cannot be started here: {match.blocked_by}")
 
     preset = match.as_preset()
+    # Adding twice replaced the stored entry wholesale, and with it the values
+    # the operator had typed into `env` or `headers` since — the API key. The
+    # entry is changed with /api/mcp/update, which also keeps a backup.
+    if preset.id in registry.load():
+        raise Conflict(f"{preset.id} is already in your list; "
+                       "change it with POST /api/mcp/update")
     spec = {"id": preset.id, "title": preset.title, "transport": preset.transport,
             "kind": preset.kind}
     if preset.transport == "stdio":

@@ -375,14 +375,23 @@ export function createController({ store, api, i18n, toast }) {
     return answer;
   }
 
+  /* Delete and rollback both stop the server's session on the bridge. The
+   * tool pane kept listing the tools of that dead session, and a call from it
+   * reconnected — to the configuration that was just removed or replaced. */
+  function closeToolsOf(id) {
+    if (state().mcpOpen === id) store.update({ mcpOpen: null, mcpTool: null, mcpTools: [] });
+  }
+
   async function mcpRollback(id) {
     const answer = await api.request('/api/mcp/rollback', { method: 'POST', body: { id } });
+    closeToolsOf(id);
     await loadMcp();
     return answer;
   }
 
   async function mcpDelete(id) {
     const answer = await api.request(`/api/mcp/delete?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    closeToolsOf(id);
     await loadMcp();
     return answer;
   }
@@ -405,8 +414,18 @@ export function createController({ store, api, i18n, toast }) {
   }
 
   async function skillInstall(repository, path) {
-    return api.request('/api/skills/downloaded', { method: 'POST',
+    const report = await api.request('/api/skills/downloaded', { method: 'POST',
       body: { repository, path } });
+    // The search results are not fetched again, so the row kept saying
+    // "Install" for a skill that now is; every candidate with that name is.
+    const name = report.id;
+    if (name) {
+      const rows = (state().skillCandidates || []).map(
+        (row) => (row.name === name ? { ...row, installed: true } : row));
+      store.update({ skillCandidates: rows });
+      await reopenIfOpen(name);
+    }
+    return report;
   }
 
   async function loadDownloaded() {
@@ -416,8 +435,17 @@ export function createController({ store, api, i18n, toast }) {
   }
 
   async function skillRemove(name) {
-    return api.request(`/api/skills/downloaded/${encodeURIComponent(name)}`,
+    const answer = await api.request(`/api/skills/downloaded/${encodeURIComponent(name)}`,
       { method: 'DELETE' });
+    // A check result outlived the file, and so did the open document and the
+    // finder's "Reinstall": all three describe a skill that is gone.
+    const checks = { ...(state().skillChecks || {}) };
+    delete checks[name];
+    const rows = (state().skillCandidates || []).map(
+      (row) => (row.name === name ? { ...row, installed: false } : row));
+    store.update({ skillChecks: checks, skillCandidates: rows });
+    if (state().openSkill === name) store.update({ openSkill: null, skillsBody: null });
+    return answer;
   }
 
   /* Checking is a read and only happens on a click: the bridge has no timer

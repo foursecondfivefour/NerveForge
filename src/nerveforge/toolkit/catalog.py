@@ -251,8 +251,13 @@ def parse_server(record: object) -> CatalogEntry | None:
     )
 
     argv, blocked, env = safe_command(server.get("packages"))
-    if argv:
-        return replace(entry, transport="stdio", command=argv, env=env, blocked_by=blocked)
+    if argv and not blocked:
+        return replace(entry, transport="stdio", command=argv, env=env)
+    # A package that cannot run here (it speaks HTTP, not stdio) used to win
+    # over a usable remote of the same server, and the row was shown as
+    # blocked although the registry offered a way in.
+    package = replace(entry, transport="stdio", command=argv, env=env,
+                      blocked_by=blocked) if argv else None
 
     # A remote is the intended way in when there are any, so a refused endpoint
     # is the more useful reason than "no package": it names the actual problem.
@@ -267,6 +272,8 @@ def parse_server(record: object) -> CatalogEntry | None:
             if url:
                 return replace(entry, url=url)
             blocked = blocked if blocked != "no package" else why
+    if package is not None:
+        return package
     return replace(entry, blocked_by=blocked or "nothing this bridge can start")
 
 

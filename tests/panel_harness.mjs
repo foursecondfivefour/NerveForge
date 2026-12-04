@@ -180,6 +180,50 @@ async function controllerWith({ routes, bootstrap, storage } = {}) {
   results.tunnel = { outcome };
 }
 
+/* MCP store: delete and rollback close the tool pane of the server they stop */
+{
+  const { store, controller } = await controllerWith({
+    routes: { '/api/mcp': { connected: [], configured: [], presets: [] },
+      '/api/mcp/rollback': { ok: true } },
+  });
+  store.update({ mcpOpen: 'mine', mcpTool: 'decompile', mcpTools: [{ name: 'decompile' }] });
+  await controller.mcpDelete('mine');
+  const afterDelete = { open: store.get().mcpOpen, tools: store.get().mcpTools.length };
+  store.update({ mcpOpen: 'other', mcpTools: [{ name: 'x' }] });
+  await controller.mcpDelete('mine');
+  const otherKept = store.get().mcpOpen;
+  store.update({ mcpOpen: 'mine', mcpTools: [{ name: 'x' }] });
+  await controller.mcpRollback('mine');
+  results.storeMcp = { afterDelete, otherKept, afterRollback: store.get().mcpOpen };
+}
+
+/* skills store: the finder and the downloaded list follow install and remove */
+{
+  const { store, controller } = await controllerWith({
+    routes: {
+      'request /api/skills/downloaded': (options) => (options && options.method === 'POST'
+        ? { ok: true, id: 'triage' } : { skills: [] }),
+      '/api/skills/downloaded/triage': { ok: true, id: 'triage' },
+    },
+  });
+  store.update({ skillCandidates: [
+    { name: 'triage', repository: 'a/b', installed: false },
+    { name: 'triage', repository: 'c/d', installed: false },
+    { name: 'other', repository: 'e/f', installed: false },
+  ] });
+  await controller.skillInstall('a/b', 'skills/triage/SKILL.md');
+  const installed = store.get().skillCandidates.map((row) => row.installed);
+  store.update({ skillChecks: { triage: { state: 'update' }, other: { state: 'current' } },
+    openSkill: 'triage', skillsBody: { id: 'triage', body: 'x' } });
+  await controller.skillRemove('triage');
+  results.storeSkills = {
+    installed,
+    afterRemove: store.get().skillCandidates.map((row) => row.installed),
+    checks: Object.keys(store.get().skillChecks),
+    openSkill: store.get().openSkill,
+  };
+}
+
 /* store: an equal answer is not a change */
 {
   const { createStore } = await load('core/store.js');
