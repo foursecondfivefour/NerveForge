@@ -85,14 +85,16 @@ export function createApi(store, i18n) {
      * machine. The legacy same-origin route stays as a fallback for the explicit
      * preview flag and is closed by default on the server.
      */
-    async bootstrapToken() {
+    async bootstrapSession() {
       const attempts = [];
       if (resolvedAdminUrl) attempts.push(() => this.admin('/bootstrap'));
       // Same origin: an embedder may proxy the listener under one port.
       attempts.push(() => call('', '/bootstrap', { auth: false }));
       // Then the loopback listener the server advertises on a public route. It
       // cannot come from /api/quick: that answer is behind the token this very
-      // call is trying to obtain.
+      // call is trying to obtain. The passphrase rides along for the same
+      // reason: both are loopback-only credentials, neither belongs in a public
+      // answer.
       attempts.push(() => call('', '/api/admin-hint', { auth: false }).then((hint) => {
         if (!hint || !hint.local_admin_url) throw new Error('no admin hint');
         resolvedAdminUrl = String(hint.local_admin_url).replace(/\/$/, '');
@@ -101,10 +103,12 @@ export function createApi(store, i18n) {
       for (const attempt of attempts) {
         try {
           const data = await attempt();
-          if (data && typeof data.token === 'string' && data.token.length >= 32) return data.token;
+          if (data && typeof data.token === 'string' && data.token.length >= 32) {
+            return { token: data.token, phrase: typeof data.phrase === 'string' ? data.phrase : '' };
+          }
         } catch (_) { /* try the next one */ }
       }
-      return '';
+      return { token: '', phrase: '' };
     },
   };
 }

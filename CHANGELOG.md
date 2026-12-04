@@ -2,6 +2,65 @@
 
 **English** · [Русский](docs/ru/CHANGELOG.md)
 
+## 8.9.0
+
+The second step of arming full access was published. `GET /api/agent-prompt`
+has always been public — that is the point, it is how a fresh agent learns the
+protocol — and it answered with `"full_access_phrase": "yesiknow"` to anyone who
+knew the URL. The passphrase was meant to stop a stray click, not to be a
+secret, but a constant printed to the whole internet is not a step at all.
+
+### The phrase is a loopback credential now
+
+It travels with the token, because it is the same kind of thing and can be
+delivered by the same listener:
+
+| Where | Before | Now |
+|---|---|---|
+| `GET /api/agent-prompt` (public) | `full_access_phrase: "yesiknow"` | a hint saying to ask the operator |
+| `GET /api/quick` (bearer) | `phrase: "yesiknow"` | absent |
+| `GET 127.0.0.1:8767/bootstrap` (loopback, Origin-checked) | `{token}` | `{token, phrase}` |
+| The terminal banner | printed | printed, unchanged |
+
+The panel reads it from `/bootstrap` on every boot and does not cache it, so
+arming full access in the browser still works and nothing needs the phrase from
+a public answer anymore. `SECURITY.md` still says the passphrase guards against
+a stray click and is not a second factor; that was true before and stays true,
+but it is now at least not pre-announced.
+
+### One constant, not three
+
+`services/system.py` carried the literal twice, next to the real definition in
+`services/full_access.py`. Both copies now import `FULL_ACCESS_PHRASE`, and a
+test fails if the string appears anywhere else under `src/`.
+
+
+### A container, and a role that installs one
+
+`docker/Dockerfile` builds a small image (`python:3.12-slim`, no runtime
+dependencies, `cloudflared` included, non-root uid 10001). `docker/docker-compose.yml`
+adds the two volumes that matter and publishes the loopback bootstrap listener on
+`127.0.0.1` only. The tunnel is off by default: a container that opens a public
+address on start is a surprise with a shell behind it.
+
+`ansible/roles/nerveforge` does the same job for a long-lived host — dedicated
+user, data directory, hardened systemd unit, optional `cloudflared` — and
+deliberately never arms full access and never stores the token.
+
+### The panel was not in the package
+
+Exercising a real `pip install` instead of a checkout found that `static/` and
+`assets/` sat *next to* the package, so an installed copy resolved them to a
+directory that does not exist and served 404 for every stylesheet and module. The
+container would have shown an empty page. Both directories moved inside
+`nerveforge/` and are declared in `package-data`; an installed NerveForge now
+serves its own panel without the repository around it.
+
+### Breaking
+
+`GET /api/quick` no longer returns `phrase`. A client that read it there must
+call `/bootstrap` on the loopback listener instead.
+
 ## 8.8.0
 
 A downloaded skill was a copy that never learned it had an original. 8.6 made it

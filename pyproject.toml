@@ -43,8 +43,12 @@ where = ["src"]
 # as a repository checkout. Without this the catalogue would list twelve skills
 # whose bodies degrade to one-line summaries.
 [tool.setuptools.package-data]
+# The panel and the brand files are part of the installed package, not a
+# sibling directory: `pip install .` used to produce a server with an empty
+# panel, which went unnoticed until the Docker image exercised a real install.
 nerveforge = ["toolkit/skills/*/SKILL.md", "toolkit/skills_flat/*.md", "toolkit/skills/*/*",
-              "toolkit/skills/*/*/*"]
+              "toolkit/skills/*/*/*",
+              "static/*", "static/**/*", "assets/*"]
 
 [tool.setuptools.dynamic]
 version = {attr = "nerveforge._version.__version__"}

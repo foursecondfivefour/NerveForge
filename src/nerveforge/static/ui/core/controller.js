@@ -47,7 +47,6 @@ export function createController({ store, api, i18n, toast }) {
     store.update({
       capabilities: quick.capabilities || {},
       tunnel: quick.tunnel || { mode: 'none', url: null },
-      phrase: quick.phrase || '',
       version: quick.version || '',
       limits: quick.limits || null,
     });
@@ -112,12 +111,16 @@ export function createController({ store, api, i18n, toast }) {
   async function startSession() {
     let token = state().token;
     if (!token) {
-      const minted = await api.bootstrapToken();
-      if (minted) {
-        token = minted;
+      const minted = await api.bootstrapSession();
+      if (minted.token) {
+        token = minted.token;
         localStorage.setItem('nerveForgeToken', token);
         store.update({ token });
       }
+      // The passphrase is not cached and not in /api/quick: it is read from the
+      // loopback listener on every boot, which is the only place it exists
+      // outside the terminal banner.
+      if (minted.phrase) store.update({ phrase: minted.phrase });
     }
     return token;
   }

@@ -1,0 +1,13 @@
+---
+# Entry point. Copy inventory.example.ini to inventory.ini, put your host in,
+# then:  ansible-playbook -i inventory.ini site.yml
+#
+# Nothing here opens a tunnel. Read docker/docker-compose.yml and SECURITY.md
+# first: a bridge reachable from the internet with a token you have not thought
+# about is the whole risk of this product in one sentence.
+- name: NerveForge gateway
+  hosts: nerveforge
+  become: true
+  gather_facts: true
+  roles:
+    - role: nerveforge

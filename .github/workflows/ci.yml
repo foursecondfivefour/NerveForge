@@ -35,7 +35,7 @@ jobs:
           fi
           exit 0
       - name: JavaScript syntax
-        run: find static -name '*.js' -print0 | xargs -0 -n1 node --check
+        run: find src/nerveforge/static -name '*.js' -print0 | xargs -0 -n1 node --check
       - name: Generated docs and version consistency
         run: |
           python scripts/gen_api_doc.py --check
@@ -69,9 +69,38 @@ jobs:
           fi
           exit 0
       - name: JavaScript syntax
-        run: find static -name '*.js' -print0 | xargs -0 -n1 node --check
+        run: find src/nerveforge/static -name '*.js' -print0 | xargs -0 -n1 node --check
       - name: Generated docs and version consistency
         run: |
           python scripts/gen_api_doc.py --check
           python scripts/bump_version.py --check
           python scripts/check_docs.py
+
+  image:
+    # The Dockerfile installs the project the way a user does, into a prefix with
+    # no repository around it — the check that found the missing panel in 8.9.0.
+    # Building it on every push keeps that from regressing silently.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -f docker/Dockerfile -t nerveforge:ci .
+      - name: The panel is served from inside the install
+        run: |
+          docker run -d --name nf -p 8766:8766 --tmpfs /data nerveforge:ci
+          for i in $(seq 1 45); do
+            if curl -fsS -m 2 http://127.0.0.1:8766/api/health >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          set -e
+          test "$(curl -sf -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/)" = "200"
+          test "$(curl -sf -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/static/app.js)" = "200"
+          test "$(curl -sf -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/assets/nerveforge-mark.png)" = "200"
+          # A 200 with an empty body is what a broken static directory looked
+          # like; assert there is a panel in the answer.
+          test "$(curl -sf http://127.0.0.1:8766/ | wc -c)" -gt 500
+          # The build must not leave the passphrase in a public answer.
+          curl -sf http://127.0.0.1:8766/api/agent-prompt | grep -qv yesiknow
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs nf || true

@@ -1,6 +1,6 @@
-# NerveForge 8.8.0 ⚡ Arena.ai ↔ PC & Android Bridge
+# NerveForge 8.9.0 ⚡ Arena.ai ↔ PC & Android Bridge
 
-![NerveForge — Build boldly. Ship cleverly.](assets/nerveforge-lockup.png)
+![NerveForge — Build boldly. Ship cleverly.](src/nerveforge/assets/nerveforge-lockup.png)
 
 **English** · [Русский](docs/ru/README.md)
 
@@ -49,8 +49,9 @@ edit files, build projects and run arbitrary toolchains.
   in the workspace root without a token.
 - **Generous limits:** up to **40 MB** command, **50 MB** output and **64 MB** request bodies,
   adjustable at runtime via `GET/POST /api/limits`.
-- **Full access:** unlocked with the passphrase `yesiknow`; no artificial throttling and no
-  lock against parallel runs.
+- **Full access:** unlocked with the passphrase printed in the terminal at startup (also shown
+  in the local panel); no artificial throttling and no lock against parallel runs. The passphrase
+  is never part of a public answer — `GET /api/agent-prompt` tells an agent to ask the operator.
 - **Zero runtime dependencies:** pure Python 3.10+ standard library, no third-party `pip` packages.
   Tools the toolbox can install (radare2, jadx, …) are separate programs in the data directory; the
   Python packages it can detect (capstone, LIEF, Volatility) are never imported by the bridge.
@@ -191,8 +192,10 @@ from Context7, so an agent that sees only `tools/list` still finds current libra
 ### Step 3 — enable full access
 
 1. Open the local panel: **`http://127.0.0.1:8766/`**.
-2. In the red **full access** card enter the passphrase **`yesiknow`**, choose a duration
-   (1 minute to 24 hours; default 24 hours, idle timeout 10 minutes) and press **ENABLE**.
+2. The red **full access** card shows the passphrase (the panel receives it over loopback from
+   `127.0.0.1:8767/bootstrap`, the same place the token comes from; it is also printed in the
+   terminal banner). Enter it, choose a duration (1 minute to 24 hours; default 24 hours, idle
+   timeout 10 minutes) and press **ENABLE**.
 3. The status turns **ACTIVE** (green).
 
 To pin the bridge to a project, export `NERVEFORGE_WORKSPACE=/path/to/project` before starting.
@@ -226,11 +229,11 @@ Every protected call needs `Authorization: Bearer <token>`.
 | Method / endpoint | Auth | Purpose |
 | :--- | :--- | :--- |
 | `GET /api/docs`, `GET /llms.txt` | public | Agent manual in Markdown |
-| `GET /api/agent-prompt` | public | JSON system prompt and endpoint map |
+| `GET /api/agent-prompt` | public | JSON system prompt and endpoint map (no credentials) |
 | `GET /api/quick` | bearer | Platform summary (OS, shells, access state, limits) |
 | `GET/POST /api/limits` | bearer | Read and change command/output/body limits |
 | `POST /api/tunnel/config` | bearer | Queue a tunnel switch (`cloudflared`, `tailscale`, `none`); `202` |
-| `POST /api/full-access/config` | bearer | Arm full access: `{"armed": true, "duration_seconds": 7200, "confirmation": "yesiknow"}` |
+| `POST /api/full-access/config` | bearer | Arm full access: `{"armed": true, "duration_seconds": 7200, "confirmation": "<passphrase from the terminal>"}` |
 | `POST /api/full-access/run` | bearer | Queue a command: `{"command": "...", "timeout_seconds": 120, "shell": "bash", "cwd": "/path"}` |
 | `GET /api/full-access/jobs/<id>` | bearer | Poll status (`done`, `error`) and output |
 | `POST /api/full-access/stop` | bearer | Kill every command tree immediately |
@@ -257,11 +260,11 @@ Full allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; ad
 
 ## 🧪 Tests and code quality
 
-The repository ships **1930 automated unit tests** (Linux, Windows, Android/Termux, API, security,
+The repository ships **1937 automated unit tests** (Linux, Windows, Android/Termux, API, security,
 tunnels). CI runs them on Linux and Windows:
 
 ```bash
-python3 -m unittest discover -s tests -v      # 1930 tests
+python3 -m unittest discover -s tests -v      # 1937 tests
 python3 -m compileall -q src tests run.py     # Python bytecode
 find static -name '*.js' -print0 | xargs -0 -n1 node --check    # JavaScript syntax  # JS syntax
 bash -n setup.sh && bash -n setup_termux.sh   # hand-over scripts
@@ -283,6 +286,7 @@ Bump the version with `python3 scripts/bump_version.py X.Y.Z`.
 | [docs/PANEL.md](docs/PANEL.md) | Panel modules, data flow, design tokens, adding a screen |
 | [docs/TOOLKIT.md](docs/TOOLKIT.md) | Skills, the tool catalogue, the installer and MCP |
 | [docs/ADR/](docs/ADR/README.md) | Decisions that are expensive to reverse (0001–0006) |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | Docker image, compose stack and the Ansible role |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Checks, test layout, change checklist |
 | [docs/PUBLIC_UPLOAD.md](docs/PUBLIC_UPLOAD.md) | Public upload: allowlist and quotas |
 | [SECURITY.md](SECURITY.md) | Trust boundaries and what must not be weakened |
@@ -323,9 +327,12 @@ nerveforge/
 │   ├── installer/                # `nerveforge install`: the ten steps, the menu, the report
 │   ├── tunnel/                   # CLIs, manager and providers (cloudflared/tailscale)
 │   ├── uzhas_manager.py          # Shell runner with timeout and tree cancellation
-│   └── workspace_manager.py      # File operations, bwrap sandbox, public uploads
-├── static/                       # Web panel assets (HTML, CSS, JS)
-├── tests/                        # Unit tests (1930 tests)
+│   ├── workspace_manager.py      # File operations, bwrap sandbox, public uploads
+│   ├── static/                   # Web panel assets (HTML, CSS, JS), shipped inside the package
+│   └── assets/                   # Brand files, shipped inside the package
+├── docker/                       # Dockerfile, compose stack (see docs/DEPLOY.md)
+├── ansible/                      # Role, playbook and inventory example
+├── tests/                        # Unit tests (1937 tests)
 ├── pyproject.toml                # PEP 517/518 build metadata
 ├── nerveforge                    # ./nerveforge — start, or `install` step by step
 ├── run.py                        # Alias for ./nerveforge (old shortcuts keep working)

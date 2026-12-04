@@ -1,0 +1,174 @@
+---
+# NerveForge role: a dedicated unprivileged user, a data directory that outlives
+# the process, and a systemd unit that restarts cleanly.
+#
+# The one thing this role deliberately does NOT do is arm full access. Arming is
+# a runtime decision made by the operator in the panel with the passphrase; a
+# provisioning tool that leaves a shell armed on every reboot is a different
+# product, and not this one.
+
+- name: Assert the platform is supported
+  ansible.builtin.assert:
+    that:
+      - ansible_os_family in ['Debian', 'RedHat', 'Suse', 'Archlinux']
+      - ansible_architecture in ['x86_64', 'aarch64', 'arm64']
+    fail_msg: >-
+      This role targets Linux x86_64/aarch64 (Debian, RedHat, Suse, Arch).
+      Detected {{ ansible_os_family }}/{{ ansible_architecture }}.
+    quiet: true
+
+- name: Create the service group
+  ansible.builtin.group:
+    name: "{{ nf_group }}"
+    system: true
+    state: present
+
+- name: Create the service user
+  ansible.builtin.user:
+    name: "{{ nf_user }}"
+    group: "{{ nf_group }}"
+    system: true
+    create_home: true
+    home: "/var/lib/{{ nf_user }}"
+    shell: /usr/sbin/nologin
+    state: present
+
+- name: Create the data, workspace and install directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default(nf_user) }}"
+    group: "{{ item.group | default(nf_group) }}"
+    mode: "{{ item.mode }}"
+  loop:
+    # 0750: the token lives here and is readable by the service only.
+    - { path: "{{ nf_data_dir }}", mode: "0750" }
+    - { path: "{{ nf_workspace }}", mode: "0750" }
+    - { path: "{{ nf_home }}", mode: "0755" }
+    - { path: "{{ nf_home }}/src", mode: "0755" }
+
+- name: Install the dependencies the runtime needs
+  ansible.builtin.package:
+    name:
+      - python3
+      - python3-venv
+      - python3-pip
+      - git
+    state: present
+  when: nf_install_mode == 'source'
+
+- name: Fetch the requested version
+  ansible.builtin.git:
+    repo: "{{ nf_repo }}"
+    dest: "{{ nf_home }}/src"
+    version: "{{ nf_version }}"
+    depth: 1
+    force: true
+  become: true
+  become_user: "{{ nf_user }}"
+  register: nf_checkout
+  when: nf_install_mode == 'source'
+
+- name: Create the virtualenv
+  ansible.builtin.command:
+    cmd: "python3 -m venv {{ nf_home }}/venv"
+    creates: "{{ nf_home }}/venv/bin/python"
+  when: nf_install_mode == 'source'
+
+- name: Install NerveForge into the virtualenv
+  ansible.builtin.pip:
+    name: "{{ nf_home }}/src"
+    virtualenv: "{{ nf_home }}/venv"
+    state: present
+  become: true
+  become_user: "{{ nf_user }}"
+  when: nf_install_mode == 'source'
+  notify: Restart nerveforge
+
+- name: Install cloudflared when a Cloudflare tunnel is requested
+  ansible.builtin.get_url:
+    url: "https://github.com/cloudflare/cloudflared/releases/download/{{ nf_cloudflared_version }}/cloudflared-linux-{{ nf_cloudflared_arch }}"
+    dest: /usr/local/bin/cloudflared
+    mode: "0755"
+    checksum: "{{ nf_cloudflared_checksum | default(omit) }}"
+  when:
+    - nf_tunnel in ['cloudflared', 'auto']
+    - nf_install_mode == 'source'
+
+- name: Write the environment file
+  ansible.builtin.template:
+    src: nerveforge.env.j2
+    dest: /etc/nerveforge.env
+    owner: root
+    group: "{{ nf_group }}"
+    mode: "0640"
+  notify: Restart nerveforge
+
+- name: Install the systemd unit
+  ansible.builtin.template:
+    src: nerveforge.service.j2
+    dest: /etc/systemd/system/nerveforge.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart nerveforge
+  when: nf_install_mode == 'source'
+
+- name: Enable and start the service
+  ansible.builtin.systemd:
+    name: nerveforge
+    enabled: true
+    state: started
+    daemon_reload: true
+  when: nf_install_mode == 'source'
+
+# -- image mode ------------------------------------------------------------
+- name: Check that Docker is present for image mode
+  ansible.builtin.command: docker --version
+  register: nf_docker
+  changed_when: false
+  failed_when: nf_docker.rc != 0
+  check_mode: false
+  when: nf_install_mode == 'image'
+
+- name: Create the compose directory
+  ansible.builtin.file:
+    path: "{{ nf_home }}"
+    state: directory
+    owner: root
+    group: "{{ nf_group }}"
+    mode: "0755"
+  when: nf_install_mode == 'image'
+
+- name: Copy the compose file
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../docker/docker-compose.yml"
+    dest: "{{ nf_home }}/docker-compose.yml"
+    owner: root
+    group: "{{ nf_group }}"
+    mode: "0640"
+  when: nf_install_mode == 'image'
+
+- name: Run the compose stack
+  ansible.builtin.command:
+    cmd: docker compose -p {{ nf_compose_project }} up -d
+    chdir: "{{ nf_home }}"
+  register: nf_compose_up
+  changed_when: "'Started' in nf_compose_up.stderr or 'Created' in nf_compose_up.stderr"
+  when:
+    - nf_install_mode == 'image'
+    - not ansible_check_mode
+
+- name: Wait for the health endpoint to answer
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ nf_port }}/api/health"
+    status_code: 200
+    timeout: 5
+  register: nf_health
+  until: nf_health.status == 200
+  retries: 20
+  delay: 2
+  changed_when: false
+  when: nf_tunnel != 'none'

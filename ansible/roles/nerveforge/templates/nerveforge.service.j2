@@ -1,0 +1,43 @@
+# Managed by Ansible: roles/nerveforge/templates/nerveforge.service.j2
+[Unit]
+Description=NerveForge AI agent gateway
+Documentation=https://github.com/foursecondfivefour/NerveForge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ nf_user }}
+Group={{ nf_group }}
+EnvironmentFile=/etc/nerveforge.env
+ExecStart={{ nf_home }}/venv/bin/nerveforge --tunnel {{ nf_tunnel }} --no-browser --port {{ nf_port }}
+Restart=on-failure
+RestartSec=5s
+
+# The bridge must be able to bind 8766 and 8767, spawn shells and write the
+# workspace. It must not be able to escalate, keep privileges it dropped, or
+# touch anything outside those three paths.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+ReadWritePaths={{ nf_data_dir }} {{ nf_workspace }}
+{% if nf_harden %}
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+{% endif %}
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

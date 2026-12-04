@@ -412,19 +412,19 @@ class ContentSecurityPolicyCompatibilityTests(unittest.TestCase):
         self.root = Path(__file__).resolve().parents[1]
 
     def test_no_inline_event_handlers_or_javascript_urls(self):
-        markup = (self.root / "static" / "index.html").read_text(encoding="utf-8")
+        markup = (self.root / "src" / "nerveforge" / "static" / "index.html").read_text(encoding="utf-8")
         for needle in ("onclick=", "onchange=", "onload=", "onerror=", "onsubmit=", "javascript:"):
             self.assertNotIn(needle, markup.lower())
 
     def test_no_inline_script_blocks_or_style_blocks(self):
-        markup = (self.root / "static" / "index.html").read_text(encoding="utf-8")
+        markup = (self.root / "src" / "nerveforge" / "static" / "index.html").read_text(encoding="utf-8")
         self.assertNotIn("<script>", markup.lower())
         self.assertNotIn("<style", markup.lower())
         self.assertNotIn('style="', markup.lower())
 
     def test_panel_modules_avoid_dynamic_code_evaluation(self):
         """CSP forbids eval; check every module, not only the entry point."""
-        for path in sorted((self.root / "static").rglob("*.js")):
+        for path in sorted((self.root / "src" / "nerveforge" / "static").rglob("*.js")):
             script = path.read_text(encoding="utf-8")
             with self.subTest(module=str(path.relative_to(self.root))):
                 self.assertNotIn("eval(", script)

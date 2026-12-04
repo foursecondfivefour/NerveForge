@@ -1,0 +1,15 @@
+---
+galaxy_info:
+  role_name: nerveforge
+  author: foursecondfivefour
+  description: Install and run the NerveForge AI agent gateway under systemd or Docker
+  license: MIT
+  min_ansible_version: "2.14"
+  platforms:
+    - name: Debian
+      versions: [bookworm, trixie]
+    - name: Ubuntu
+      versions: [jammy, noble]
+    - name: EL
+      versions: ["9"]
+dependencies: []

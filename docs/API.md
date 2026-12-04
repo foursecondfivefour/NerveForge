@@ -17,7 +17,7 @@ the public uploads are reachable. Bodies are JSON objects; errors are
 |---|---|---|---|
 | `GET` | `/`, `/index.html`, `/static/*`, `/assets/*` | No | **Panel.** `index.html` plus every asset under `/static/` and `/assets/`; only `.html`, `.css`, `.js`, `.json`, `.svg`, `.png`, `.webp`, `.ico`, `.woff2`. No token. |
 | `GET` | `/llms.txt`, `/api/docs`, `/docs` | No | **Agent documentation.** Markdown API manual (same text as `/api/docs`). |
-| `GET` | `/api/agent-prompt` | No | **Agent prompt.** Ready-made system prompt and endpoint list. |
+| `GET` | `/api/agent-prompt` | No | **Agent prompt.** Ready-made system prompt and endpoint list. Public, and deliberately free of credentials: it says to ask the operator for the passphrase instead of publishing it. |
 | `GET` | `/api/health` | No | **Liveness probe.** `{"ok": true}`; used by the tunnel at startup. |
 | `GET` | `/api/admin-hint` | No | **Admin listener address.** `local_admin_url` of the loopback listener. Public, and says nothing about the token: the panel needs the address before it can ask for one. |
 
@@ -25,7 +25,7 @@ the public uploads are reachable. Bodies are JSON objects; errors are
 
 | Method | Path | Token | Purpose |
 |---|---|---|---|
-| `GET` | `/api/quick` | Bearer | **State summary.** Platform, shells, tunnel, full access, limits, upload allowlist, `local_admin_url`, `phrase`. |
+| `GET` | `/api/quick` | Bearer | **State summary.** Platform, shells, tunnel, full access, limits, upload allowlist, `local_admin_url`. Carries no credentials: the token is obtained from the loopback listener and so is the passphrase. |
 | `GET` | `/api/limits` | Bearer | **Read limits.** Current command/output/body limits. |
 | `POST` | `/api/limits` | Bearer | **Set limits.** `max_command_mb`, `max_output_mb`, `max_body_mb`; 0 and `false` are rejected. |
 | `GET` | `/api/state` | Bearer | **Queue state.** Approval queue and the YOLO/full-access flags. |

@@ -11,6 +11,7 @@ from .._version import __version__
 from ..http.routes.public_upload import public_kinds
 from ..tunnel import install
 from ..tunnel.commands import TunnelCommands
+from .full_access import FULL_ACCESS_PHRASE
 
 AGENT_DOCS_MARKDOWN = """# NerveForge AI Agent Gateway
 
@@ -139,8 +140,14 @@ def get_agent_prompt() -> dict:
             "tools": "GET /api/tools",
             "tool_install": "POST /api/tools/install",
         },
-        "full_access_phrase": "yesiknow",
-    }
+        # The passphrase is never part of a public answer. It is printed in the
+        # terminal at startup and delivered to the local panel over loopback
+        # only: GET 127.0.0.1:8767/bootstrap. An agent that needs it asks the
+        # operator, who already has it in front of them.
+        "full_access_phrase_hint": (
+            "Ask the operator: the passphrase is printed in the terminal that runs "
+            "NerveForge. It is never returned by a public endpoint."
+        ),    }
 
 
 # Single source of truth for the loopback panel listener.
@@ -153,7 +160,7 @@ class SystemService:
         self.state = state
         self.monitor = config_monitor
         self.data_dir = Path(data_dir or paths.data_dir())
-        self.full_access_phrase = "yesiknow"
+        self.full_access_phrase = FULL_ACCESS_PHRASE
         self.tunnel_commands = tunnel_commands or TunnelCommands(self.data_dir)
 
     def docs(self) -> str:
@@ -228,7 +235,6 @@ class SystemService:
             "limits": self.limits(),
             "local_admin_url": f"http://127.0.0.1:{local_admin_port}",
             "local_admin_port": local_admin_port,
-            "phrase": self.full_access_phrase,
         }
 
     def state_view(self, local_ui: bool = False) -> dict:

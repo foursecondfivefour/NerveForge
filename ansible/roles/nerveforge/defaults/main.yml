@@ -1,0 +1,42 @@
+# Defaults for the nerveforge role.
+#
+# Everything here is overridable per inventory. The two modes below are the
+# important choice; the rest is a normal systemd unit.
+
+# How the bridge is installed.
+#   source  — clone the repository and pip install it (honours nf_version)
+#   image   — run the docker/docker-compose.yml stack (needs Docker on the host)
+nf_install_mode: source
+
+# Where it lives.
+nf_user: nerveforge
+nf_group: nerveforge
+nf_home: /opt/nerveforge
+nf_data_dir: /var/lib/nerveforge
+nf_workspace: /srv/nerveforge/workspace
+
+# source mode
+nf_repo: https://github.com/foursecondfivefour/NerveForge.git
+nf_version: "8.9.0"        # a tag, a branch, or a commit
+nf_port: 8766
+nf_admin_port: 8767        # loopback bootstrap listener; never the tunnel
+
+# Tunnel: none | cloudflared | tailscale | auto
+# `none` is the default for the same reason it is the default in the image: a
+# public address is a decision, not a side effect of installing a package.
+nf_tunnel: none
+
+# image mode
+nf_image: nerveforge:latest
+nf_compose_project: nerveforge
+
+# Public drop box allowlist extension, e.g. ".txt,.log". Empty means the built-in
+# list only.
+nf_public_upload_extra: ""
+
+# Hardening. The bridge spawns the shells an agent asks for, so the sandbox here
+# cannot be perfect; it can still be much better than root with a TTY.
+nf_harden: true
+
+# The systemd unit is restarted when these change.
+nf_restart_on_change: true

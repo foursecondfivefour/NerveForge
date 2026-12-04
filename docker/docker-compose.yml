@@ -1,0 +1,62 @@
+# NerveForge, containerised.
+#
+#   docker compose -f docker/docker-compose.yml up -d
+#
+# Three decisions worth reading before you change them:
+#
+# 1. `network_mode: host` is not used. The bridge reaches its own loopback admin
+#    listener over 127.0.0.1 inside the container, which works in the default
+#    bridge network; publishing 8767 on 127.0.0.1 of the host gives the operator's
+#    browser the same path it has on a bare-metal install.
+#
+# 2. The tunnel is `none` here. Turn on `cloudflared` only when you are ready for
+#    the panel to be reachable by anyone who has the address: from that moment the
+#    bearer token is the only thing between the internet and a shell.
+#
+# 3. /data holds the token, the audit log, the skill backups and the MCP audit
+#    trail. Without the volume below, every restart reissues the token and throws
+#    away the history — which is occasionally what you want, and never a default.
+services:
+  nerveforge:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: nerveforge:latest
+    container_name: nerveforge
+    restart: unless-stopped
+    environment:
+      # none | cloudflared | tailscale | auto
+      NERVEFORGE_TUNNEL: none
+      NERVEFORGE_DATA_DIR: /data
+      NERVEFORGE_WORKSPACE: /workspace
+      # A container's 127.0.0.1 is not the host's: without this the published
+      # 8766 reaches a socket nobody is listening on.
+      NERVEFORGE_BIND: 0.0.0.0
+      # Optional: extend the anonymous drop box allowlist (see SECURITY.md).
+      # NERVEFORGE_PUBLIC_UPLOAD_EXTRA: ".txt,.log"
+    ports:
+      - "8766:8766"
+      # The bootstrap listener hands out the token and the passphrase. Loopback
+      # on the host only: publishing it on 0.0.0.0 defeats the Origin check.
+      - "127.0.0.1:8767:8767"
+    volumes:
+      - nf-data:/data
+      # Point this at the project the agent should work on. Read-write on
+      # purpose: a bridge that cannot write files is a read-only API.
+      - nf-workspace:/workspace
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8766/api/health', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    # The interpreter must be able to bind 8766/8767 and spawn the shells the
+    # agent asks for; nothing here needs privileges.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  nf-data:
+  nf-workspace:
