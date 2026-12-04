@@ -213,6 +213,23 @@ test in `tests/test_review_*.py`.
   'Stop'` turns into a terminating error in Windows PowerShell 5.1, so the
   friendly "install Python" message never appeared. The probe now tolerates it.
 
+- **A container lost its token and history on every recreate**:
+  `NERVEFORGE_DATA_DIR` was set by the Dockerfile, compose and Ansible and read
+  by nothing, so the token, passphrase and audit logs stayed in the home
+  directory outside the `/data` volume that the docs say holds them. `paths` now
+  honours `NERVEFORGE_DATA_DIR` and a new `NERVEFORGE_CONFIG_DIR`; the image
+  keeps both on `/data`. The Ansible role points them at the locations an
+  existing install already uses, so an upgrade keeps its token.
+- **Choosing a tunnel in the Ansible role failed**: the cloudflared task used
+  three variables nothing defined. They now have defaults, with the SHA-256 sums
+  Cloudflare publishes. The default `nf_version` named a tag that does not exist
+  (`8.9.0`; tags are `v`-prefixed), and the health check was skipped for the
+  default local-only setting.
+- The image verifies the cloudflared binary it downloads; the compose file no
+  longer replaces the image's `ok: true` healthcheck with a bare status check;
+  `--build-arg NERVEFORGE_UID` works (the ARG was spelled `NERVEForge_UID`). CI
+  now parses `setup_windows.ps1` with both PowerShell editions.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

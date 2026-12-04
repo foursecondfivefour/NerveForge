@@ -17,7 +17,7 @@ nf_workspace: /srv/nerveforge/workspace
 
 # source mode
 nf_repo: https://github.com/foursecondfivefour/NerveForge.git
-nf_version: "8.9.0"        # a tag, a branch, or a commit
+nf_version: "v8.12.0"      # a tag (they start with v), a branch, or a commit
 nf_port: 8766
 nf_admin_port: 8767        # loopback bootstrap listener; never the tunnel
 
@@ -25,6 +25,17 @@ nf_admin_port: 8767        # loopback bootstrap listener; never the tunnel
 # `none` is the default for the same reason it is the default in the image: a
 # public address is a decision, not a side effect of installing a package.
 nf_tunnel: none
+
+# cloudflared, downloaded when nf_tunnel is cloudflared or auto. The task used
+# these three names and nothing defined them, so choosing a tunnel failed with
+# an undefined-variable error. The sums are the ones Cloudflare publishes in the
+# notes of this release; change them together with the version.
+nf_cloudflared_version: "2024.12.2"
+nf_cloudflared_arch: "{{ 'arm64' if ansible_architecture in ['aarch64', 'arm64'] else 'amd64' }}"
+nf_cloudflared_sha256:
+  amd64: 5237675a5e806120729acc78c5be02f9db5f406717699587abfa72b49b39fe40
+  arm64: 96e8f95e878c1d4154d91c42781749ab66ca8088f1f3e6e6bc78c25c921e6b64
+nf_cloudflared_checksum: "sha256:{{ nf_cloudflared_sha256[nf_cloudflared_arch] }}"
 
 # image mode
 nf_image: nerveforge:latest

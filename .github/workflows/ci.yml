@@ -110,6 +110,18 @@ jobs:
         run: find src/nerveforge/static -name '*.js' -print0 | xargs -0 -n1 node --check
       # (the Windows job's own syntax check is above; the two jobs do not share
       # steps, which is why the Windows one is written separately)
+      - name: PowerShell scripts parse (pwsh and Windows PowerShell 5.1)
+        shell: pwsh
+        run: |
+          foreach ($exe in @('pwsh', 'powershell')) {
+            & $exe -NoProfile -Command {
+              $errors = $null
+              [System.Management.Automation.Language.Parser]::ParseFile(
+                (Resolve-Path 'setup_windows.ps1'), [ref]$null, [ref]$errors) | Out-Null
+              if ($errors) { $errors | Format-List; exit 1 }
+            }
+            if ($LASTEXITCODE) { throw "$exe could not parse setup_windows.ps1" }
+          }
       - name: The passphrase is generated, not compiled in
         shell: pwsh
         run: |
@@ -172,11 +184,12 @@ jobs:
           PROMPT="$(curl -sf http://127.0.0.1:8766/api/agent-prompt)"
           echo "$PROMPT" | grep -qv yesiknow
           echo "$PROMPT" | grep -q 'full_access_phrase_hint'
-          # The container owns a generated phrase: the file exists, is 0600, and
-          # holds something that is not the old default.
-          docker exec nf test -f /home/nerveforge/.config/nerveforge/phrase
-          docker exec nf sh -c 'test "$(stat -c %a /home/nerveforge/.config/nerveforge/phrase)" = 600'
-          GENERATED="$(docker exec nf cat /home/nerveforge/.config/nerveforge/phrase | tr -d '\r\n')"
+          # The container owns a generated phrase: the file exists on the data
+          # volume (NERVEFORGE_CONFIG_DIR), is 0600, and is not the old default.
+          docker exec nf test -f /data/config/token
+          docker exec nf test -f /data/config/phrase
+          docker exec nf sh -c 'test "$(stat -c %a /data/config/phrase)" = 600'
+          GENERATED="$(docker exec nf cat /data/config/phrase | tr -d '\r\n')"
           echo "generated phrase length: ${#GENERATED}"
           test "${#GENERATED}" -ge 8
           test "$GENERATED" != "yesiknow"

@@ -17,7 +17,7 @@
 # the compose file, never on the tunnel.
 FROM python:3.12-slim
 
-ARG NERVEForge_UID=10001
+ARG NERVEFORGE_UID=10001
 ARG NERVEFORGE_GID=10001
 
 # Labels are metadata a platform reads without running the image: an audit
@@ -48,6 +48,7 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     HOME=/home/nerveforge \
     NERVEFORGE_DATA_DIR=/data \
+    NERVEFORGE_CONFIG_DIR=/data/config \
     NERVEFORGE_WORKSPACE=/workspace \
     NERVEFORGE_BIND=0.0.0.0
 
@@ -58,21 +59,28 @@ ENV PYTHONUNBUFFERED=1 \
 # cloudflared is optional and its absence must not fail the build: the bridge
 # runs on 127.0.0.1 only when it is missing, which is the honest default for a
 # container anyway. Set CLOUDFLARED_VERSION=skip to build with no tunnel binary.
+#
+# The binary is checked against the SHA-256 Cloudflare publishes in the notes of
+# that release, the same rule the in-app downloader follows; it used to be
+# installed unverified. Changing CLOUDFLARED_VERSION means changing both sums.
 ARG CLOUDFLARED_VERSION=2024.12.2
+ARG CLOUDFLARED_SHA256_AMD64=5237675a5e806120729acc78c5be02f9db5f406717699587abfa72b49b39fe40
+ARG CLOUDFLARED_SHA256_ARM64=96e8f95e878c1d4154d91c42781749ab66ca8088f1f3e6e6bc78c25c921e6b64
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends ca-certificates curl; \
     pip install --no-cache-dir "setuptools>=61" wheel; \
     arch="$(dpkg --print-architecture)"; \
     case "$arch" in \
-      amd64) cf_arch=amd64 ;; \
-      arm64) cf_arch=arm64 ;; \
+      amd64) cf_arch=amd64; cf_sum="$CLOUDFLARED_SHA256_AMD64" ;; \
+      arm64) cf_arch=arm64; cf_sum="$CLOUDFLARED_SHA256_ARM64" ;; \
       *) echo "unsupported arch: $arch" >&2; exit 1 ;; \
     esac; \
     if [ "$CLOUDFLARED_VERSION" != "skip" ]; then \
       curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors \
         "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-${cf_arch}" \
         -o /usr/local/bin/cloudflared; \
+      echo "${cf_sum}  /usr/local/bin/cloudflared" | sha256sum -c -; \
       chmod +x /usr/local/bin/cloudflared; \
     else \
       echo "cloudflared skipped; the bridge will run on 127.0.0.1 only"; \
@@ -83,7 +91,7 @@ RUN set -eux; \
 # A non-root user: the bridge warns about running as root, and a container is
 # where that warning is easiest to ignore and most expensive.
 RUN groupadd --gid "${NERVEFORGE_GID}" nerveforge \
- && useradd --uid "${NERVEForge_UID}" --gid "${NERVEFORGE_GID}" --create-home \
+ && useradd --uid "${NERVEFORGE_UID}" --gid "${NERVEFORGE_GID}" --create-home \
             --shell /usr/sbin/nologin nerveforge \
  && mkdir -p /data /workspace \
  && chown -R nerveforge:nerveforge /data /workspace

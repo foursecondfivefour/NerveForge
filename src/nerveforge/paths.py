@@ -5,7 +5,27 @@ import os
 from pathlib import Path
 
 
+def _override(name: str) -> Path | None:
+    """An absolute directory from the environment, or ``None``.
+
+    ``NERVEFORGE_DATA_DIR`` was set by the Dockerfile, the compose file and the
+    Ansible role, and read by nothing: in a container the token, the passphrase
+    and every audit log stayed in the home directory, outside the `/data`
+    volume, and a recreated container came back with a new token and no
+    history. A relative value is ignored rather than resolved against whatever
+    the working directory happens to be.
+    """
+    value = os.environ.get(name, "").strip()
+    if not value:
+        return None
+    path = Path(value).expanduser()
+    return path if path.is_absolute() else None
+
+
 def config_dir() -> Path:
+    override = _override("NERVEFORGE_CONFIG_DIR")
+    if override is not None:
+        return override
     home = Path.home()
     if os.name == "nt":
         return Path(os.environ.get("APPDATA", str(home / "AppData" / "Roaming"))) / "NerveForge"
@@ -13,6 +33,9 @@ def config_dir() -> Path:
 
 
 def data_dir() -> Path:
+    override = _override("NERVEFORGE_DATA_DIR")
+    if override is not None:
+        return override
     home = Path.home()
     if os.name == "nt":
         return Path(os.environ.get("LOCALAPPDATA", str(home / "AppData" / "Local"))) / "NerveForge" / "data"

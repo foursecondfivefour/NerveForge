@@ -90,7 +90,7 @@
     url: "https://github.com/cloudflare/cloudflared/releases/download/{{ nf_cloudflared_version }}/cloudflared-linux-{{ nf_cloudflared_arch }}"
     dest: /usr/local/bin/cloudflared
     mode: "0755"
-    checksum: "{{ nf_cloudflared_checksum | default(omit) }}"
+    checksum: "{{ nf_cloudflared_checksum }}"
   when:
     - nf_tunnel in ['cloudflared', 'auto']
     - nf_install_mode == 'source'
@@ -171,4 +171,7 @@
   retries: 20
   delay: 2
   changed_when: false
-  when: nf_tunnel != 'none'
+  # Always: the endpoint is on loopback, so the tunnel choice has nothing to do
+  # with it. It used to run only when a tunnel was configured, which skipped the
+  # check for the default (and recommended) local-only setting.
+  when: not ansible_check_mode
