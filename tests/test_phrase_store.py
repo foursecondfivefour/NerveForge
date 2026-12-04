@@ -39,6 +39,7 @@ class CreateTests(unittest.TestCase):
             again = PhraseStore(Path(tmp)).get()
             self.assertEqual(created, again)
 
+    @unittest.skipIf(os.name == "nt", "POSIX file modes do not exist on Windows")
     def test_the_file_is_private(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = PhraseStore(Path(tmp))
