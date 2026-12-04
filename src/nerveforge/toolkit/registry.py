@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -400,6 +401,23 @@ def config_path() -> Path:
     return paths.config_dir() / "mcp" / "servers.json"
 
 
+#: Every read-modify-write of `servers.json` holds this. The HTTP server is
+#: threaded, and two panel actions at once (enable one server, update another)
+#: each loaded the file, changed their entry and saved — the later save erased
+#: the earlier change.
+_LOCK = threading.RLock()
+
+
+def _locked(func):
+    def wrapper(*args, **kwargs):
+        with _LOCK:
+            return func(*args, **kwargs)
+    wrapper.__name__ = func.__name__
+    wrapper.__doc__ = func.__doc__
+    wrapper.__wrapped__ = func
+    return wrapper
+
+
 def load() -> dict:
     """The configured servers, keyed by id. A broken file is not a crash."""
     path = config_path()
@@ -428,11 +446,9 @@ def save(servers: dict) -> None:
         except FileNotFoundError:
             pass
         return
-    payload = json.dumps({"servers": servers}, ensure_ascii=False, indent=2)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(payload, encoding="utf-8")
-    paths.secure_chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    # Entries carry `headers` and `env`, which is where API keys go: the file is
+    # created 0600 instead of being chmod-ed after it was written at the umask.
+    paths.write_secret(path, json.dumps({"servers": servers}, ensure_ascii=False, indent=2))
 
 
 def _split_command(text: str) -> list[str]:
@@ -505,6 +521,7 @@ def from_spec(data: dict, *, preset: str | None = None) -> dict:
     return entry
 
 
+@_locked
 def upsert(entry: dict) -> dict:
     """Insert or replace one server, keeping the parts of its identity.
 
@@ -525,6 +542,7 @@ def upsert(entry: dict) -> dict:
     return merged
 
 
+@_locked
 def remove(server_id: str) -> bool:
     servers = load()
     if server_id not in servers:
@@ -548,6 +566,7 @@ def backup_path(server_id: str) -> Path:
     return config_path().parent / f"{safe}.prev.json"
 
 
+@_locked
 def update(server_id: str, spec: dict) -> dict:
     """Replace an entry in place, keeping a copy of what was there.
 
@@ -566,9 +585,7 @@ def update(server_id: str, spec: dict) -> dict:
     # created_at/preset describe where it came from. upsert() already keeps them,
     # but a caller that passed a different `preset` would be re-homing the entry.
     path = backup_path(server_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(previous, ensure_ascii=False, indent=2), encoding="utf-8")
-    paths.secure_chmod(path, 0o600)
+    paths.write_secret(path, json.dumps(previous, ensure_ascii=False, indent=2))
     # Compare after the merge, not before: upsert() normalises created_at and
     # preset, and comparing the candidate would report a change that did not
     # happen ("created_at" on every update, which reads as noise).
@@ -579,6 +596,7 @@ def update(server_id: str, spec: dict) -> dict:
             "previous": previous}
 
 
+@_locked
 def rollback(server_id: str) -> dict:
     """Put the previous version back, and say what it was."""
     path = backup_path(server_id)
@@ -592,6 +610,7 @@ def rollback(server_id: str) -> dict:
     return {"ok": True, "server": saved, "restored_from": str(path)}
 
 
+@_locked
 def remove_with_backup(server_id: str) -> dict:
     """Delete an entry and keep the last version, so deletion is reversible.
 
@@ -603,13 +622,12 @@ def remove_with_backup(server_id: str) -> dict:
     if entry is None:
         raise KeyError(server_id)
     path = backup_path(server_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(entry, ensure_ascii=False, indent=2), encoding="utf-8")
-    paths.secure_chmod(path, 0o600)
+    paths.write_secret(path, json.dumps(entry, ensure_ascii=False, indent=2))
     remove(server_id)
     return {"ok": True, "id": server_id, "backup": str(path)}
 
 
+@_locked
 def enable(server_id: str, enabled: bool) -> dict | None:
     servers = load()
     entry = servers.get(server_id)

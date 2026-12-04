@@ -157,6 +157,25 @@ test in `tests/test_review_*.py`.
 - `platform_support._dedupe_wsl` compared an item with itself; it now checks for
   `wsl` as its docstring says (no change in which shells are offered).
 
+- **The MCP server's workspace and command tools never worked in the receiver**
+  (`/api/mcp/server/call`): `Toolbox` called `list_dir`/`read_file`/`write_file`
+  and `run`, which the real services do not have — only the test fakes did. They
+  now go through `WorkspaceService.handle` (with its YOLO gate and rate limit)
+  and `FullAccessService.queue`; `run_command` waits for the job and returns its
+  output, as its description says. The fakes now model the real API.
+- **Any web page could call the local `--serve --http` MCP server**: only `Host`
+  was checked, so a cross-site `text/plain` POST (no preflight) reached
+  `tools/call`. `Origin` is now checked as the spec requires, non-JSON bodies
+  get 415, and an IPv6 `Host: [::1]` is parsed correctly. `--http HOST:0`
+  announces the port it actually bound.
+- **A configured server's `env` and `cwd` were ignored**: stored and validated,
+  but never passed to the process, so a server needing an API key started
+  without it. `env` is added to the inherited environment.
+- `servers.json` and its `.prev.json` backups (which hold headers and env) are
+  written 0600 via `paths.write_secret`, and concurrent edits from the panel no
+  longer overwrite each other. The MCP audit log now redacts secrets inside
+  lists too.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

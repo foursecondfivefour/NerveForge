@@ -273,11 +273,11 @@ Full allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; ad
 
 ## 🧪 Tests and code quality
 
-The repository ships **2090 automated unit tests** (Linux, Windows, Android/Termux, API, security,
+The repository ships **2102 automated unit tests** (Linux, Windows, Android/Termux, API, security,
 tunnels). CI runs them on Linux and Windows:
 
 ```bash
-python3 -m unittest discover -s tests -v      # 2090 tests
+python3 -m unittest discover -s tests -v      # 2102 tests
 python3 -m compileall -q src tests run.py     # Python bytecode
 find static -name '*.js' -print0 | xargs -0 -n1 node --check    # JavaScript syntax  # JS syntax
 bash -n setup.sh && bash -n setup_termux.sh   # hand-over scripts
@@ -345,7 +345,7 @@ nerveforge/
 │   └── assets/                   # Brand files, shipped inside the package
 ├── docker/                       # Dockerfile, compose stack (see docs/DEPLOY.md)
 ├── ansible/                      # Role, playbook and inventory example
-├── tests/                        # Unit tests (2090 tests)
+├── tests/                        # Unit tests (2102 tests)
 ├── pyproject.toml                # PEP 517/518 build metadata
 ├── nerveforge                    # ./nerveforge — start, or `install` step by step
 ├── run.py                        # Alias for ./nerveforge (old shortcuts keep working)

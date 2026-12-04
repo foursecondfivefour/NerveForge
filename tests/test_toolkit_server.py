@@ -16,27 +16,34 @@ from nerveforge.tunnel import install as tunnel_install  # noqa: E402
 
 
 class FakeWorkspace:
+    """WorkspaceService's real surface: one `handle(path, data)` entry point."""
+
     def __init__(self):
         self.written = []
 
-    def list_dir(self, payload):
-        return {"entries": [{"name": "a.txt", "type": "file"}], "cwd": payload.get("path")}
-
-    def read_file(self, payload):
-        return {"path": payload["path"], "content": "hello"}
-
-    def write_file(self, payload):
-        self.written.append(payload)
-        return {"ok": True, "path": payload["path"]}
+    def handle(self, path, payload):
+        if path == "/api/workspace/list":
+            return {"entries": [{"name": "a.txt", "type": "file"}], "cwd": payload.get("path")}
+        if path == "/api/workspace/read":
+            return {"path": payload["path"], "content": "hello"}
+        if path == "/api/workspace/write":
+            self.written.append(payload)
+            return {"ok": True, "path": payload["path"]}
+        raise AssertionError(path)
 
 
 class FakeFullAccess:
+    """FullAccessService's real surface: `queue` a job, then `get_job` it."""
+
     def __init__(self):
         self.runs = []
 
-    def run(self, payload):
+    def queue(self, payload):
         self.runs.append(payload)
         return {"ok": True, "id": "job-1", "status": "queued"}
+
+    def get_job(self, job_id):
+        return {"id": job_id, "status": "done", "output": "ok", "finished_at": 1.0}
 
 
 class ToolboxTests(unittest.TestCase):
@@ -90,7 +97,7 @@ class ToolboxTests(unittest.TestCase):
                          {"command": "ls -l", "shell": "bash", "cwd": "/tmp",
                           "timeout_seconds": 5})
         box.run_command("ls")
-        self.assertEqual(runner.runs[1], {"command": "ls"})
+        self.assertEqual(runner.runs[1], {"command": "ls", "timeout_seconds": 60})
 
     def test_run_command_without_a_runner(self):
         with self.assertRaises(RuntimeError):
