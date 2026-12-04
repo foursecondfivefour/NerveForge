@@ -19,6 +19,8 @@ panel, and an agent that could make it would defeat the point of the panel.
 from __future__ import annotations
 
 import json
+import time
+from urllib.parse import urlsplit
 
 from .._version import __version__
 from . import mcp, mcpservice, skilldoc, tools
@@ -111,6 +113,12 @@ TOOL_SPECS: tuple[dict, ...] = (
 
 TOOLS_BY_NAME = {spec["name"]: spec for spec in TOOL_SPECS}
 
+#: run_command's timeout, as its schema states it.
+DEFAULT_RUN_TIMEOUT = 60
+MAX_RUN_TIMEOUT = 120
+RUN_WAIT_MARGIN = 15
+RUN_POLL_SECONDS = 0.1
+
 
 class UnsupportedVersion(ValueError):
     """Raised for a revision we do not speak, carrying the ones we do.
@@ -178,18 +186,23 @@ class Toolbox:
             raise RuntimeError("the workspace service is not available in this process")
         return self.workspace
 
+    # The receiver's WorkspaceService has one entry point, `handle(path, data)`,
+    # which is also where the YOLO gate, the rate limit and the audit line live.
+    # These tools used to call `list_dir`/`read_file`/`write_file`, methods it
+    # never had (only the test fake did), so every workspace tool answered
+    # "'WorkspaceService' object has no attribute ..." in the receiver.
     def workspace_list(self, path: str = ".") -> dict:
         service = self._require_workspace()
-        return service.list_dir({"path": path})
+        return service.handle("/api/workspace/list", {"path": path})
 
     def workspace_read(self, path: str) -> dict:
         service = self._require_workspace()
-        return service.read_file({"path": path})
+        return service.handle("/api/workspace/read", {"path": path})
 
     def workspace_write(self, path: str, content: str) -> dict:
         self._require_writes()
         service = self._require_workspace()
-        return service.write_file({"path": path, "content": content})
+        return service.handle("/api/workspace/write", {"path": path, "content": content})
 
     def _require_writes(self) -> None:
         if not self.allow_writes:
@@ -202,14 +215,29 @@ class Toolbox:
         self._require_writes()
         if self.full_access is None:
             raise RuntimeError("the full-access runner is not available in this process")
-        payload: dict = {"command": command}
+        # FullAccessService queues a job and returns its id (`queue`); there is
+        # no `run`, which is what this called, so the tool always failed. The
+        # tool promises the output, so it waits for the job, bounded by the
+        # job's own timeout plus a margin for the queue.
+        timeout = DEFAULT_RUN_TIMEOUT if timeout_seconds in (None, "") else timeout_seconds
+        if isinstance(timeout, bool) or not isinstance(timeout, int) or \
+                not 1 <= timeout <= MAX_RUN_TIMEOUT:
+            raise ValueError(f"timeout_seconds must be an integer from 1 to {MAX_RUN_TIMEOUT}")
+        payload: dict = {"command": command, "timeout_seconds": timeout}
         if shell:
             payload["shell"] = shell
         if cwd:
             payload["cwd"] = cwd
-        if timeout_seconds:
-            payload["timeout_seconds"] = int(timeout_seconds)
-        return self.full_access.run(payload)
+        queued = self.full_access.queue(payload)
+        job_id = queued.get("id")
+        deadline = time.monotonic() + timeout + RUN_WAIT_MARGIN
+        while job_id and time.monotonic() < deadline:
+            job = self.full_access.get_job(job_id)
+            if job.get("finished_at") is not None:
+                return job
+            time.sleep(RUN_POLL_SECONDS)
+        return dict(queued, status="running",
+                    note="still running; poll GET /api/uzhas/jobs/<id> for the result")
 
     def docs(self, library: str = "", query: str = "", tool: str = "") -> dict:
         """Ask the always-on documentation server; never guess its names.
@@ -532,12 +560,10 @@ def serve_http(toolbox: Toolbox, host: str = "127.0.0.1", port: int = 8765, *,
                 self._reply(404, {"error": {"code": mcp.CODE_METHOD_NOT_FOUND,
                                             "message": "unknown path"}})
                 return
-            # A DNS-rebinding page arrives with its own name in Host; refusing
-            # anything we were not told to answer closes that door.
-            host_header = (self.headers.get("Host") or "").split(":")[0].strip("[]")
-            if host_header not in allowed:
-                self._reply(403, {"error": {"code": -32600,
-                                            "message": "Host not allowed"}})
+            refusal = request_refusal(self.headers, allowed)
+            if refusal:
+                self._reply(403 if refusal != "content type" else 415,
+                            {"error": {"code": -32600, "message": f"{refusal} not allowed"}})
                 return
             try:
                 length = int(self.headers.get("Content-Length") or 0)
@@ -562,7 +588,9 @@ def serve_http(toolbox: Toolbox, host: str = "127.0.0.1", port: int = 8765, *,
 
     server = Server((host, port), Handler)
     if ready is not None:
-        ready(host, port)
+        # The bound address, not the requested one: `--http 127.0.0.1:0` asks
+        # the OS for a free port, and announcing port 0 told nobody where it was.
+        ready(*server.server_address[:2])
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -574,6 +602,44 @@ def serve_http(toolbox: Toolbox, host: str = "127.0.0.1", port: int = 8765, *,
         server.shutdown()
         server.server_close()
     return 0
+
+
+def _hostname(value: str) -> str:
+    """The host part of a ``Host`` header, IPv6 brackets and port removed."""
+    value = (value or "").strip()
+    if value.startswith("["):
+        return value[1:value.find("]")] if "]" in value else ""
+    return value.split(":")[0]
+
+
+def request_refusal(headers, allowed: set[str]) -> str | None:
+    """Why a POST must be refused before it is parsed, or ``None``.
+
+    * ``Host`` — a DNS-rebinding page arrives with its own name in Host.
+    * ``Origin`` — the spec says a server MUST check it, and the Host check
+      alone did not stop a page on any site from posting to
+      ``http://127.0.0.1:8765/mcp``: the browser sends Host ``127.0.0.1``
+      and, for a ``text/plain`` body, no preflight. The body was parsed as JSON
+      whatever its type, so that page could call ``workspace_write`` or
+      ``run_command`` on a server started with ``--allow-write``.
+    * ``Content-Type`` — anything but JSON is refused, so a browser has to send
+      a preflight, which this server never answers.
+    """
+    if _hostname(headers.get("Host") or "") not in allowed:
+        return "Host"
+    origin = headers.get("Origin")
+    if origin is not None:
+        try:
+            parts = urlsplit(origin)
+            scheme, origin_host = parts.scheme, parts.hostname or ""
+        except ValueError:
+            scheme = origin_host = ""
+        if scheme not in ("http", "https") or origin_host not in allowed:
+            return "Origin"
+    content_type = (headers.get("Content-Type") or "").split(";")[0].strip().lower()
+    if content_type != "application/json":
+        return "content type"
+    return None
 
 
 def handle_http(toolbox: Toolbox, body: dict, *, method: str = "POST",

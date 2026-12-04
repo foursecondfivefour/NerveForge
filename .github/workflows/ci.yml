@@ -110,6 +110,18 @@ jobs:
         run: find src/nerveforge/static -name '*.js' -print0 | xargs -0 -n1 node --check
       # (the Windows job's own syntax check is above; the two jobs do not share
       # steps, which is why the Windows one is written separately)
+      - name: PowerShell scripts parse (pwsh and Windows PowerShell 5.1)
+        shell: pwsh
+        run: |
+          foreach ($exe in @('pwsh', 'powershell')) {
+            & $exe -NoProfile -Command {
+              $errors = $null
+              [System.Management.Automation.Language.Parser]::ParseFile(
+                (Resolve-Path 'setup_windows.ps1'), [ref]$null, [ref]$errors) | Out-Null
+              if ($errors) { $errors | Format-List; exit 1 }
+            }
+            if ($LASTEXITCODE) { throw "$exe could not parse setup_windows.ps1" }
+          }
       - name: The passphrase is generated, not compiled in
         shell: pwsh
         run: |
@@ -146,7 +158,11 @@ jobs:
             --build-arg NERVEFORGE_CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
       - name: The panel is served from inside the install
         run: |
-          docker run -d --name nf -p 8766:8766 --tmpfs /data nerveforge:ci
+          # A named volume, as in the docs and the compose file: it starts with
+          # the image's ownership of /data. (A bare --tmpfs copies the mode of
+          # the mount point but not its owner, so uid 10001 cannot write it.)
+          docker volume create nf-ci-data
+          docker run -d --name nf -p 8766:8766 -v nf-ci-data:/data nerveforge:ci
           for i in $(seq 1 45); do
             if curl -fsS -m 2 http://127.0.0.1:8766/api/health >/dev/null 2>&1; then break; fi
             sleep 1
@@ -172,14 +188,30 @@ jobs:
           PROMPT="$(curl -sf http://127.0.0.1:8766/api/agent-prompt)"
           echo "$PROMPT" | grep -qv yesiknow
           echo "$PROMPT" | grep -q 'full_access_phrase_hint'
-          # The container owns a generated phrase: the file exists, is 0600, and
-          # holds something that is not the old default.
-          docker exec nf test -f /home/nerveforge/.config/nerveforge/phrase
-          docker exec nf sh -c 'test "$(stat -c %a /home/nerveforge/.config/nerveforge/phrase)" = 600'
-          GENERATED="$(docker exec nf cat /home/nerveforge/.config/nerveforge/phrase | tr -d '\r\n')"
+          # The container owns a generated phrase: the file exists on the data
+          # volume (NERVEFORGE_CONFIG_DIR), is 0600, and is not the old default.
+          docker exec nf test -f /data/config/token
+          docker exec nf test -f /data/config/phrase
+          docker exec nf sh -c 'test "$(stat -c %a /data/config/phrase)" = 600'
+          GENERATED="$(docker exec nf cat /data/config/phrase | tr -d '\r\n')"
           echo "generated phrase length: ${#GENERATED}"
           test "${#GENERATED}" -ge 8
           test "$GENERATED" != "yesiknow"
+      - name: A recreated container keeps its token and phrase
+        run: |
+          TOKEN="$(docker exec nf cat /data/config/token)"
+          PHRASE="$(docker exec nf cat /data/config/phrase)"
+          docker rm -f nf
+          docker run -d --name nf -p 8766:8766 -v nf-ci-data:/data nerveforge:ci
+          for i in $(seq 1 45); do
+            if curl -fsS -m 2 http://127.0.0.1:8766/api/health >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          test "$(docker exec nf cat /data/config/token)" = "$TOKEN"
+          test "$(docker exec nf cat /data/config/phrase)" = "$PHRASE"
       - name: Container logs on failure
         if: failure()
-        run: docker logs nf || true
+        run: |
+          docker logs nf 2>&1 || true
+          # Also as annotations: they stay readable when the log archive is not.
+          docker logs nf 2>&1 | tail -n 15 | sed 's/^/::warning title=container::/' || true

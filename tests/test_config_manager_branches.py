@@ -163,7 +163,7 @@ class ReadConfigTests(unittest.TestCase):
              patch.object(cm.shutil, "which", return_value="/usr/bin/sudo"), \
              patch.object(Path, "exists", exists), \
              patch.object(cm.subprocess, "run",
-                          return_value=completed(0, "[Unit]\nDescription=x\n")) as run:
+                          return_value=completed(0, b"[Unit]\nDescription=x\n")) as run:
             text = cm.read_config(self.path, system=True)
         self.assertIn("Description=x", text)
         self.assertIn("-n", run.call_args[0][0])
@@ -180,7 +180,7 @@ class ReadConfigTests(unittest.TestCase):
              patch.object(cm.shutil, "which", return_value="/usr/bin/sudo"), \
              patch.object(Path, "exists", exists), \
              patch.object(cm.subprocess, "run",
-                          return_value=completed(1, "", "a password is required")):
+                          return_value=completed(1, b"", b"a password is required")):
             with self.assertRaises(cm.ConfigError) as caught:
                 cm.read_config(self.path, system=True)
         self.assertIn("a password is required", str(caught.exception))
@@ -256,7 +256,10 @@ class AdminHelperClientTests(unittest.TestCase):
              patch.object(cm.shutil, "which", return_value="/usr/bin/sudo"), \
              patch.object(cm.subprocess, "run", return_value=completed(0, '{"ok": true}')) as run:
             cm._admin_helper({"action": "write", "path": "/etc/x.service", "content": "x"})
-        sent = json.loads(run.call_args.kwargs["input"].decode("utf-8"))
+        # Text mode on both sides: subprocess encodes a str `input` as UTF-8.
+        # Bytes here made subprocess call `.encode()` on them and fail.
+        self.assertIsInstance(run.call_args.kwargs["input"], str)
+        sent = json.loads(run.call_args.kwargs["input"])
         self.assertTrue(run.call_args.kwargs["text"])
         self.assertEqual(sent["content"], "x")
 

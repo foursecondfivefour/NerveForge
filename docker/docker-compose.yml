@@ -34,6 +34,9 @@ services:
       # none | cloudflared | tailscale | auto
       NERVEFORGE_TUNNEL: none
       NERVEFORGE_DATA_DIR: /data
+      # The token and the passphrase: on the volume, so a recreated container
+      # keeps them.
+      NERVEFORGE_CONFIG_DIR: /data/config
       NERVEFORGE_WORKSPACE: /workspace
       # A container's 127.0.0.1 is not the host's: without this the published
       # 8766 reaches a socket nobody is listening on.
@@ -50,12 +53,10 @@ services:
       # Point this at the project the agent should work on. Read-write on
       # purpose: a bridge that cannot write files is a read-only API.
       - nf-workspace:/workspace
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8766/api/health', timeout=3).status == 200 else 1)"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
+    # No `healthcheck:` here on purpose: the image's own probe checks that
+    # /api/health says `ok: true`. The one that used to be here replaced it
+    # with a bare status-code check, which is the "200 with an empty panel"
+    # case the image probe exists to catch.
     # The interpreter must be able to bind 8766/8767 and spawn the shells the
     # agent asks for; nothing here needs privileges.
     security_opt:

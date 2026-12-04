@@ -7,6 +7,7 @@ drive any terminal on any system.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import threading
 import time
 import uuid
@@ -20,6 +21,17 @@ from .phrase import LEGACY_PHRASE, PhraseError, PhraseStore
 # Kept as a name so imports elsewhere keep working; the value now comes from the
 # store, per installation. See services/phrase.py for why this moved.
 FULL_ACCESS_PHRASE = LEGACY_PHRASE
+
+
+def _same_phrase(supplied: str, expected: str) -> bool:
+    """Case-insensitive, whitespace-trimmed, constant-time comparison.
+
+    The rotation route already compares in constant time (``PhraseStore``); the
+    arming check, which a caller can retry just as freely, used ``!=``.
+    """
+    left = supplied.strip().lower().encode("utf-8")
+    right = expected.strip().lower().encode("utf-8")
+    return hmac.compare_digest(left, right)
 
 
 class FullAccessService:
@@ -68,7 +80,11 @@ class FullAccessService:
     # -- arm/disarm ------------------------------------------------------
     def set_armed(self, armed: bool, duration_seconds=None, confirmation=None,
                   *, require_phrase: bool = True) -> dict:
-        if armed and require_phrase and (confirmation or "").strip().lower() != self.phrase.lower():
+        if confirmation is not None and not isinstance(confirmation, str):
+            # A number or an object used to reach `.strip()` and come back as a
+            # 500 from the API, or a dropped connection from the admin listener.
+            raise ValueError("confirmation must be a string")
+        if armed and require_phrase and not _same_phrase(confirmation or "", self.phrase):
             # The value is deliberately not repeated back: it would put the
             # phrase in a response body, a log and a screenshot, which is the
             # mistake this whole area exists to undo. The operator has it in the
@@ -76,10 +92,19 @@ class FullAccessService:
             raise ValueError(
                 "the passphrase did not match; it is shown in the panel and printed "
                 "in the terminal that runs NerveForge")
+        if not armed:
+            # Disarming is the stop switch and must not be refusable. It used to
+            # validate duration_seconds like arming does, so a request carrying
+            # a bad one (or a typo in a script) left full access armed.
+            duration_seconds = None
         duration = self.state.uzhas_duration_seconds if duration_seconds is None else duration_seconds
+        ceiling = self.state.uzhas_max_arm_seconds
         if (not isinstance(duration, int) or isinstance(duration, bool)
-                or not 60 <= duration <= self.state.uzhas_max_arm_seconds):
-            raise ValueError("duration_seconds must be 60–86400")
+                or not 60 <= duration <= ceiling):
+            if not armed:
+                duration = ceiling
+            else:
+                raise ValueError(f"duration_seconds must be 60–{ceiling}")
         with self.state.lock:
             self.state.arm_uzhas(armed, duration)
         self.state.log_uzhas("armed" if armed else "disarmed",
@@ -181,7 +206,9 @@ class FullAccessService:
             self._audit("cancelled-before-start", job_id, command, sudo, shell)
             return
         try:
-            result = uzhas.run(command, timeout_seconds, sudo, shell, cancel_event, cwd=cwd)
+            result = uzhas.run(command, timeout_seconds, sudo, shell, cancel_event, cwd=cwd,
+                               max_output=state.limits.max_output,
+                               max_command=state.limits.max_command)
         except Exception as e:
             result = {"status": "error", "return_code": 1, "output": str(e), "shell": shell}
         with state.lock:

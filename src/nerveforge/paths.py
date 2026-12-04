@@ -5,7 +5,27 @@ import os
 from pathlib import Path
 
 
+def _override(name: str) -> Path | None:
+    """An absolute directory from the environment, or ``None``.
+
+    ``NERVEFORGE_DATA_DIR`` was set by the Dockerfile, the compose file and the
+    Ansible role, and read by nothing: in a container the token, the passphrase
+    and every audit log stayed in the home directory, outside the `/data`
+    volume, and a recreated container came back with a new token and no
+    history. A relative value is ignored rather than resolved against whatever
+    the working directory happens to be.
+    """
+    value = os.environ.get(name, "").strip()
+    if not value:
+        return None
+    path = Path(value).expanduser()
+    return path if path.is_absolute() else None
+
+
 def config_dir() -> Path:
+    override = _override("NERVEFORGE_CONFIG_DIR")
+    if override is not None:
+        return override
     home = Path.home()
     if os.name == "nt":
         return Path(os.environ.get("APPDATA", str(home / "AppData" / "Roaming"))) / "NerveForge"
@@ -13,6 +33,9 @@ def config_dir() -> Path:
 
 
 def data_dir() -> Path:
+    override = _override("NERVEFORGE_DATA_DIR")
+    if override is not None:
+        return override
     home = Path.home()
     if os.name == "nt":
         return Path(os.environ.get("LOCALAPPDATA", str(home / "AppData" / "Local"))) / "NerveForge" / "data"
@@ -30,3 +53,28 @@ def secure_chmod(path: Path, mode: int) -> None:
     """Set POSIX mode bits; Windows ACLs are inherited and are not chmod-managed."""
     if os.name != "nt":
         path.chmod(mode)
+
+
+def write_secret(path: Path, text: str) -> None:
+    """Replace ``path`` with ``text`` so that no one else can ever read it.
+
+    ``write_text`` followed by ``chmod`` leaves a fresh credential at the umask
+    (usually 0644) between the two calls. The token and the passphrase were both
+    written that way. A temporary file created 0600 and renamed over the target
+    has no such window, and a reader sees the old value or the new one.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.unlink()
+    except FileNotFoundError:
+        pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    os.replace(tmp, path)
+    try:
+        secure_chmod(path, 0o600)
+    except OSError:
+        pass

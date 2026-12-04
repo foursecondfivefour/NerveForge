@@ -181,7 +181,14 @@ def uninstall(assume_yes: bool = False) -> Report:
     target = command_targets()
     if target is not None and target.exists():
         target.unlink()
-        command.done(str(target))
+        removed = [str(target)]
+        # On Windows the launcher is a `.cmd` shim plus the Python file it
+        # runs; leaving the `.py` behind was half an uninstall.
+        script = target.with_suffix(".py")
+        if target.suffix.lower() in (".cmd", ".bat", ".exe") and script.is_file():
+            script.unlink()
+            removed.append(str(script))
+        command.done(", ".join(removed))
     else:
         command.skip("no launcher was installed")
 

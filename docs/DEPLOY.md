@@ -91,6 +91,10 @@ docker run --rm -it -p 8766:8766 -v nf-data:/data \
 **`/data` must be a volume.** It holds the token, the audit log, the skill
 backups and the MCP audit trail. Without it, every `docker run` mints a new token
 and throws the history away — occasionally useful, never a good default.
+The token and the passphrase sit in `/data/config` (`NERVEFORGE_CONFIG_DIR`). A
+named volume takes the image's ownership; a host directory or a `--tmpfs` mount
+must be writable by uid 10001 (`chown 10001:10001 DIR`, or
+`--tmpfs /data:uid=10001,gid=10001`), or the bridge cannot start.
 
 **`/workspace` is where the agent works.** Mount the project there. It is
 read-write on purpose: a bridge that cannot write files is a read-only API.
@@ -143,7 +147,7 @@ a vault or a log.
 ### Variables you will actually change
 
 ```yaml
-nf_version: "8.9.0"        # a tag, branch or commit
+nf_version: "v8.12.0"      # a tag (v-prefixed), branch or commit
 nf_tunnel: none            # none | cloudflared | tailscale | auto
 nf_workspace: /srv/nerveforge/workspace
 nf_public_upload_extra: "" # e.g. ".txt,.log" to extend the drop box

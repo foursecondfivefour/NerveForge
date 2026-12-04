@@ -239,7 +239,15 @@ LEGACY_SKILLS_DIR = Path(__file__).with_name("skills_flat")
 
 
 def skill_path(skill: SkillSpec) -> Path:
-    """Where this skill's file is, in whichever of the two layouts exists."""
+    """Where this skill's file is, in whichever of the two layouts exists.
+
+    A downloaded skill lives in the data directory, not in the package. This
+    looked only in the package, so `read_skill`, the panel and the exported
+    document showed a downloaded skill as its one-line summary: the procedure
+    that was fetched, validated and installed was never read back.
+    """
+    if skill.id not in BY_ID:
+        return downloaded_dir() / skill.id / "SKILL.md"
     standard = SKILLS_DIR / skill.id / "SKILL.md"
     if standard.is_file():
         return standard

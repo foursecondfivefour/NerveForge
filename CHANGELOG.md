@@ -63,6 +63,173 @@ inline `style` attributes; every `var(--…)` in the stylesheets is defined;
 `[hidden]` wins over component display rules; the passphrase is never a
 placeholder; Settings does not rebuild itself while painting.
 
+### Codebase review
+
+The rest of the tree was read in ten stages; each fix below has a regression
+test in `tests/test_review_*.py`.
+
+- **Paths under a symlinked directory were all refused** (`core/safe_path`).
+  The symlink walk climbed from the target to the *resolved* root, which a path
+  built from the unresolved root never reaches, so it went on to `/` and failed
+  on the first symlinked ancestor. On macOS (`/tmp`), Termux (`/sdcard`) and in
+  bind-mounted containers that was every file request in the workspace. The walk
+  now stops at the root; symlinks inside it are still refused.
+- **`.gitignore`, `.editorconfig` and `*.env.example` could not be uploaded**
+  (`core/upload`) although they were on the text allowlist: `Path.suffix` has no
+  suffix for a dotfile and only `.example` for `prod.env.example`. Those entries
+  now match as names and compound suffixes; nothing outside the list does.
+
+- **A non-public GET route was served without the token** unless its path
+  happened to be in a separate prefix list in `http/app.py`. Every route
+  registered today was covered, so nothing leaked, but the next one would have.
+  GET auth now follows the route's own `public` flag, like POST and DELETE.
+- **The router's exact pass also matched prefixes** of routes that carry both
+  (the panel), ahead of every pattern route. Each pass now asks only its kind.
+- **`/api/workspace/*` was registered twice**, by two modules.
+- **"Is this the local panel" accepted look-alike hosts**: the Host check was
+  `startswith("localhost")`, so `localhost.example.com` through a tunnel passed.
+  It is now an exact comparison of the host part (port and IPv6 brackets
+  stripped), in one place instead of two copies.
+- **A `.json` file could not be uploaded to `/api/public/scripts`** with its
+  natural `Content-Type`: it was parsed as the legacy JSON document. A JSON body
+  sent to `/media`, `/docs` or `/archive` was written as a text file into the
+  workspace root. The legacy form is now used only on its own two paths and only
+  when no file name is given.
+- **`/api/mcp/docs/call` did not validate `timeout`**: a string was a 500, and
+  `-1` or `1e9` reached the session. Both MCP call routes share one 1–600 s rule.
+- **An exception outside the route table** (the loopback admin listener) closed
+  the connection with no status; it is now a JSON 500, logged to stderr.
+
+- **Disarming could be refused** (`services/full_access`): `{"armed": false}`
+  with an invalid `duration_seconds` was validated like arming and answered 400,
+  leaving full access armed. The stop switch now ignores the duration.
+- **A non-string `confirmation`** reached `.strip()` and came back as a 500 (or
+  a dropped connection from the loopback listener); it is a 400 now. The phrase
+  comparison for arming is constant-time, like the one for rotation already was.
+- **The passphrase file was briefly world-readable** (`services/phrase`): the
+  temporary file was created with the umask (usually 0644) and `chmod`-ed after
+  the write. It is created 0600.
+- **Workspace jobs failed under full access** (`services/workspace`): the door
+  let a run in when full access was armed, but the job checked YOLO alone and
+  ended every time with "YOLO was switched off". Both now apply the same rule.
+- **A refused executor submit wedged the approval queue** (`services/approval`):
+  the request stayed `executing`, owned the queue, and every later command got
+  "another command is pending" until a restart. It is put back to `pending` and
+  the answer is a 409.
+
+- **The root helper could not run at all** (`admin_helper`). The installer
+  copies it alone to `/usr/local/lib/nerveforge/`, and it imported
+  `.core.atomic` and friends: as a script, a relative import fails before
+  `main()`. It is self-contained again, deliberately — importing `nerveforge` by
+  name would make root execute whatever package the Python path finds, usually
+  one the user can write. A test keeps the repeated constants in step.
+- **…and the bridge could not talk to it either** (`config_manager`): the JSON
+  request was passed as bytes to a text-mode pipe, which fails inside
+  `subprocess` before the child starts. Together these made every system unit
+  edit, `daemon-reload` and system `restart` fail. The old tests mocked
+  `subprocess.run` with answers of the wrong type, which is how both survived;
+  the new ones go through a real child process.
+- **Root-only files could not be read** (`config_manager.read_config`): the
+  `sudo -n cat` branch added bytes to a str and called `.encode()` on bytes.
+- **System autostart entries were approved and then refused**: the panel queues
+  `.desktop` edits in `/etc/xdg/autostart`, and the helper applied the unit
+  extension list to both roots. Each root now has its own list.
+- **Reports on hosts without systemd** (`hardware_report`, `service_status`):
+  one missing binary (`lscpu` on macOS, `systemctl` in Termux or a container)
+  raised out of the whole report as a 500. Each probe now reports its own error.
+- **The JSON drop box had the same dotfile blind spot** as `core/upload` and
+  now uses the same matcher.
+
+- **Limits set from the panel did not reach the full-access runner**
+  (`uzhas_manager`): its output and command ceilings were module globals that
+  only `bridge.set_limits` updated, and `POST /api/limits` does not call it.
+  Output stayed cut at 50 MiB, and a command above 40 MiB was accepted by the
+  service and refused by the runner. The service now passes its current limits
+  on every run.
+- **`max_body` was never enforced**: settable, shown in the panel, and unread —
+  every JSON body was checked against a fixed 64 MiB. Lowering it now works.
+- **The bearer token was briefly world-readable** when minted (`write_text`,
+  then `chmod`). Token and passphrase share `paths.write_secret`, which creates
+  the file 0600 and renames it into place.
+- **A malformed `config-monitor.json` kept the bridge from starting**: the
+  monitor is built on import, and a file that parsed as a list raised
+  `AttributeError`. A bad file is now a lost baseline.
+- `platform_support._dedupe_wsl` compared an item with itself; it now checks for
+  `wsl` as its docstring says (no change in which shells are offered).
+
+- **The MCP server's workspace and command tools never worked in the receiver**
+  (`/api/mcp/server/call`): `Toolbox` called `list_dir`/`read_file`/`write_file`
+  and `run`, which the real services do not have — only the test fakes did. They
+  now go through `WorkspaceService.handle` (with its YOLO gate and rate limit)
+  and `FullAccessService.queue`; `run_command` waits for the job and returns its
+  output, as its description says. The fakes now model the real API.
+- **Any web page could call the local `--serve --http` MCP server**: only `Host`
+  was checked, so a cross-site `text/plain` POST (no preflight) reached
+  `tools/call`. `Origin` is now checked as the spec requires, non-JSON bodies
+  get 415, and an IPv6 `Host: [::1]` is parsed correctly. `--http HOST:0`
+  announces the port it actually bound.
+- **A configured server's `env` and `cwd` were ignored**: stored and validated,
+  but never passed to the process, so a server needing an API key started
+  without it. `env` is added to the inherited environment.
+- `servers.json` and its `.prev.json` backups (which hold headers and env) are
+  written 0600 via `paths.write_secret`, and concurrent edits from the panel no
+  longer overwrite each other. The MCP audit log now redacts secrets inside
+  lists too.
+
+- **Downloaded skills were shown as their one-line summary**: `skill_path`
+  looked only inside the package, so `read_skill`, the panel and the exported
+  document never read the `SKILL.md` that was fetched and installed.
+- **Tools installed by the panel could still show "missing"**: the installer
+  names the file after the archive member and adds `.exe` on Windows, but
+  `find_binary` only looked for bare command names (radare2, yara, and every
+  download on Windows).
+- **Archive installs failed with `/tmp` on tmpfs**: the binary was staged in the
+  system temp dir and moved with `os.replace`, which cannot cross filesystems.
+  Staging now happens next to the target.
+- Skill updates compare the exact bytes, so a CRLF skill is no longer reported
+  as changed on every check; a failed write during an update (disk full) now
+  restores the previous file; `remove` refuses names that are not skill names.
+
+- **Every tunnel switch from the panel was reported as a failure**:
+  `poll_requests` unpacked the URL returned by `TunnelManager.start` as a
+  `(mode, url)` pair (the test mocked a tuple), so the switch happened but
+  raised `TypeError`/`ValueError` and the status line was never printed.
+- **The tool catalogue offered downloads that could not work**: radare2 on
+  Linux/macOS fell back to the Windows zip and installed `radare2.exe`; the adb
+  template matched no published asset, so the download always failed (it now
+  targets the project's static Android builds).
+- `.tar.xz`, `.tar.bz2` and bare `.tar` assets are unpacked (only gzip was);
+  the cloudflared archive is staged next to its target, like the tool installer.
+- `tunnel.json` is written atomically and 0600 (the bridge reads it mid-write;
+  it holds the public URL); a status, error or request file that parses but has
+  the wrong shape no longer turns `GET /api/tunnel` into a 500.
+
+- **The `nerveforge` command the installer put on PATH never ran on Windows**:
+  it was a batch file named `nerveforge.exe` ("not a valid Win32
+  application"). It is now `nerveforge.cmd`, and `uninstall` also removes the
+  Python file the shim runs.
+- **`setup_windows.ps1` died with a stack trace on a machine without Python**:
+  the Microsoft Store alias writes to stderr, which `$ErrorActionPreference =
+  'Stop'` turns into a terminating error in Windows PowerShell 5.1, so the
+  friendly "install Python" message never appeared. The probe now tolerates it.
+
+- **A container lost its token and history on every recreate**:
+  `NERVEFORGE_DATA_DIR` was set by the Dockerfile, compose and Ansible and read
+  by nothing, so the token, passphrase and audit logs stayed in the home
+  directory outside the `/data` volume that the docs say holds them. `paths` now
+  honours `NERVEFORGE_DATA_DIR` and a new `NERVEFORGE_CONFIG_DIR`; the image
+  keeps both on `/data`. The Ansible role points them at the locations an
+  existing install already uses, so an upgrade keeps its token.
+- **Choosing a tunnel in the Ansible role failed**: the cloudflared task used
+  three variables nothing defined. They now have defaults, with the SHA-256 sums
+  Cloudflare publishes. The default `nf_version` named a tag that does not exist
+  (`8.9.0`; tags are `v`-prefixed), and the health check was skipped for the
+  default local-only setting.
+- The image verifies the cloudflared binary it downloads; the compose file no
+  longer replaces the image's `ok: true` healthcheck with a bare status check;
+  `--build-arg NERVEFORGE_UID` works (the ARG was spelled `NERVEForge_UID`). CI
+  now parses `setup_windows.ps1` with both PowerShell editions.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

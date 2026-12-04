@@ -173,6 +173,7 @@ class WorkspaceServiceTests(unittest.TestCase):
         service.state.lock = threading.RLock()
         service.state.workspace_jobs = jobs
         service.state.yolo_enabled = enabled
+        service.state.uzhas_state.return_value = {"armed": False}
         return service
 
     def test_a_job_whose_yolo_was_turned_off_is_closed_with_403(self):

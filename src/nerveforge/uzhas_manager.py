@@ -32,8 +32,9 @@ def set_limits(max_output: int | None = None) -> dict:
         MAX_OUTPUT = max_output
     return {"max_output_bytes": MAX_OUTPUT}
 
-def _shorten(output: str) -> str:
-    return output if len(output) <= MAX_OUTPUT else output[:MAX_OUTPUT] + "\n… вывод обрезан …"
+def _shorten(output: str, limit: int | None = None) -> str:
+    limit = limit or MAX_OUTPUT
+    return output if len(output) <= limit else output[:limit] + "\n… вывод обрезан …"
 
 
 def supported_shells() -> set[str]:
@@ -127,9 +128,18 @@ def _child_environment() -> dict[str, str]:
 
 def run(command: str, timeout_seconds: int, sudo: bool = False,
         shell: str | None = None, cancel_event: Event | None = None,
-        cwd: str | Path | None = None) -> dict:
+        cwd: str | Path | None = None, *, max_output: int | None = None,
+        max_command: int | None = None) -> dict:
+    """Run one command. ``max_output``/``max_command`` are the caller's limits.
+
+    They used to be module globals that only ``bridge.set_limits`` updated, so a
+    limit changed through ``POST /api/limits`` (the panel, the API) never reached
+    this runner: full-access output was cut at the old 50 MiB, and a command
+    longer than 40 MiB was refused here after the service had accepted it.
+    """
+    out_limit = max_output or MAX_OUTPUT
     try:
-        check_command(command, MAX_COMMAND)
+        check_command(command, max_command or MAX_COMMAND)
         check_timeout(timeout_seconds)
     except CommandError as e:
         raise UzhasError(str(e)) from e
@@ -154,20 +164,18 @@ def run(command: str, timeout_seconds: int, sudo: bool = False,
                 terminate_process_tree(proc)
                 output, _ = proc.communicate(timeout=5)
                 return {"status": "cancelled", "return_code": 130,
-                        "output": _shorten((output or "") + "\nЗапуск и дочерние процессы остановлены: удалённый доступ выключен."),
+                        "output": _shorten((output or "") + "\nЗапуск и дочерние процессы остановлены: удалённый доступ выключен.", out_limit),
                         "timeout_seconds": timeout_seconds, "shell": shell or default_shell(), "sudo_requested": sudo}
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 terminate_process_tree(proc)
                 output, _ = proc.communicate(timeout=5)
                 return {"status": "timeout", "return_code": 124,
-                        "output": _shorten((output or "") + f"\nОстановлено по таймауту {timeout_seconds} секунд."),
+                        "output": _shorten((output or "") + f"\nОстановлено по таймауту {timeout_seconds} секунд.", out_limit),
                         "timeout_seconds": timeout_seconds, "shell": shell or default_shell(), "sudo_requested": sudo}
             try:
                 output, _ = proc.communicate(timeout=min(0.25, remaining))
-                output = output or "(без вывода)"
-                if len(output) > MAX_OUTPUT:
-                    output = output[:MAX_OUTPUT] + "\n… вывод обрезан …"
+                output = _shorten(output or "(без вывода)", out_limit)
                 return {"status": "done" if proc.returncode == 0 else "error",
                         "return_code": proc.returncode, "output": output,
                         "timeout_seconds": timeout_seconds, "shell": shell or default_shell(), "sudo_requested": sudo}

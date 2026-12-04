@@ -7,7 +7,6 @@ so tests can drive a manager without patching module state.
 from __future__ import annotations
 
 import json
-import os
 import time
 from pathlib import Path
 from threading import RLock
@@ -58,12 +57,11 @@ class TunnelManager:
         with self._lock:
             payload = {"mode": self.mode, "url": self.url,
                        "updated_at": time.time()}
+        # Atomic, because the bridge reads this file while it is being
+        # rewritten (a half-written file read as "none" for a moment), and 0600
+        # from the start, because the URL is the address of the receiver.
         try:
-            self.data_dir.mkdir(parents=True, exist_ok=True)
-            target = self.status_path
-            target.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-            if os.name != "nt":
-                target.chmod(0o600)
+            paths.write_secret(self.status_path, json.dumps(payload, ensure_ascii=False))
         except OSError:
             pass
 

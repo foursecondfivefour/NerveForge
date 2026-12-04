@@ -74,7 +74,23 @@ class UploadKind:
         self.limit = limit
 
     def matches(self, filename: str) -> bool:
-        return Path(filename).suffix.lower() in self.suffixes
+        return suffix_allowed(filename, self.suffixes)
+
+
+def suffix_allowed(filename: str, suffixes: frozenset[str]) -> bool:
+    """Whether ``filename`` ends in one of ``suffixes``.
+
+    ``Path.suffix`` alone cannot express three entries the allowlist has always
+    carried: dotfiles (``.gitignore`` has no suffix, it *is* a name) and
+    multi-part suffixes (``prod.env.example`` has the suffix ``.example``). Those
+    entries were silently dead. The rule is still a suffix match on one path
+    component, so nothing broader than the list becomes acceptable.
+    """
+    lower = filename.lower()
+    if Path(lower).suffix in suffixes:
+        return True
+    return any(lower == item or (item.count(".") > 1 and lower.endswith(item))
+               for item in suffixes)
 
 
 #: Extension allowlists per class. The classes exist so one endpoint can be
@@ -168,7 +184,7 @@ def validate_name(filename: str, kind: UploadKind) -> str:
     if Path(filename).name != filename:
         raise UploadError("Only a filename is accepted; subdirectories are not allowed")
     suffix = Path(filename).suffix.lower()
-    if suffix not in kind.suffixes:
+    if not suffix_allowed(filename, kind.suffixes):
         sample = ", ".join(sorted(kind.suffixes)[:12])
         raise UploadError(
             f"Unsupported extension {suffix or '(none)'} for {kind.name} uploads; "

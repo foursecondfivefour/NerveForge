@@ -20,11 +20,6 @@ from ..service.state import ReceiverState
 from ..services import ApprovalService, ConfigService, FullAccessService, SystemService, WorkspaceService
 from ..toolkit import mcpservice
 
-# GET routes that expose local details and therefore require the bearer token.
-GUARDED_GET_PREFIXES = ("/api/state", "/api/limits", "/api/quick", "/api/tunnel", "/api/events",
-                        "/api/requests", "/api/full-access/", "/api/uzhas/", "/api/commands/",
-                        "/api/workspace/", "/api/configs", "/api/system/",
-                        "/api/skills", "/api/tools", "/api/mcp")
 
 @dataclass
 class AppContext:
@@ -103,8 +98,11 @@ class LocalBridgeHandler(BaseJsonHandler):
         self.send_json(obj, status, extra_headers={"Access-Control-Allow-Origin": "*"})
 
     def route_get(self, path: str):
-        guarded = any(path.startswith(prefix) for prefix in GUARDED_GET_PREFIXES)
-        return dispatch(self, self.app.table, "GET", path, require_auth=guarded)
+        # Every route that is not marked public needs the token, whatever its
+        # path. GET used to be guarded by a separate list of path prefixes, so a
+        # new non-public GET route outside that list was served to anyone: the
+        # route said "token required" and the listener never asked for one.
+        return dispatch(self, self.app.table, "GET", path)
 
     def route_options(self, path: str):
         return dispatch(self, self.app.table, "OPTIONS", path, require_auth=False)

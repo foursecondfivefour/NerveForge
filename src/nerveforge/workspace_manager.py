@@ -16,6 +16,7 @@ from .core.command import CommandError, check_command, check_timeout
 from .core.console import CHILD_IO
 from .core.process import terminate_process_tree
 from .core.safe_path import PathEscape, PathPolicy, resolve_within
+from .core.upload import suffix_allowed
 
 ROOT = paths.workspace_dir()
 MAX_FILE_BYTES = 256 * 1024
@@ -226,7 +227,9 @@ def create_public_asset(filename: str, content: str) -> dict:
     if filename in (".", "..") or any(ch in filename for ch in ("/", "\\", ":")):
         raise WorkspaceError("Only a filename is accepted; subdirectories are not allowed")
     suffix = Path(filename).suffix.lower()
-    if Path(filename).name != filename or suffix not in PUBLIC_UPLOAD_SUFFIXES:
+    # suffix_allowed, not `suffix in`: `.gitignore`, `.editorconfig` and
+    # `*.env.example` are on this list and `Path.suffix` cannot express them.
+    if Path(filename).name != filename or not suffix_allowed(filename, PUBLIC_UPLOAD_SUFFIXES):
         allowed = ", ".join(sorted(PUBLIC_UPLOAD_SUFFIXES)[:12]) + ", …"
         raise WorkspaceError(f"Unsupported extension {suffix or '(none)'}; allowed: {allowed}")
     if any(ord(ch) < 32 for ch in filename):

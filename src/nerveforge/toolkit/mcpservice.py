@@ -16,6 +16,7 @@ raw client does not:
 from __future__ import annotations
 
 import json
+import os
 import sys
 import threading
 import time
@@ -80,7 +81,15 @@ class McpService:
 
     # -- lifecycle --------------------------------------------------------
     def _launch(self, entry: dict) -> mcp.Client:
-        client = mcp.make_client(entry)
+        # `env` and `cwd` are validated and stored by registry.from_spec, and
+        # the panel's form has fields for them, but they were never handed to
+        # the process: a server that needs an API key in its environment
+        # started without it. `env` is added to the bridge's own environment;
+        # replacing it would drop PATH and the server would not start at all.
+        extra_env = entry.get("env") if isinstance(entry.get("env"), dict) else None
+        env = {**os.environ, **extra_env} if extra_env else None
+        cwd = entry.get("cwd") or None
+        client = mcp.make_client(entry, env=env, cwd=cwd)
         try:
             # `open` probes for the protocol era and falls back on its own; a
             # failure here is a server that is not there, not a version we
@@ -339,13 +348,22 @@ def _redact(arguments: dict) -> dict:
             # subtree keeps the field visible without guessing which leaf is
             # the secret.
             clean[key] = "***"
-        elif isinstance(value, dict):
-            clean[key] = _redact(value)
-        elif isinstance(value, str) and len(value) > 500:
-            clean[key] = value[:500] + "…"
         else:
-            clean[key] = value
+            clean[key] = _redact_value(value)
     return clean
+
+
+def _redact_value(value, depth: int = 0):
+    """Redact inside lists too: `{"headers": [{"token": ...}]}` reached the log."""
+    if depth > 20:
+        return "…"
+    if isinstance(value, dict):
+        return _redact(value)
+    if isinstance(value, (list, tuple)):
+        return [_redact_value(item, depth + 1) for item in value]
+    if isinstance(value, str) and len(value) > 500:
+        return value[:500] + "…"
+    return value
 
 
 _MUTATING_HINTS = ("rename", "patch", "set_", "write", "create", "delete", "remove",

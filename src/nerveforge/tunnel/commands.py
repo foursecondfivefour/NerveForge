@@ -55,9 +55,7 @@ def read_request(data_dir: Path) -> dict | None:
             target.unlink()
         except OSError:
             pass
-    if not isinstance(payload, dict):
-        return None
-    if float(payload.get("expires_at", 0)) < time.time():
+    if not isinstance(payload, dict) or not _fresh(payload):
         return None
     mode = payload.get("mode")
     return payload if isinstance(mode, str) else None
@@ -80,7 +78,7 @@ def read_error_file(data_dir: Path) -> dict | None:
         payload = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if float(payload.get("expires_at", 0)) < time.time():
+    if not isinstance(payload, dict) or not _fresh(payload):
         try:
             target.unlink()
         except OSError:
@@ -89,14 +87,27 @@ def read_error_file(data_dir: Path) -> dict | None:
     return payload
 
 
+def _fresh(payload: dict) -> bool:
+    try:
+        return float(payload.get("expires_at", 0)) >= time.time()
+    except (TypeError, ValueError):
+        return False
+
+
 def read_status(data_dir: Path) -> dict:
-    """Status as the CLI last wrote it (or a local-only default)."""
+    """Status as the CLI last wrote it (or a local-only default).
+
+    A file that parses but is not an object (a list, a number) used to raise
+    AttributeError here, and `GET /api/tunnel` answered 500.
+    """
     try:
         payload = json.loads(status_path(data_dir).read_text(encoding="utf-8"))
-        return {"mode": payload.get("mode", "none"), "url": payload.get("url"),
-                "updated_at": payload.get("updated_at")}
     except (OSError, ValueError):
+        payload = None
+    if not isinstance(payload, dict):
         return {"mode": "none", "url": None, "updated_at": None}
+    return {"mode": payload.get("mode", "none"), "url": payload.get("url"),
+            "updated_at": payload.get("updated_at")}
 
 
 class TunnelCommands:

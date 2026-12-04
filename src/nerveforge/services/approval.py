@@ -126,7 +126,19 @@ class ApprovalService:
             cmd["status"] = "executing"
             cmd["approved_at"] = time.time()
             self.state.active_id = cid
-        self.state.executor.submit(self.execute, cid)
+        try:
+            self.state.executor.submit(self.execute, cid)
+        except RuntimeError as exc:
+            # A shut-down executor refuses new work. The request was already
+            # marked executing and the queue owned by it, so without this the
+            # bridge answered 500 and every later command got "another command
+            # is pending or running" until a restart.
+            with self.state.lock:
+                cmd["status"] = "pending"
+                cmd.pop("approved_at", None)
+                if self.state.active_id == cid:
+                    self.state.active_id = None
+            raise Conflict(f"the bridge is shutting down; request kept pending ({exc})") from exc
         return {"id": cid, "status": "executing"}
 
     def reject(self, cid: str) -> dict:
@@ -191,7 +203,9 @@ class ApprovalService:
             return 126, f"Рабочая папка не найдена или не является каталогом: {cwd}"
         try:
             result = uzhas.run(command, COMMAND_TIMEOUT, False,
-                               cmd.get("shell") or uzhas.default_shell(), cwd=cwd)
+                               cmd.get("shell") or uzhas.default_shell(), cwd=cwd,
+                               max_output=self.state.limits.max_output,
+                               max_command=self.state.limits.max_command)
             output = result.get("output") or "(команда завершилась без вывода)"
             limit = self.state.limits.max_output
             if len(output) > limit:

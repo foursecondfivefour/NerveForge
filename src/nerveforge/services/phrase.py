@@ -25,7 +25,6 @@ factor; it removes the moment where a stranger knew the value by default.
 from __future__ import annotations
 
 import hmac
-import os
 import re
 import secrets
 import threading
@@ -142,15 +141,7 @@ class PhraseStore:
 
     def _write(self, value: str) -> None:
         """Write through a temporary file: a torn write must not brick arming."""
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.parent / (self.path.name + _TMP_SUFFIX)
-        tmp.write_text(value + "\n", encoding="utf-8")
-        try:
-            tmp.chmod(0o600)
-        except OSError:
-            pass
-        os.replace(tmp, self.path)
-        try:
-            self.path.chmod(0o600)
-        except OSError:
-            pass
+        # Created 0600 rather than chmod-ed afterwards (see paths.write_secret):
+        # for that window the new passphrase was readable by every local user.
+        from .. import paths
+        paths.write_secret(self.path, value + "\n")

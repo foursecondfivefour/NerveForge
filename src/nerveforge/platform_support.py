@@ -120,8 +120,10 @@ def discover_shells() -> list[dict[str, str]]:
 
 def _dedupe_wsl(shells: list[dict[str, str]]) -> list[dict[str, str]]:
     """``wsl-bash`` is only useful when bare ``wsl`` is not offered first."""
+    # The check used to be `item["id"] in ids` for the item itself, which is
+    # always true; it now says what the docstring says.
     ids = {item["id"] for item in shells}
-    return [item for item in shells if not (item["id"] == "wsl-bash" and item["id"] in ids)]
+    return [item for item in shells if not (item["id"] == "wsl-bash" and "wsl" in ids)]
 
 
 def available_shells() -> list[dict[str, str]]:

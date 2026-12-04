@@ -9,6 +9,7 @@ from ..._version import __version__
 from ...core.errors import BadRequest, Conflict
 from ...core.limits import mb_to_bytes
 from ...services.system import get_agent_prompt
+from ..base_handler import local_ui as _local_ui
 from ..router import RouteTable
 
 # Monotonic on purpose: a container clock can jump, and an uptime that goes
@@ -146,12 +147,6 @@ def get_health(handler, path):
         "uptime_seconds": round(time.monotonic() - PROCESS_STARTED, 1),
         "full_access_armed": bool(state.uzhas_state().get("armed")),
     })
-
-
-def _local_ui(handler) -> bool:
-    peer_is_loopback = bool(handler.client_address) and handler.client_address[0] in ("127.0.0.1", "::1")
-    host_is_loopback = handler.headers.get("Host", "").startswith(("127.0.0.1", "localhost"))
-    return peer_is_loopback and host_is_loopback
 
 
 def get_limits(handler, path):

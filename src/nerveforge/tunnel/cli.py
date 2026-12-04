@@ -190,7 +190,12 @@ def poll_requests(manager: TunnelManager, port: int) -> None:
         return
     mode = request["mode"]
     try:
-        _, url = manager.start(mode, port, cwd=ROOT)
+        # `start` returns the URL (or None), not `(mode, url)`: unpacking it
+        # raised on every switch from the panel — TypeError for "none",
+        # "too many values" for a URL — after the provider had already
+        # changed, so the switch happened but was reported as an error and
+        # the status line was never printed. The test mocked a tuple.
+        url = manager.start(mode, port, cwd=ROOT)
         print(f"[туннель] переключён в {mode}: {url or 'локально'}", flush=True)
     except ProviderError as exc:
         manager.stop()

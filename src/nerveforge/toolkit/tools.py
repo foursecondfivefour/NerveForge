@@ -14,6 +14,7 @@ codebase instead of one per feature.
 from __future__ import annotations
 
 import importlib.util
+import os
 import shutil
 import sys
 from dataclasses import dataclass, field
@@ -81,8 +82,10 @@ CATALOGUE: tuple[ToolSpec, ...] = (
         id="radare2", label="radare2", category="re",
         binaries=("r2", "radare2", "rizin"),
         github="radareorg/radare2",
-        # radare2 ships a zip of a directory, not a bare binary.
-        github_asset="radare2-{version}-w64.zip",
+        # radare2 ships a zip of a directory, not a bare binary. There is no
+        # Linux or macOS build among the release assets (only .deb and .pkg),
+        # and the template used to fall back to the Windows zip there: the
+        # button installed `radare2.exe` on Linux.
         github_asset_windows="radare2-{version}-w64.zip",
         github_asset_android="radare2-{version}-android-aarch64.tar.gz",
         github_archive_member="radare2.exe",
@@ -171,7 +174,10 @@ CATALOGUE: tuple[ToolSpec, ...] = (
         binaries=("adb",),
         homepage="https://developer.android.com/tools/releases/platform-tools",
         github="lzhiyong/android-sdk-tools",
-        github_asset="android-sdk-tools-{version}-linux.zip",
+        # The project publishes static Android builds named by architecture
+        # (`android-sdk-tools-static-aarch64.zip`). The old Linux template
+        # matched no asset at all, so the download always failed.
+        github_asset_android="android-sdk-tools-static-{machine}.zip",
         github_archive_member="adb",
         packages={"apt": "adb", "dnf": "android-tools", "brew": "android-platform-tools",
                   "choco": "adb", "scoop": "adb"},
@@ -290,7 +296,16 @@ def _host_machine() -> str:
 def find_binary(spec: ToolSpec) -> str | None:
     """First match on ``PATH``, or the copy the installer put in the data dir."""
     local = paths.data_dir() / "tools"
-    for name in spec.binaries:
+    # The installer names the file after the archive member and adds `.exe` on
+    # Windows (`installer.binary_name`). Looking only for the bare command name
+    # meant a tool installed by the panel on Windows — and radare2 or yara,
+    # whose member is not one of their command names — still showed "missing".
+    names = list(spec.binaries)
+    if spec.github_archive_member:
+        names.append(spec.github_archive_member)
+    if os.name == "nt":
+        names += [name + ".exe" for name in names if not name.lower().endswith(".exe")]
+    for name in names:
         candidate = local / name
         if candidate.is_file():
             return str(candidate)
