@@ -45,7 +45,15 @@ a { color: inherit; }
 }
 *::-webkit-scrollbar-thumb:hover { background: var(--c-line-strong); background-clip: padding-box; }
 
+/* `hidden` must win over component display rules: `.btn { display: inline-flex }`
+ * used to beat the UA stylesheet, so "hidden" buttons stayed on screen. */
+[hidden] { display: none !important; }
+
 /* ---------- accessibility helpers ---------- */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
 .skip-link {
   position: fixed; top: 8px; left: 8px; z-index: 100;
   transform: translateY(-160%);
@@ -60,6 +68,10 @@ a { color: inherit; }
 .muted { color: var(--c-text-dim); }
 .faint { color: var(--c-text-faint); }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mono { font-family: var(--f-mono); }
+/* Flexible gap. A class rather than style="flex:1": the CSP is style-src
+ * 'self', and the browser drops inline style attributes under it. */
+.spacer { flex: 1 1 auto; }
 
 /* ---------- primitives ---------- */
 
@@ -138,6 +150,10 @@ a { color: inherit; }
 .pill[data-state="warn"] { color: var(--c-warn); border-color: color-mix(in srgb, var(--c-warn) 40%, transparent); background: var(--c-wash-warn); }
 .pill[data-state="danger"] { color: var(--c-danger); border-color: color-mix(in srgb, var(--c-danger) 40%, transparent); background: var(--c-wash-danger); }
 .pill[data-state="idle"] { color: var(--c-text-faint); }
+.chip[data-state="ok"] { color: var(--c-ok); border-color: color-mix(in srgb, var(--c-ok) 35%, var(--c-line)); }
+.chip[data-state="warn"] { color: var(--c-warn); border-color: color-mix(in srgb, var(--c-warn) 35%, var(--c-line)); }
+button.pill { cursor: pointer; }
+#armedPill { cursor: pointer; }
 
 .dot { width: 7px; height: 7px; border-radius: 50%; background: currentcolor; flex: 0 0 auto; }
 .pill[data-state="ok"] .dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-ok) 18%, transparent); }

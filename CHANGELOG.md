@@ -2,6 +2,67 @@
 
 **English** · [Русский](docs/ru/CHANGELOG.md)
 
+## 8.12.1
+
+A review of the web panel. Two of its eight screens were blank and nobody could
+tell from the server side: every route answered, the modules loaded, and the
+failures were all in how the panel put itself together.
+
+### What was broken
+
+| Screen | Symptom | Cause |
+|---|---|---|
+| Skills | empty page | `mount()` ignored the section it was given and appended nothing |
+| MCP | only the registry search | presets, sessions and the tool box were built but never attached |
+| Rail | `nav.skills`, `nav.mcp` | the two labels were missing from both languages |
+| Every load | five `401` toasts | Skills and MCP fetched their data at boot, before the token existed |
+| Settings | a pasted token vanished | the screen rebuilt itself on every store change, and the request log changes every five seconds |
+| Status pill | a bad token read as "No connection" | the pill compared the message to `unauthorized`, but the transport had already rewritten it into a sentence |
+| Full access | the passphrase in clear text | it was the placeholder of the password field, and browsers draw placeholders unmasked |
+| Arming | `ReferenceError` | the admin URL getter fell back to an undeclared constant |
+| Tunnel | the failure reason disappeared | the next poll wiped the error line that was meant to outlast the toast |
+| Overview | "Download cloudflared" always shown | `.btn { display: inline-flex }` beat the `hidden` attribute |
+| Language switch | other screens kept the old language | only the visible view was rebuilt; the rail groups were never re-translated |
+| Theme button | switched the language back | it spread the preferences read at boot instead of the current ones |
+| Files, Skills | spacers did nothing | `style="flex:1"` — the CSP is `style-src 'self'`, so inline styles are dropped |
+| MCP | Remove never appeared; registry adds never listed | it checked `preset.configured`, a field presets do not have |
+
+### What changed for the operator
+
+- **Views load when opened.** A view now has `onShow`, which the shell calls once
+  the session is ready. A view that is never opened makes no requests.
+- **Lists repaint only for their own data.** Paint functions get the changed store
+  keys. A background poll no longer rebuilds cards and resets "Connecting…" or
+  "Checking…" buttons that are still waiting.
+- **MCP lists what is stored.** Servers added from the registry or by hand get a
+  card next to the presets. Every stored server has **Remove** and **Roll back**.
+  The removal toast has an **Undo** button that calls the rollback route.
+  Choosing a tool fills the argument box with a skeleton built from its schema;
+  Ctrl+Enter calls it.
+- **Terminal:** ↑/↓ history, **Clear** (Ctrl+L), the timeout field now allows up
+  to 3600 s like the server, and failures are marked in red instead of a "done"
+  toast on every command.
+- **Files:** Ctrl+S saves, Tab inserts a tab, sizes read as KiB/MiB, and the
+  sandbox switch follows the real state (arming full access unlocks the
+  workspace too). The browser asks before a reload throws away unsaved edits.
+- **Full access** is visible from every screen as a pill in the top bar. The
+  idle countdown, which used to read a key nothing wrote, now shows real
+  numbers. Enter arms. Passphrase rotation folds away under the arm form.
+- **Toasts** can be closed, errors stay longer, and no more than five are shown.
+- **Settings** says whether the stored token is accepted, and asks before it is
+  forgotten.
+- Copy buttons work over plain `http` on a LAN address, where the Clipboard API
+  does not exist.
+
+### Guarded by tests
+
+`tests/test_static_panel.py::PanelReviewRegressionTests` pins each bug in a form
+that does not need a browser: every route has a label in both languages; every
+view fills the section it is given; no view calls the server while mounting; no
+inline `style` attributes; every `var(--…)` in the stylesheets is defined;
+`[hidden]` wins over component display rules; the passphrase is never a
+placeholder; Settings does not rebuild itself while painting.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

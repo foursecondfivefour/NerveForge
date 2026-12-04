@@ -75,6 +75,7 @@
 .topbar .cluster { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
 
 .work { flex: 1; min-width: 0; padding: var(--s-5); display: grid; gap: var(--s-4); align-content: start; }
+.work:focus { outline: none; }
 
 /* Views are switched by the router; only one is ever in the layout. */
 .view { display: none; }
@@ -96,6 +97,21 @@
   overflow: hidden;
 }
 .panel-body { padding: var(--s-4); }
+.panel-head {
+  display: grid; gap: 3px;
+  padding: var(--s-3) var(--s-4);
+  border-bottom: 1px solid var(--c-line);
+}
+.panel-head h3 { font-size: 13px; }
+.panel-head .meta { max-width: 90ch; }
+.row-head { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.row-head > :first-child { flex: 1; min-width: 0; }
+.panel-head.row-head { display: flex; }
+.panel-toolbar {
+  display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border-bottom: 1px solid var(--c-line);
+}
 
 /* ---------- responsive ---------- */
 @media (max-width: 900px) {
@@ -118,5 +134,7 @@
 
 @media (max-width: 640px) {
   .topbar .sub { display: none; }
+  .panel-toolbar { grid-template-columns: 1fr; }
+  #armedLabel { display: none; }
   .view-head .tools { margin-left: 0; width: 100%; }
 }

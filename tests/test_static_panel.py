@@ -454,5 +454,104 @@ class BootstrapAndAdminAccessTests(unittest.TestCase):
                       handler.security_headers()["Content-Security-Policy"])
 
 
+class PanelReviewRegressionTests(unittest.TestCase):
+    """8.12.1: the panel review. Each test pins one bug that shipped.
+
+    None of these needed a browser to find, only to notice: two screens were
+    blank, two rail labels were raw keys, and the CSP silently dropped styles.
+    """
+
+    VIEWS = UI / "views"
+
+    def setUp(self):
+        self.shell = (UI / "shell.js").read_text(encoding="utf-8")
+        self.i18n = (UI / "core" / "i18n.js").read_text(encoding="utf-8")
+
+    def test_every_route_has_a_label_in_both_languages(self):
+        routes = re.findall(r"\{ id: '([a-z]+)', group:", self.shell)
+        self.assertIn("skills", routes)
+        self.assertIn("mcp", routes)
+        for route in routes:
+            with self.subTest(route=route):
+                self.assertEqual(self.i18n.count(f"'nav.{route}'"), 2,
+                                 f"nav.{route} must exist in RU and EN, or the rail shows the key")
+
+    def test_every_view_fills_the_container_it_is_given(self):
+        """Skills ignored its section and MCP attached only the catalogue."""
+        for path in sorted(self.VIEWS.glob("*.js")):
+            text = path.read_text(encoding="utf-8")
+            match = re.search(r"function mount\((\w+)\)", text)
+            with self.subTest(view=path.name):
+                self.assertIsNotNone(match, "mount must take the section the shell hands over")
+                self.assertIn(f"fill({match.group(1)},", text,
+                              "the view must put its markup into that section")
+
+    def test_views_do_not_reach_the_server_while_mounting(self):
+        """Mount runs at boot, before the token exists: requests there are 401s."""
+        for path in sorted(self.VIEWS.glob("*.js")):
+            text = path.read_text(encoding="utf-8")
+            body = text.split("function mount(", 1)[1]
+            body = body.split("\n  function ", 1)[0].split("\n  return {", 1)[0]
+            # Event handlers defined inside mount are fine; direct calls are not.
+            direct = [line.strip() for line in body.splitlines()
+                      if re.match(r"\s{4}controller\.(load|refresh|mcp|skill)", line)]
+            with self.subTest(view=path.name):
+                self.assertEqual(direct, [], "load data in onShow, after the session is ready")
+
+    def test_no_inline_style_attributes(self):
+        """The CSP is style-src 'self': inline style attributes are dropped."""
+        policy = (ROOT / "src" / "nerveforge" / "http" / "base_handler.py").read_text(encoding="utf-8")
+        self.assertIn("style-src 'self';", policy)
+        offenders = [f"{path.name}:{number}"
+                     for path in js_files()
+                     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+                     if re.search(r"\bstyle:\s*'", line)]
+        self.assertEqual(offenders, [], "use a class from the stylesheets instead")
+
+    def test_css_only_uses_tokens_that_exist(self):
+        """`var(--fg-dim)` resolved to nothing; every custom property must be defined."""
+        sheets = {path.name: path.read_text(encoding="utf-8") for path in UI.glob("*.css")}
+        defined = set()
+        for text in sheets.values():
+            defined.update(re.findall(r"(--[a-z0-9-]+)\s*:", text))
+        missing = sorted({f"{name}: {token}" for name, text in sheets.items()
+                          for token in re.findall(r"var\((--[a-z0-9-]+)", text)
+                          if token not in defined})
+        self.assertEqual(missing, [])
+
+    def test_hidden_beats_component_display_rules(self):
+        base = (UI / "base.css").read_text(encoding="utf-8")
+        self.assertIn("[hidden] { display: none !important; }", base)
+
+    def test_the_passphrase_is_never_a_placeholder(self):
+        """A password field draws its placeholder in clear text."""
+        overview = (self.VIEWS / "overview.js").read_text(encoding="utf-8")
+        self.assertNotIn("placeholder = now.phrase", overview)
+        self.assertIn("access.phrasePlaceholder", overview)
+
+    def test_the_admin_url_getter_has_no_undeclared_fallback(self):
+        api = (UI / "core" / "api.js").read_text(encoding="utf-8")
+        self.assertNotIn("DEFAULT_ADMIN_URL", api)
+
+    def test_settings_does_not_rebuild_itself_on_every_change(self):
+        """The token field was wiped by the five-second request poll."""
+        settings = (self.VIEWS / "settings.js").read_text(encoding="utf-8")
+        paint = settings.split("function paint(", 1)[1].split("\n  }\n", 1)[0]
+        self.assertNotIn("fill(", paint)
+        self.assertNotIn("el(", paint)
+
+    def test_a_rejected_token_is_told_apart_from_no_connection(self):
+        controller = (UI / "core" / "controller.js").read_text(encoding="utf-8")
+        self.assertIn("connectionStatus", controller)
+        self.assertIn("connectionStatus === 401", self.shell)
+
+    def test_the_mcp_screen_can_remove_and_restore(self):
+        mcp = (self.VIEWS / "mcp.js").read_text(encoding="utf-8")
+        self.assertNotIn("preset.configured", mcp, "presets carry no such flag")
+        self.assertIn("configuredIds", mcp)
+        self.assertIn("controller.mcpRollback", mcp)
+        self.assertIn("mcp.undo", mcp)
+
+
 if __name__ == "__main__":
     unittest.main()
