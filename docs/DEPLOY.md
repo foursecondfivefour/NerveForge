@@ -1,0 +1,139 @@
+# Deploying NerveForge
+
+**English** · [Русский](ru/DEPLOY.md)
+
+Two supported ways to run the bridge somewhere other than your laptop: a
+container, and an Ansible role. Both are thin on purpose — NerveForge is
+standard-library Python, so there is nothing to compile and no service mesh to
+configure.
+
+Read [SECURITY.md](../SECURITY.md) first. Both options below can produce a
+machine on the internet that runs any command for anyone holding one token. That
+is the product; decide deliberately whether you want it exposed.
+
+---
+
+## Container
+
+```bash
+docker build -f docker/Dockerfile -t nerveforge .
+docker run --rm -it -p 8766:8766 -v nf-data:/data nerveforge
+```
+
+Or with the compose file, which also publishes the loopback listener on
+`127.0.0.1` only:
+
+```bash
+docker compose -f docker/docker-compose.yml up -d
+docker compose -f docker/docker-compose.yml logs -f
+```
+
+### What the image is
+
+| Property | Value |
+|---|---|
+| Base | `python:3.12-slim` |
+| Runtime dependencies | none beyond the interpreter |
+| `cloudflared` | installed at build time (override with `--build-arg CLOUDFLARED_VERSION=…`) |
+| User | `nerveforge` (uid 10001), not root |
+| Ports | `8766` panel + API, `8767` loopback bootstrap |
+| Default tunnel | `none` |
+
+### Decisions worth knowing
+
+**The tunnel stays off by default.** A container that opens a public tunnel the
+moment it starts is a surprise with a shell at the end of it. Opt in
+explicitly:
+
+```bash
+docker run --rm -it -p 8766:8766 -v nf-data:/data \
+  -e NERVEFORGE_TUNNEL=cloudflared nerveforge
+```
+
+**`/data` must be a volume.** It holds the token, the audit log, the skill
+backups and the MCP audit trail. Without it, every `docker run` mints a new token
+and throws the history away — occasionally useful, never a good default.
+
+**`/workspace` is where the agent works.** Mount the project there. It is
+read-write on purpose: a bridge that cannot write files is a read-only API.
+
+**Port 8767 is loopback only.** That listener hands out the token and the
+passphrase after an `Origin` check. Publishing it on `0.0.0.0` defeats the check;
+the compose file maps it to `127.0.0.1` and nothing else.
+
+**Outbound access is the point.** The container needs to reach the internet for
+tunnels, GitHub (skills, tool catalogue) and Context7 (documentation lookups).
+If you put it behind an egress policy, those features degrade quietly: skills
+report `unknown`, and documentation lookups fail.
+
+---
+
+## Ansible
+
+```bash
+cd ansible
+cp inventory.example.ini inventory.ini   # edit ansible_host and ansible_user
+ansible-playbook -i inventory.ini site.yml
+```
+
+The role takes two shapes:
+
+| `nf_install_mode` | What happens |
+|---|---|
+| `source` (default) | clones the repository at `nf_version`, installs into a virtualenv, writes a hardened systemd unit |
+| `image` | copies `docker/docker-compose.yml` and runs the stack with `docker compose` |
+
+### What it sets up
+
+- a system user `nerveforge` with `/usr/sbin/nologin`;
+- `/var/lib/nerveforge` (0750) for data, `/srv/nerveforge/workspace` for files;
+- `/etc/nerveforge.env` and a systemd unit with `NoNewPrivileges`,
+  `ProtectSystem=strict`, `ProtectHome=read-only`, an empty capability set and a
+  `@system-service` syscall filter;
+- `cloudflared` in `/usr/local/bin` when `nf_tunnel` is `cloudflared` or `auto`.
+
+### What it deliberately does not do
+
+**It never arms full access.** Arming is a runtime decision made in the panel
+with the passphrase. A provisioning tool that leaves a shell armed after every
+reboot is a different product.
+
+**It never stores the token.** The bridge mints its own on first start and keeps
+it in the data directory, so the token is never a variable in an inventory file,
+a vault or a log.
+
+### Variables you will actually change
+
+```yaml
+nf_version: "8.9.0"        # a tag, branch or commit
+nf_tunnel: none            # none | cloudflared | tailscale | auto
+nf_workspace: /srv/nerveforge/workspace
+nf_public_upload_extra: "" # e.g. ".txt,.log" to extend the drop box
+```
+
+Full list: `ansible/roles/nerveforge/defaults/main.yml`.
+
+### Checking the result
+
+```bash
+systemctl status nerveforge
+journalctl -u nerveforge -n 30       # the banner prints the token and the panel port
+curl -s http://127.0.0.1:8766/api/health
+```
+
+The health endpoint needs no token and answers `{"ok": true, "service":
+"nerveforge"}`. The token itself is in the journal, once, at startup.
+
+---
+
+## Which one
+
+| You want | Use |
+|---|---|
+| A quick look, or a disposable instance | `docker run` |
+| The agent to work on one project directory | compose, with `/workspace` mounted |
+| A long-lived host with a proper unit and journal | Ansible, `source` mode |
+| Reuse an existing Docker host | Ansible, `image` mode |
+
+Neither option opens a tunnel by default. That decision is yours to make and it
+is the one worth thinking about.

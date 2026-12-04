@@ -45,6 +45,7 @@ PAIRS: tuple[tuple[str, str], ...] = (
     ("CHANGELOG.md", "docs/ru/CHANGELOG.md"),
     ("docs/API.md", "docs/ru/API.md"),
     ("docs/ARCHITECTURE.md", "docs/ru/ARCHITECTURE.md"),
+    ("docs/DEPLOY.md", "docs/ru/DEPLOY.md"),
     ("docs/DEVELOPMENT.md", "docs/ru/DEVELOPMENT.md"),
     ("docs/PANEL.md", "docs/ru/PANEL.md"),
     ("docs/PUBLIC_UPLOAD.md", "docs/ru/PUBLIC_UPLOAD.md"),

@@ -34,6 +34,28 @@ but it is now at least not pre-announced.
 `services/full_access.py`. Both copies now import `FULL_ACCESS_PHRASE`, and a
 test fails if the string appears anywhere else under `src/`.
 
+
+### A container, and a role that installs one
+
+`docker/Dockerfile` builds a small image (`python:3.12-slim`, no runtime
+dependencies, `cloudflared` included, non-root uid 10001). `docker/docker-compose.yml`
+adds the two volumes that matter and publishes the loopback bootstrap listener on
+`127.0.0.1` only. The tunnel is off by default: a container that opens a public
+address on start is a surprise with a shell behind it.
+
+`ansible/roles/nerveforge` does the same job for a long-lived host — dedicated
+user, data directory, hardened systemd unit, optional `cloudflared` — and
+deliberately never arms full access and never stores the token.
+
+### The panel was not in the package
+
+Exercising a real `pip install` instead of a checkout found that `static/` and
+`assets/` sat *next to* the package, so an installed copy resolved them to a
+directory that does not exist and served 404 for every stylesheet and module. The
+container would have shown an empty page. Both directories moved inside
+`nerveforge/` and are declared in `package-data`; an installed NerveForge now
+serves its own panel without the repository around it.
+
 ### Breaking
 
 `GET /api/quick` no longer returns `phrase`. A client that read it there must

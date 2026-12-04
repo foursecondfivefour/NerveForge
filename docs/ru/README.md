@@ -316,6 +316,7 @@ bash -n setup_termux.sh
 | [docs/PANEL.md](../../docs/PANEL.md) | Модули панели, поток данных, токены дизайна, новый экран |
 | [docs/TOOLKIT.md](../../docs/TOOLKIT.md) | Скиллы, каталог инструментов, установщик и MCP |
 | [docs/ADR/](../../docs/ADR/README.md) | Решения, которые дорого пересматривать (0001–0006) |
+| [docs/DEPLOY.md](DEPLOY.md) | Docker-образ, compose-стек и Ansible-роль |
 | [docs/DEVELOPMENT.md](../../docs/DEVELOPMENT.md) | Проверки, организация тестов, чек-лист изменений |
 | [docs/PUBLIC_UPLOAD.md](../../docs/PUBLIC_UPLOAD.md) | Публичная загрузка: allowlist и квоты |
 | [SECURITY.md](../../SECURITY.md) | Границы доверия и что нельзя ослаблять |

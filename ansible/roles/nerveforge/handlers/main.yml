@@ -1,0 +1,10 @@
+---
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Restart nerveforge
+  ansible.builtin.systemd:
+    name: nerveforge
+    state: restarted
+  when: nf_restart_on_change

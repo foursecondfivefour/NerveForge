@@ -1,0 +1,20 @@
+# Keep the build context to what the image actually installs.
+.git
+.github
+docs
+tests
+docker
+*.md
+!README.md
+!VERSION
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.venv
+venv
+build
+dist
+*.egg-info
+.arena

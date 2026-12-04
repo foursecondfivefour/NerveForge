@@ -286,6 +286,7 @@ Bump the version with `python3 scripts/bump_version.py X.Y.Z`.
 | [docs/PANEL.md](docs/PANEL.md) | Panel modules, data flow, design tokens, adding a screen |
 | [docs/TOOLKIT.md](docs/TOOLKIT.md) | Skills, the tool catalogue, the installer and MCP |
 | [docs/ADR/](docs/ADR/README.md) | Decisions that are expensive to reverse (0001–0006) |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | Docker image, compose stack and the Ansible role |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Checks, test layout, change checklist |
 | [docs/PUBLIC_UPLOAD.md](docs/PUBLIC_UPLOAD.md) | Public upload: allowlist and quotas |
 | [SECURITY.md](SECURITY.md) | Trust boundaries and what must not be weakened |
