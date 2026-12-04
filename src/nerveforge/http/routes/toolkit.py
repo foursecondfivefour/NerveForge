@@ -560,9 +560,12 @@ def get_mcp_catalogue(handler, path):
         limit = int(limit)
     except ValueError:
         raise BadRequest("limit must be a number") from None
-    entries, error = catalog.search(query, limit=limit)
+    # `find`, not the registry's raw search: that one matches a substring of
+    # the name only, so "github" returned every `io.github.*` entry in
+    # alphabetical order. `find` returns them most relevant first.
+    entries, error = catalog.find(query, limit=limit)
     return handler.send_json({
-        "servers": [entry.as_dict() for entry in catalog.ranked(entries)],
+        "servers": [entry.as_dict() for entry in entries],
         "error": error,
         "query": query,
         "registry": catalog.REGISTRY_URL,

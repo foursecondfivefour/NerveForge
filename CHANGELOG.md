@@ -359,6 +359,19 @@ test in `tests/test_review_*.py`.
   its reason (and the Windows CI job failed on it intermittently). A body of up
   to 64 KiB is now read before the refusal; a large declared body still is not.
 
+- **MCP store search.** The registry matches a substring of the server *name*
+  only, and names look like `io.github.<owner>/<repo>`: a search for "github"
+  matched nearly every entry, two words matched nothing, descriptions were
+  never looked at, and the panel listed the first twenty alphabetically
+  because the ranking had no notion of relevance. `catalog.find` now asks for
+  each subject word separately (as written and as the start of the short name,
+  following a second page for broad words), merges the answers and ranks them
+  by where the words occur — short name, title, owner, description — with a
+  hit in the hosting prefix counting for nothing. Stop words ("mcp server
+  for…") are dropped, common Russian subjects are translated ("файлы" →
+  filesystem), off-topic entries are left out instead of padding the list,
+  and one failed request no longer empties the answer.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

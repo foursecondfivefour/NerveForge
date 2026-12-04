@@ -762,8 +762,8 @@ class CatalogueRouteTests(unittest.TestCase):
         return [self.entry], ""
 
     def test_the_get_is_a_search_and_says_when_the_registry_is_down(self):
-        handler = FakeHandler(path="/api/mcp/catalogue")
-        with mock.patch.object(catalog, "search", return_value=([], "registry unavailable: x")):
+        handler = FakeHandler(path="/api/mcp/catalogue?q=ghidra")
+        with mock.patch.object(catalog, "_fetch", return_value=([], "", "registry unavailable: x")):
             routes.get_mcp_catalogue(handler, "/api/mcp/catalogue")
         self.assertEqual(handler.payload["servers"], [])
         self.assertIn("registry unavailable", handler.payload["error"])
@@ -771,7 +771,9 @@ class CatalogueRouteTests(unittest.TestCase):
 
     def test_a_result_is_ranked_and_flat(self):
         handler = FakeHandler(path="/api/mcp/catalogue?q=one")
-        with mock.patch.object(catalog, "search", side_effect=self.search):
+        # The panel's search goes through `find`, which asks the registry page
+        # by page; the page fetch is the network edge, so that is what is faked.
+        with mock.patch.object(catalog, "_fetch", return_value=([self.entry], "", "")):
             routes.get_mcp_catalogue(handler, "/api/mcp/catalogue")
         row = handler.payload["servers"][0]
         self.assertEqual(row["name"], "acme/one")

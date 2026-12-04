@@ -292,29 +292,32 @@ def parse_answer(payload: object) -> list[CatalogEntry]:
     return list(seen.values())
 
 
-#: Answers kept between requests, keyed by endpoint and query. A panel that
-#: re-reads its list on every repaint should not mean a request every repaint,
-#: and the registry asks to be cached anyway.
-_CACHE: dict[tuple[str, str, int], tuple[float, list[CatalogEntry], str]] = {}
+#: Answers kept between requests, keyed by endpoint, query, page size and
+#: cursor. A panel that re-reads its list on every repaint should not mean a
+#: request every repaint, and the registry asks to be cached anyway.
+_CACHE: dict[tuple, tuple[float, list[CatalogEntry], str, str]] = {}
 _CACHE_TTL = 300.0
+#: The registry's own ceiling for one page.
+PAGE_LIMIT = 100
 
 
 def clear_cache() -> None:
     _CACHE.clear()
 
 
-def search(query: str = "", *, limit: int = DEFAULT_LIMIT, url: str = REGISTRY_URL,
-           timeout: float = TIMEOUT, cache: bool = True) -> tuple[list[CatalogEntry], str]:
-    """`(entries, error)`. An error means the list is empty, never partial."""
-    limit = max(1, min(int(limit), MAX_LIMIT))
+def _fetch(query: str, *, limit: int, url: str = REGISTRY_URL, timeout: float = TIMEOUT,
+           cache: bool = True, cursor: str = "") -> tuple[list[CatalogEntry], str, str]:
+    """One registry page: `(entries, next_cursor, error)`."""
     params = {"version": "latest", "limit": str(limit)}
     if query.strip():
         params["search"] = query.strip()[:200]
-    key = (url, query.strip(), limit)
+    if cursor:
+        params["cursor"] = cursor
+    key = (url, query.strip(), limit, cursor)
     if cache:
         held = _CACHE.get(key)
         if held and time.monotonic() - held[0] < _CACHE_TTL:
-            return list(held[1]), held[2]
+            return list(held[1]), held[3], held[2]
 
     endpoint = f"{url.rstrip('/')}/v0.1/servers?{urllib.parse.urlencode(params)}"
     request = urllib.request.Request(endpoint, headers={"Accept": "application/json"})
@@ -325,16 +328,211 @@ def search(query: str = "", *, limit: int = DEFAULT_LIMIT, url: str = REGISTRY_U
     except Exception as exc:                       # noqa: BLE001 — reported, not raised
         # A failure is returned, not cached: the network comes back, and a
         # cached outage would outlive it.
-        return [], f"registry unavailable: {type(exc).__name__}: {exc}"
+        return [], "", f"registry unavailable: {type(exc).__name__}: {exc}"
     entries = parse_answer(payload)
+    next_cursor = ""
+    meta = payload.get("metadata") if isinstance(payload, dict) else None
+    if isinstance(meta, dict) and isinstance(meta.get("nextCursor"), str):
+        next_cursor = meta["nextCursor"][:500]
     if cache:
-        _CACHE[key] = (time.monotonic(), entries, "")
+        _CACHE[key] = (time.monotonic(), entries, "", next_cursor)
         # Bound the cache by dropping the oldest half once it grows: a panel
         # is free to search for many things in one session.
-        if len(_CACHE) > 64:
-            for stale in sorted(_CACHE, key=lambda k: _CACHE[k][0])[:32]:
+        if len(_CACHE) > 128:
+            for stale in sorted(_CACHE, key=lambda k: _CACHE[k][0])[:64]:
                 _CACHE.pop(stale, None)
-    return entries, ""
+    return entries, next_cursor, ""
+
+
+def search(query: str = "", *, limit: int = DEFAULT_LIMIT, url: str = REGISTRY_URL,
+           timeout: float = TIMEOUT, cache: bool = True) -> tuple[list[CatalogEntry], str]:
+    """`(entries, error)` for one raw registry query. An error means empty, never partial.
+
+    This is the registry's own search, which matches a substring of the
+    *name* and nothing else. It is what `POST /api/mcp/catalogue/add` uses to
+    re-read one entry by its exact name; a person's words go to :func:`find`.
+    """
+    limit = max(1, min(int(limit), MAX_LIMIT))
+    entries, _, error = _fetch(query, limit=limit, url=url, timeout=timeout, cache=cache)
+    return entries, error
+
+
+# -- relevance ---------------------------------------------------------------
+#: Words that say nothing about which server is wanted: every entry is an MCP
+#: server, so "mcp server for postgres" is a search for "postgres".
+STOP_WORDS = frozenset({
+    "mcp", "server", "servers", "the", "a", "an", "for", "and", "or", "of", "to", "with",
+    "in", "on", "by", "tool", "tools", "model", "context", "protocol", "plugin",
+    "для", "и", "или", "с", "в", "на", "по", "сервер", "сервера", "серверы", "инструмент",
+})
+
+#: Russian words people type, and the English the registry is written in. Keys
+#: are stems: "файл" matches "файлы", "файлами". Small on purpose — the common
+#: subjects, not a dictionary.
+RU_TERMS = {
+    "файл": ("filesystem", "file"), "папк": ("filesystem",), "диск": ("filesystem",),
+    "баз": ("database",), "данн": ("database",), "бд": ("database",), "постгр": ("postgres",),
+    "браузер": ("browser",), "сайт": ("web",), "веб": ("web",), "поиск": ("search",),
+    "гит": ("git",), "гитхаб": ("github",), "документ": ("docs",), "памят": ("memory",),
+    "погод": ("weather",), "карт": ("maps",), "почт": ("email",), "письм": ("email",),
+    "календар": ("calendar",), "заметк": ("notes",), "таблиц": ("sheets",),
+    "телеграм": ("telegram",), "слак": ("slack",), "докер": ("docker",),
+    "кубер": ("kubernetes",), "облак": ("cloud",), "платеж": ("payments",),
+    "платёж": ("payments",), "перевод": ("translate",), "картин": ("image",),
+    "изображ": ("image",), "видео": ("video",), "музык": ("music",),
+    "новост": ("news",), "финанс": ("finance",), "крипт": ("crypto",),
+    "безопасн": ("security",), "реверс": ("reverse",), "дизассембл": ("disassembler",),
+    "отладк": ("debugger",), "терминал": ("shell",), "консол": ("shell",),
+}
+
+#: Leading parts of a registry name that are hosting, not identity:
+#: `io.github.acme/thing` is acme's thing; "github" there matches everything.
+_HOST_PARTS = ("io.github.", "com.github.", "io.gitlab.", "com.gitlab.", "ai.smithery.")
+MAX_TERMS = 4
+
+
+def _words(text: str) -> list[str]:
+    import re
+    return [word for word in re.split(r"[^0-9a-zа-яё]+", text.lower()) if word]
+
+
+def query_terms(query: str) -> list[str]:
+    """The subject words of a query, translated where we know the word."""
+    words = _words(query)
+    terms: list[str] = []
+    for word in words:
+        if word in STOP_WORDS:
+            continue
+        # The longest stem wins: "гитхаб" starts with "гит" and "картинка"
+        # with "карт", and neither is about git or maps.
+        stems = [stem for stem in RU_TERMS if word.startswith(stem)]
+        mapped = RU_TERMS[max(stems, key=len)] if stems else None
+        for term in (mapped or (word,)):
+            if len(term) >= 2 and term not in terms:
+                terms.append(term)
+    if not terms:
+        # "mcp" alone: nothing left after the stop words, so search for it.
+        terms = [word for word in words if len(word) >= 2][:1]
+    return terms[:MAX_TERMS]
+
+
+def _owner_and_short(name: str) -> tuple[str, str]:
+    lowered = name.lower()
+    namespace, _, short = lowered.rpartition("/")
+    for prefix in _HOST_PARTS:
+        if namespace.startswith(prefix):
+            namespace = namespace[len(prefix):]
+            break
+    owner = namespace.rsplit(".", 1)[-1] if namespace else ""
+    return owner, short or lowered
+
+
+def relevance(entry: CatalogEntry, terms: list[str]) -> tuple[int, int]:
+    """`(terms matched, score)` of one entry; `(0, 0)` means off topic.
+
+    The registry matched a substring of the whole name, hosting prefix
+    included, so every `io.github.*` entry "matched" a search for github, and
+    a description was never looked at. Here the short name counts most, then
+    the title, the owner and the description — and a hit in the hosting
+    prefix counts for nothing.
+    """
+    owner, short = _owner_and_short(entry.name)
+    short_words = set(_words(short))
+    title_words = set(_words(entry.title))
+    text_words = set(_words(entry.description))
+    title, description = entry.title.lower(), entry.description.lower()
+    matched = score = 0
+    for term in terms:
+        points = 0
+        if short in (term, f"{term}-mcp", f"mcp-{term}", f"{term}-mcp-server",
+                     f"mcp-server-{term}", f"{term}-server"):
+            points = 100
+        elif term in short_words:
+            points = 60
+        elif term in short:
+            points = 35
+        if term in title_words:
+            points = max(points, 45)
+        elif term in title:
+            points = max(points, 25)
+        if owner == term:
+            # `io.github.github/github-mcp-server`: the vendor's own server.
+            points += 20
+        if term in text_words:
+            points += 12
+        elif term in description:
+            points += 6
+        if points:
+            matched += 1
+            score += points
+    return matched, score
+
+
+def find(query: str, *, limit: int = DEFAULT_LIMIT, url: str = REGISTRY_URL,
+         timeout: float = TIMEOUT, cache: bool = True) -> tuple[list[CatalogEntry], str]:
+    """A person's search: `(entries most relevant first, error)`.
+
+    The registry can only match a substring of a name, so one request for the
+    whole phrase found nothing for "postgres database" and everything for
+    "github". Each subject word is asked for separately — as written and as
+    the start of the short name (`/word`) — the answers are merged, and the
+    ranking is done here by :func:`relevance`. Entries that match no word at
+    all are dropped instead of padding the list.
+    """
+    limit = max(1, min(int(limit), MAX_LIMIT))
+    terms = query_terms(query)
+    if not terms:
+        entries, error = search("", limit=limit, url=url, timeout=timeout, cache=cache)
+        return ranked(entries)[:limit], error
+
+    # (query, pages): the short-name form is precise and one page is enough;
+    # the bare word is broad and gets a second page.
+    plan: list[tuple[str, int]] = []
+    for term in terms:
+        plan.append((f"/{term}", 1))
+        plan.append((term, 2))
+    if len(terms) > 1:
+        plan.append(("-".join(terms), 1))
+
+    def run(item: tuple[str, int]) -> tuple[list[CatalogEntry], str]:
+        text, pages = item
+        found: list[CatalogEntry] = []
+        cursor = ""
+        for _ in range(pages):
+            entries, cursor, error = _fetch(text, limit=PAGE_LIMIT, url=url,
+                                            timeout=timeout, cache=cache, cursor=cursor)
+            if error:
+                return found, error
+            found.extend(entries)
+            if not cursor:
+                break
+        return found, ""
+
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(6, len(plan))) as pool:
+        answers = list(pool.map(run, plan))
+
+    merged: dict[str, CatalogEntry] = {}
+    errors = []
+    for entries, error in answers:
+        if error:
+            errors.append(error)
+        for entry in entries:
+            merged.setdefault(entry.name, entry)
+    if not merged and errors:
+        return [], errors[0]
+
+    scored = []
+    for entry in merged.values():
+        matched, score = relevance(entry, terms)
+        if matched:
+            scored.append((entry, matched, score))
+    # All words before some words, then the score; ties go to what can start
+    # here, then stars, then the name — a stable order.
+    scored.sort(key=lambda row: (-row[1], -row[2], not row[0].startable,
+                                 -row[0].stars, row[0].name.lower()))
+    # A partial failure (one of several requests) still returns the rest.
+    return [row[0] for row in scored[:limit]], ""
 
 
 def ranked(entries: list[CatalogEntry]) -> list[CatalogEntry]:
