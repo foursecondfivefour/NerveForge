@@ -433,7 +433,7 @@ def check_updates(name: str) -> dict:
     local_file = folder / "SKILL.md"
     if not local_file.is_file():
         raise SkillSourceError(f"no installed skill named {name}")
-    local_text = local_file.read_text(encoding="utf-8", errors="replace")
+    local_text = _read_exact(local_file)
     origin = _read_origin(folder)
     repository, path = origin.get("repository", ""), origin.get("path", "")
     result = {"id": name, "repository": repository, "path": path,
@@ -499,7 +499,7 @@ def update(name: str) -> dict:
                                     author_stars=_int(origin.get("author_stars")),
                                     pushed_at=origin.get("pushed_at", ""))
     remote_text = fetch_document(candidate)
-    before = document_digest(local_file.read_text(encoding="utf-8", errors="replace"))
+    before = document_digest(_read_exact(local_file))
     after = document_digest(remote_text)
     if before == after:
         return {"ok": True, "id": name, "changed": False,
@@ -512,7 +512,9 @@ def update(name: str) -> dict:
     os.replace(local_file, backup)
     try:
         report = install(candidate, remote_text)
-    except SkillSourceError:
+    except (SkillSourceError, OSError):
+        # A full disk or a permission error is as much a refusal as a bad
+        # front matter; only the latter used to put the old file back.
         # Put the working version back: a refused update must leave the skill
         # exactly as it was, not missing.
         os.replace(backup, local_file)
@@ -520,6 +522,17 @@ def update(name: str) -> dict:
     return {"ok": True, "id": name, "changed": True, "digest": after,
             "before": before, "repository": repository, "path": path,
             "backup": str(backup), **report}
+
+
+def _read_exact(path: Path) -> str:
+    """The file as stored, line endings included.
+
+    The digest compares this with the bytes GitHub sent. `read_text` turns
+    CRLF into LF and `write_text` on Windows turns LF into CRLF, so a skill
+    written with Windows line endings (or installed on Windows) never matched
+    upstream and was reported as an update on every check.
+    """
+    return path.read_bytes().decode("utf-8", errors="replace")
 
 
 def _int(value: str | None) -> int:
@@ -555,7 +568,7 @@ def install(candidate: skillrank.Candidate, text: str) -> dict:
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / "SKILL.md"
     staged = target_dir / ".SKILL.md.tmp"
-    staged.write_text(clean, encoding="utf-8")
+    staged.write_bytes(clean.encode("utf-8"))
     os.replace(staged, target)
     try:
         paths.secure_chmod(target, 0o600)
@@ -588,8 +601,7 @@ def installed() -> list[dict]:
                      "stars": origin.get("stars", ""),
                      "score": origin.get("score", ""),
                      "pushed_at": origin.get("pushed_at", ""),
-                     "digest": document_digest(
-                         file.read_text(encoding="utf-8", errors="replace")),
+                     "digest": document_digest(_read_exact(file)),
                      "edited": (folder / "SKILL.md.bak").is_file()})
     return rows
 
@@ -598,7 +610,9 @@ def remove(name: str) -> bool:
     """Delete a downloaded skill. Packaged skills are not removable here."""
     from . import skillcatalog
 
-    if name in skillcatalog.BY_ID:
+    # The route takes the last path segment as-is; on Windows a segment made of
+    # `..` and backslashes is several path components, and this deletes by name.
+    if name in skillcatalog.BY_ID or not skillcatalog.name_is_valid(name):
         return False
     folder = skills_dir() / name
     file = folder / "SKILL.md"

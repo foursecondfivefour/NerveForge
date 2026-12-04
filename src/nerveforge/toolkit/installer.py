@@ -176,7 +176,11 @@ def install(spec: tools.ToolSpec, *, repo_release=None) -> dict:
         raise ToolInstallError(str(exc)) from exc
     if not release.name:
         raise ToolInstallError(f"no release asset for {spec.id} on this host")
-    with tempfile.TemporaryDirectory(prefix="nf-tool-") as workdir:
+    # Stage next to the target: `os.replace` cannot cross filesystems, and with
+    # /tmp on tmpfs (Fedora, Arch, Debian 13) every archive install ended in
+    # an uncaught "Invalid cross-device link" after a verified download.
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".nf-tool-", dir=target.parent) as workdir:
         work = Path(workdir)
         if release.is_archive:
             # The compound suffix matters: `jadx-1.0.tar.gz` saved as `asset.gz`

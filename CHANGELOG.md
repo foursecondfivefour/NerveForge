@@ -176,6 +176,20 @@ test in `tests/test_review_*.py`.
   longer overwrite each other. The MCP audit log now redacts secrets inside
   lists too.
 
+- **Downloaded skills were shown as their one-line summary**: `skill_path`
+  looked only inside the package, so `read_skill`, the panel and the exported
+  document never read the `SKILL.md` that was fetched and installed.
+- **Tools installed by the panel could still show "missing"**: the installer
+  names the file after the archive member and adds `.exe` on Windows, but
+  `find_binary` only looked for bare command names (radare2, yara, and every
+  download on Windows).
+- **Archive installs failed with `/tmp` on tmpfs**: the binary was staged in the
+  system temp dir and moved with `os.replace`, which cannot cross filesystems.
+  Staging now happens next to the target.
+- Skill updates compare the exact bytes, so a CRLF skill is no longer reported
+  as changed on every check; a failed write during an update (disk full) now
+  restores the previous file; `remove` refuses names that are not skill names.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

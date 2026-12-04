@@ -14,6 +14,7 @@ codebase instead of one per feature.
 from __future__ import annotations
 
 import importlib.util
+import os
 import shutil
 import sys
 from dataclasses import dataclass, field
@@ -290,7 +291,16 @@ def _host_machine() -> str:
 def find_binary(spec: ToolSpec) -> str | None:
     """First match on ``PATH``, or the copy the installer put in the data dir."""
     local = paths.data_dir() / "tools"
-    for name in spec.binaries:
+    # The installer names the file after the archive member and adds `.exe` on
+    # Windows (`installer.binary_name`). Looking only for the bare command name
+    # meant a tool installed by the panel on Windows — and radare2 or yara,
+    # whose member is not one of their command names — still showed "missing".
+    names = list(spec.binaries)
+    if spec.github_archive_member:
+        names.append(spec.github_archive_member)
+    if os.name == "nt":
+        names += [name + ".exe" for name in names if not name.lower().endswith(".exe")]
+    for name in names:
         candidate = local / name
         if candidate.is_file():
             return str(candidate)
