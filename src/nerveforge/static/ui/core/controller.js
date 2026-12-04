@@ -321,6 +321,30 @@ export function createController({ store, api, i18n, toast }) {
     return session;
   }
 
+  async function mcpHealth() {
+    const answer = await api.request('/api/mcp/health');
+    store.update({ mcpHealth: answer });
+    return answer;
+  }
+
+  async function mcpUpdate(id, fields) {
+    const answer = await api.request('/api/mcp/update', { method: 'POST', body: { ...fields, id } });
+    await loadMcp();
+    return answer;
+  }
+
+  async function mcpRollback(id) {
+    const answer = await api.request('/api/mcp/rollback', { method: 'POST', body: { id } });
+    await loadMcp();
+    return answer;
+  }
+
+  async function mcpDelete(id) {
+    const answer = await api.request(`/api/mcp?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    await loadMcp();
+    return answer;
+  }
+
   async function mcpCatalogue(query) {
     const answer = await api.request(`/api/mcp/catalogue?q=${encodeURIComponent(query || '')}`);
     store.update({ mcpCatalogue: answer.servers || [], mcpCatalogueError: answer.error || '' });
@@ -465,6 +489,7 @@ export function createController({ store, api, i18n, toast }) {
     switchTunnel, installCloudflared,
     loadSkills, openSkill, loadTools, installTool,
     loadMcp, mcpConnect, mcpCatalogue, mcpCatalogueAdd, mcpDisconnect, loadMcpTools, mcpCall,
+    mcpHealth, mcpUpdate, mcpRollback, mcpDelete,
     skillSources, skillInstall, loadDownloaded, skillRemove, skillCheck, skillUpdate,
     setUnlocked, toggleSandbox, listFiles, readFile, markDirty, writeFile, runSandbox,
     decide,

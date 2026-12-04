@@ -325,13 +325,82 @@ def post_mcp_enable(handler, path):
 
 
 def delete_mcp_server(handler, path):
+    """Remove an entry, its running process, and keep the last version.
+
+    Order matters: the process is stopped first, because deleting the
+    configuration while a child still runs is how a machine ends up with an
+    orphan nobody can find by name later.
+    """
     server_id = _query(handler, "id") or handler.read_json().get("id")
     if not server_id:
         raise BadRequest("id is required")
-    _service(handler).disconnect(str(server_id))
-    if not registry.remove(str(server_id)):
-        raise NotFound(f"unknown MCP server: {server_id}")
-    return handler.send_json({"ok": True, "id": server_id})
+    server_id = str(server_id)
+    stopped = _service(handler).disconnect(server_id)
+    try:
+        result = registry.remove_with_backup(server_id)
+    except KeyError:
+        raise NotFound(f"unknown MCP server: {server_id}") from None
+    result["session_closed"] = stopped
+    result["next"] = ("the previous entry is kept in the backup file; "
+                      "POST /api/mcp/rollback with the id restores it")
+    return handler.send_json(result)
+
+
+def get_mcp_health(handler, path):
+    """Every stored server, and whether it could start on this machine.
+
+    A read, and a cheap one: it looks at the config and at PATH, never at the
+    network. It is what turns "nothing connects" into "npx is missing".
+
+    Presets that are not installed yet are included, because the panel lists
+    presets and a report that covered only the config file would be silent about
+    the row a person is looking at.
+    """
+    servers = registry.health_rows(registry.load(), registry.preset_list())
+    broken = [row for row in servers if not row["ok"]]
+    return handler.send_json({"servers": servers, "total": len(servers),
+                              "broken": len(broken), "ok": not broken})
+
+
+def post_mcp_update(handler, path):
+    """Change a stored entry in place, keeping the previous version.
+
+    The difference from ``POST /api/mcp/config`` is intent: that one is "add
+    this", this one is "replace this, and I want to be able to go back".
+    """
+    data = handler.read_json()
+    server_id = data.get("id")
+    if not server_id:
+        raise BadRequest("id is required")
+    spec = {key: value for key, value in data.items() if key != "id"}
+    if not spec:
+        raise BadRequest("nothing to change")
+    try:
+        result = registry.update(str(server_id), spec)
+    except KeyError:
+        raise NotFound(f"unknown MCP server: {server_id}") from None
+    except ValueError as exc:
+        raise BadRequest(str(exc)) from exc
+    # A running session is the old configuration: stop it, or the next call
+    # would be answered by the process the update just replaced.
+    restarted = _service(handler).disconnect(str(server_id))
+    result["session_closed"] = restarted
+    if not result["changed"]:
+        result["note"] = "the entry was already identical; nothing changed"
+    return handler.send_json(result)
+
+
+def post_mcp_rollback(handler, path):
+    """Undo the last update or delete of one server."""
+    data = handler.read_json()
+    _only(data, {"id"})
+    server_id = _require_id(data)
+    try:
+        result = registry.rollback(server_id)
+    except KeyError:
+        raise NotFound(f"no previous version of {server_id} is stored") from None
+    _service(handler).disconnect(server_id)
+    return handler.send_json(result)
 
 
 # -- skills from GitHub ------------------------------------------------------
@@ -628,6 +697,10 @@ def register(table: RouteTable, ctx) -> None:
     table.add("mcp_config_get", get_mcp_config, methods=("GET",), exact=("/api/mcp/config",))
     table.add("mcp_config_set", post_mcp_config, methods=("POST",), exact=("/api/mcp/config",))
     table.add("mcp_enable", post_mcp_enable, methods=("POST",), exact=("/api/mcp/enable",))
+    table.add("mcp_health", get_mcp_health, methods=("GET",), exact=("/api/mcp/health",))
+    table.add("mcp_update", post_mcp_update, methods=("POST",), exact=("/api/mcp/update",))
+    table.add("mcp_rollback", post_mcp_rollback, methods=("POST",),
+              exact=("/api/mcp/rollback",))
     table.add("mcp_delete", delete_mcp_server, methods=("DELETE", "POST"),
               exact=("/api/mcp/delete",))
     table.add("mcp_server_tools", get_mcp_server_tools, methods=("GET",),

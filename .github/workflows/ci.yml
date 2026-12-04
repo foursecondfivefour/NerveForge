@@ -36,6 +36,44 @@ jobs:
           exit 0
       - name: JavaScript syntax
         run: find src/nerveforge/static -name '*.js' -print0 | xargs -0 -n1 node --check
+      - name: MCP lifecycle leaves nothing behind
+        shell: bash
+        run: |
+          # Install, update, roll back, delete — four times in a row, then check
+          # that the install is exactly as it was. This is the property that is
+          # easy to lose and expensive to discover on a user's machine: an entry
+          # no one can delete, a backup file per update, a child process that
+          # outlives its config.
+          export PYTHONPATH=src
+          HOME="$RUNNER_TEMP/nf-lifecycle" python - <<'EOF'
+          import json, os, stat, sys, time
+          from pathlib import Path
+          from nerveforge.toolkit import registry
+
+          cfg = registry.config_path()
+          before = sorted(p.name for p in cfg.parent.iterdir()) if cfg.parent.exists() else []
+
+          for round_number in range(4):
+              registry.upsert(registry.from_spec(
+                  {"id": "cycle", "transport": "stdio",
+                   "command": f"{sys.executable} -c pass"}, preset="cycle"))
+              registry.update("cycle", {"command": f"{sys.executable} -c pass #{round_number}"})
+              registry.rollback("cycle")
+              registry.remove_with_backup("cycle")
+
+          after = sorted(p.name for p in cfg.parent.iterdir()) if cfg.parent.exists() else []
+          leftovers = [name for name in after if name not in before and not name.endswith(".prev.json")]
+          assert not leftovers, f"lifecycle left files behind: {leftovers}"
+          backups = [name for name in after if name.endswith(".prev.json")]
+          assert len(backups) <= 1, f"backups accumulate: {backups}"
+          assert registry.load() == {}, f"config not empty: {registry.load()}"
+
+          health = registry.health()
+          assert "servers" in health
+
+          phrase_path = Path(os.environ["HOME"]) / ".config" / "nerveforge" / "phrase"
+          print("lifecycle clean; backups:", backups)
+          EOF
       - name: Generated docs and version consistency
         run: |
           python scripts/gen_api_doc.py --check

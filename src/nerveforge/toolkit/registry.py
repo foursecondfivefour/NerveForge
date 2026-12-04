@@ -18,11 +18,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
+import sys
 import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 from .. import paths
 
@@ -280,6 +283,119 @@ PRESETS_BY_ID = {preset.id: preset for preset in PRESETS}
 
 
 # -- storage -----------------------------------------------------------------
+# -- what a stored entry promises, and whether it can keep the promise --------
+
+class EntryProblem(NamedTuple):
+    """One reason a stored entry cannot be started here, and what to do about it."""
+
+    code: str
+    detail: str
+    fix: str
+
+
+def problems(entry: dict) -> list[EntryProblem]:
+    """Everything that would make ``connect`` fail, checked *before* it runs.
+
+    The failure this exists for is the one an operator causes by editing: a
+    command that was right on their laptop, an `npx` that is not installed, a URL
+    with a typo. Without this the symptom is a child process that starts, prints
+    nothing, and dies — which reads as "the bridge is broken", not "this entry is
+    wrong". A check up front turns it into a sentence with a fix.
+    """
+    found: list[EntryProblem] = []
+    transport = str(entry.get("transport") or "stdio").lower()
+    if transport not in ("stdio", "http"):
+        return [EntryProblem("transport", f"unknown transport {transport!r}",
+                             "use transport \"stdio\" or \"http\"")]
+    if transport == "http":
+        url = str(entry.get("url") or "")
+        if not url.startswith(("http://", "https://")):
+            found.append(EntryProblem(
+                "url", "the url must be absolute and start with http:// or https://",
+                "edit the entry and give the full endpoint, including the path"))
+        return found
+
+    command = entry.get("command") or []
+    if isinstance(command, str):
+        command = _split_command(command)
+    if not command:
+        found.append(EntryProblem(
+            "command", "a stdio server needs a command",
+            "edit the entry and give the argv, for example: npx -y some-mcp-server"))
+        return found
+    binary = str(command[0])
+    # An absolute path must exist; a bare name is looked up in PATH. Both are the
+    # same question — "would exec find it" — asked in the way the OS asks it.
+    resolved = shutil.which(binary)
+    if resolved is None:
+        hint = (f"install {binary}, or edit the entry to use an absolute path"
+                if not os.path.isabs(binary)
+                else f"the file {binary} is not there; reinstall it or fix the path")
+        code = "missing_binary"
+        if binary in ("npx", "node"):
+            hint = ("Node.js is not on PATH; install Node.js, or point the entry at "
+                    "the server's own binary instead of running it through npx")
+            code = "missing_runtime"
+        elif binary in ("uvx", "uv"):
+            hint = ("uv is not on PATH; install uv, or point the entry at an "
+                    "absolute path to the server binary")
+            code = "missing_runtime"
+        found.append(EntryProblem(code, f"{binary} was not found", hint))
+    return found
+
+
+def health_rows(entries: dict, presets: list[dict]) -> list[dict]:
+    """The health verdicts for a panel listing: stored entries *and* presets.
+
+    The panel lists presets, not the config file, so a report keyed only by stored
+    id would say nothing about nine of the ten rows a person sees. Presets that
+    are not configured are checked in the state they would be installed in, which
+    is exactly the question "will connect work if I press it".
+    """
+    rows = {row["id"]: row for row in health(entries)["servers"]}
+    for preset in presets:
+        if preset.get("id") in rows:
+            continue
+        sample = {"id": preset.get("id"), "title": preset.get("title") or preset.get("id"),
+                  "transport": preset.get("transport"), "url": preset.get("url"),
+                  "command": preset.get("command") or [], "kind": preset.get("kind")}
+        issues = problems(sample)
+        rows[sample["id"]] = {
+            "id": sample["id"], "title": sample["title"], "kind": sample["kind"],
+            "transport": sample["transport"], "enabled": False,
+            "configured": False, "ok": not issues,
+            "problems": [issue._asdict() for issue in issues],
+        }
+    for row in rows.values():
+        row.setdefault("configured", True)
+    return sorted(rows.values(), key=lambda row: str(row["id"]))
+
+
+def health(entries: dict | None = None) -> dict:
+    """One verdict per stored server: usable, or why not.
+
+    Reported as a whole because the interesting failures are correlated: a
+    machine without Node.js has three broken entries at once, and seeing them
+    together says "install Node" instead of "fix this one, now this one".
+    """
+    entries = load() if entries is None else entries
+    rows = []
+    for server_id, entry in sorted(entries.items()):
+        issues = problems(entry)
+        rows.append({
+            "id": server_id,
+            "title": entry.get("title") or server_id,
+            "kind": entry.get("kind") or "custom",
+            "transport": entry.get("transport"),
+            "enabled": bool(entry.get("enabled", True)),
+            "ok": not issues,
+            "problems": [issue._asdict() for issue in issues],
+        })
+    broken = [row for row in rows if not row["ok"]]
+    return {"servers": rows, "total": len(rows), "broken": len(broken),
+            "ok": not broken}
+
+
 def config_path() -> Path:
     return paths.config_dir() / "mcp" / "servers.json"
 
@@ -301,6 +417,17 @@ def load() -> dict:
 def save(servers: dict) -> None:
     path = config_path()
     path.parent.mkdir(parents=True, exist_ok=True)
+    if not servers:
+        # Removing the last server should leave the install as it was found: an
+        # empty `servers.json` is a file nobody asked for, and it is the first
+        # thing a person sees when they check whether the uninstall worked.
+        # `load()` already treats a missing file as "no servers", so this loses
+        # nothing — including on the next read.
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        return
     payload = json.dumps({"servers": servers}, ensure_ascii=False, indent=2)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(payload, encoding="utf-8")
@@ -379,10 +506,23 @@ def from_spec(data: dict, *, preset: str | None = None) -> dict:
 
 
 def upsert(entry: dict) -> dict:
+    """Insert or replace one server, keeping the parts of its identity.
+
+    A second write for the same id is how an *update* happens: the operator
+    changes `pkg@1` to `pkg@2`. Replacing the object wholesale silently reset
+    `created_at` and, when the caller did not repeat it, the `preset` it came
+    from — so the panel lost the line back to the catalogue and every update made
+    the server look new. Those two fields belong to the entry, not to the write.
+    """
     servers = load()
-    servers[entry["id"]] = entry
+    previous = servers.get(entry["id"]) or {}
+    merged = dict(entry)
+    merged["created_at"] = previous.get("created_at") or entry.get("created_at") or time.time()
+    if not merged.get("preset") and previous.get("preset"):
+        merged["preset"] = previous["preset"]
+    servers[merged["id"]] = merged
     save(servers)
-    return entry
+    return merged
 
 
 def remove(server_id: str) -> bool:
@@ -392,6 +532,82 @@ def remove(server_id: str) -> bool:
     del servers[server_id]
     save(servers)
     return True
+
+
+# -- update and delete: the two operations that leave a mess when they fail ----
+
+def backup_path(server_id: str) -> Path:
+    """Where the previous version of an entry is kept.
+
+    One file per id, next to the config, because an entry is a dozen fields and
+    not a project: a directory tree of backups for it would be noise. The suffix
+    is `.prev` and not `.bak` so it is obvious in a listing that this is one
+    previous generation, not an accumulating pile.
+    """
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", server_id)[:80] or "server"
+    return config_path().parent / f"{safe}.prev.json"
+
+
+def update(server_id: str, spec: dict) -> dict:
+    """Replace an entry in place, keeping a copy of what was there.
+
+    Updating is the operation that can quietly turn a working configuration into
+    a broken one — a new package version, a moved binary, a changed URL. So it
+    writes the old entry to ``.prev.json`` first and reports what changed; a
+    caller that dislikes the result can call :func:`rollback` and get exactly the
+    previous bytes back.
+    """
+    servers = load()
+    previous = servers.get(server_id)
+    if previous is None:
+        raise KeyError(server_id)
+    candidate = from_spec({**spec, "id": server_id}, preset=previous.get("preset"))
+    # Identity is not the caller's to change in an update: the id is the key, and
+    # created_at/preset describe where it came from. upsert() already keeps them,
+    # but a caller that passed a different `preset` would be re-homing the entry.
+    path = backup_path(server_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(previous, ensure_ascii=False, indent=2), encoding="utf-8")
+    paths.secure_chmod(path, 0o600)
+    # Compare after the merge, not before: upsert() normalises created_at and
+    # preset, and comparing the candidate would report a change that did not
+    # happen ("created_at" on every update, which reads as noise).
+    saved = upsert(candidate)
+    changed = sorted(key for key in set(previous) | set(saved)
+                     if previous.get(key) != saved.get(key))
+    return {"ok": True, "changed": changed, "server": saved, "backup": str(path),
+            "previous": previous}
+
+
+def rollback(server_id: str) -> dict:
+    """Put the previous version back, and say what it was."""
+    path = backup_path(server_id)
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise KeyError(server_id) from None
+    if not isinstance(previous, dict) or previous.get("id") != server_id:
+        raise KeyError(server_id)
+    saved = upsert(previous)
+    return {"ok": True, "server": saved, "restored_from": str(path)}
+
+
+def remove_with_backup(server_id: str) -> dict:
+    """Delete an entry and keep the last version, so deletion is reversible.
+
+    A delete that leaves nothing behind is a delete nobody can undo by accident —
+    which is the wrong way round for a file a person can only edit by hand.
+    """
+    servers = load()
+    entry = servers.get(server_id)
+    if entry is None:
+        raise KeyError(server_id)
+    path = backup_path(server_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(entry, ensure_ascii=False, indent=2), encoding="utf-8")
+    paths.secure_chmod(path, 0o600)
+    remove(server_id)
+    return {"ok": True, "id": server_id, "backup": str(path)}
 
 
 def enable(server_id: str, enabled: bool) -> dict | None:
@@ -431,7 +647,12 @@ def probe(preset: Preset) -> dict:
         "transport": preset.transport,
         "summary": preset.summary,
         "url": preset.url,
-        "command": list(preset.command),
+        # A package preset has no argv of its own: it runs from the bridge's
+        # interpreter (`<python> -m serena ...`). Reporting `command: []` for it
+        # was the panel's blind spot — the row said nothing about how the server
+        # would start, and the health check read an empty argv as "no command".
+        "command": list(preset.command) or list(_package_argv(preset)),
+        "package": preset.package,
         "needs_binary": preset.needs_binary,
         "runtime_present": bool(bridge),
         "missing_tools": missing_tools,
@@ -443,6 +664,20 @@ def probe(preset: Preset) -> dict:
         "hosted": preset.hosted,
         "auto_connect": preset.auto_connect,
     }
+
+
+def _package_argv(preset: Preset) -> tuple[str, ...]:
+    """How a package preset starts, computed here rather than at connect time.
+
+    It has to be the same answer in both places: the interpreter that will run
+    the child is `sys.executable`, so the argv shown to the operator and the argv
+    actually spawned agree, and pip-installing into that interpreter is enough.
+    """
+    if not preset.package:
+        return ()
+    entry = preset.package_entry or preset.package.replace("-", "_")
+    executable = getattr(preset, "interpreter", None) or sys.executable
+    return (executable, "-m", entry, *preset.package_args)
 
 
 def preset_list() -> list[dict]:

@@ -1,4 +1,4 @@
-# Security policy — NerveForge 8.11.0
+# Security policy — NerveForge 8.12.0
 
 [English](../../SECURITY.md) · **Русский**
 
