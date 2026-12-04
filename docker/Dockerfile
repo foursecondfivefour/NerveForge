@@ -12,9 +12,10 @@
 #   docker build -f docker/Dockerfile -t nerveforge .
 #   docker run --rm -it -p 8766:8766 -v nf-data:/data nerveforge
 #
-# Port 8766 is the panel and the public API. Port 8767 is the loopback admin
-# listener (token and passphrase delivery); it is published on 127.0.0.1 only by
-# the compose file, never on the tunnel.
+# Port 8766 is the panel and the public API. Port 8767 is the admin listener
+# (token and passphrase delivery); it binds the container's own loopback and is
+# not reachable from the host. Take the token from `docker logs` (the banner)
+# or `/data/config/token` and paste it into the panel's Settings.
 FROM python:3.12-slim
 
 ARG NERVEFORGE_UID=10001
@@ -108,12 +109,15 @@ RUN rm -rf /opt/nerveforge
 
 USER nerveforge
 
-# 8766 panel + public API, 8767 loopback bootstrap (token/passphrase).
+# 8766 panel + public API. 8767 (token/passphrase) is not exposed.
 #
 # The bridge binds 0.0.0.0 for 8766 above (NERVEFORGE_BIND): a container's
 # 127.0.0.1 is its own namespace, so the default would make a published port
-# answer nothing. The admin listener on 8767 stays on loopback on purpose and is
-# reached through the panel's own proxy, not through a published port.
+# answer nothing. The admin listener on 8767 stays on that loopback on purpose:
+# its Origin check stops browsers, not other processes, so the loopback bind is
+# the real protection, and binding it wider would offer the token to every
+# container on the same network. There is no proxy to it; the token comes from
+# the logs.
 
 # The probe checks meaning, not reachability: a 200 from a bridge whose panel
 # directory is missing or whose token never loaded would otherwise look healthy

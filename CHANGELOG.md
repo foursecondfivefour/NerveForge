@@ -273,6 +273,15 @@ test in `tests/test_review_*.py`.
   report; the tunnel step reports the installed version; one `make_executable`
   that keeps the file's mode.
 
+- **Review follow-up — container.** The compose file published
+  `127.0.0.1:8767:8767`, but the bridge binds the bootstrap listener to the
+  container's own loopback, which no port mapping reaches, and the Dockerfile
+  promised a panel proxy that does not exist. The mapping is gone and the
+  Dockerfile, compose file and DEPLOY guide say how to get the token in a
+  container (the banner in `docker compose logs`, or `/data/config/token`, pasted
+  in Settings). The loopback bind stays: the `Origin` check stops browsers, not
+  other containers on the network.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

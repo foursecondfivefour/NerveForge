@@ -269,24 +269,21 @@ def download_to(url: str, target: Path, *, sha256: str, expected_size: int | Non
         with urllib.request.urlopen(_request(url), timeout=timeout) as response:
             limit = MAX_DOWNLOAD_BYTES
             fd, tmp_name = tempfile.mkstemp(prefix=f".{label}-", dir=str(target.parent))
-            try:
-                with os.fdopen(fd, "wb") as handle:
-                    while True:
-                        chunk = response.read(1024 * 256)
-                        if not chunk:
-                            break
-                        written += len(chunk)
-                        if written > limit:
-                            raise InstallError(
-                                f"файл больше {limit // (1024 * 1024)} МБ; это не {label}")
-                        digest.update(chunk)
-                        handle.write(chunk)
-                    handle.flush()
-                    os.fsync(handle.fileno())
-            except BaseException:
-                # The handle is closed; unlinking here is what keeps a partial
-                # file from being mistaken for the binary.
-                raise
+            # A partial file is removed by the `finally` below, which is what
+            # keeps it from being mistaken for the binary.
+            with os.fdopen(fd, "wb") as handle:
+                while True:
+                    chunk = response.read(1024 * 256)
+                    if not chunk:
+                        break
+                    written += len(chunk)
+                    if written > limit:
+                        raise InstallError(
+                            f"файл больше {limit // (1024 * 1024)} МБ; это не {label}")
+                    digest.update(chunk)
+                    handle.write(chunk)
+                handle.flush()
+                os.fsync(handle.fileno())
         actual = digest.hexdigest()
         if actual != sha256:
             raise InstallError(
