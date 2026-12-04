@@ -206,7 +206,9 @@ class FullAccessService:
             self._audit("cancelled-before-start", job_id, command, sudo, shell)
             return
         try:
-            result = uzhas.run(command, timeout_seconds, sudo, shell, cancel_event, cwd=cwd)
+            result = uzhas.run(command, timeout_seconds, sudo, shell, cancel_event, cwd=cwd,
+                               max_output=state.limits.max_output,
+                               max_command=state.limits.max_command)
         except Exception as e:
             result = {"status": "error", "return_code": 1, "output": str(e), "shell": shell}
         with state.lock:

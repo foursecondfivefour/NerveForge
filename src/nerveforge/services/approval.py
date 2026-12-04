@@ -203,7 +203,9 @@ class ApprovalService:
             return 126, f"Рабочая папка не найдена или не является каталогом: {cwd}"
         try:
             result = uzhas.run(command, COMMAND_TIMEOUT, False,
-                               cmd.get("shell") or uzhas.default_shell(), cwd=cwd)
+                               cmd.get("shell") or uzhas.default_shell(), cwd=cwd,
+                               max_output=self.state.limits.max_output,
+                               max_command=self.state.limits.max_command)
             output = result.get("output") or "(команда завершилась без вывода)"
             limit = self.state.limits.max_output
             if len(output) > limit:

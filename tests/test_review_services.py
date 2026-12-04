@@ -97,7 +97,7 @@ class PhraseFileModeTests(unittest.TestCase):
 
             old = os.umask(0o022)
             try:
-                with patch("nerveforge.services.phrase.os.replace", side_effect=spy):
+                with patch("os.replace", side_effect=spy):
                     value = store.get()
             finally:
                 os.umask(old)

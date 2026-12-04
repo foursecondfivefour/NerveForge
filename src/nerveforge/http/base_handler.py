@@ -124,12 +124,28 @@ class BaseJsonHandler(BaseHTTPRequestHandler):
             return False
         return True
 
+    @property
+    def body_limit(self) -> int:
+        """The JSON body ceiling: the operator's ``max_body``, never above the class cap.
+
+        ``max_body`` is settable through ``POST /api/limits`` and shown in the
+        panel, and nothing read it: every body was checked against the fixed
+        ``request_limit``. Lowering it in the panel changed a number and nothing
+        else.
+        """
+        app = getattr(self, "app", None)
+        limits = getattr(getattr(app, "state", None), "limits", None)
+        configured = getattr(limits, "max_body", None)
+        if isinstance(configured, int) and configured > 0:
+            return min(configured, self.request_limit)
+        return self.request_limit
+
     def read_json(self) -> dict:
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             raise ValueError("invalid Content-Length") from None
-        if length < 0 or length > self.request_limit:
+        if length < 0 or length > self.body_limit:
             raise ValueError("request body too large")
         raw = self.rfile.read(length)
         if not raw:

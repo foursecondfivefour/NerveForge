@@ -42,11 +42,22 @@ class ConfigMonitor:
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
+            data = None
+        # The monitor is built when `bridge` is imported, so a state file that
+        # parses but has the wrong shape (a list, a truncated rewrite, a hand
+        # edit) used to raise AttributeError there and the bridge did not start.
+        # A bad file is a lost baseline, not a reason to stay down.
+        if not isinstance(data, dict):
             self.snapshot, self.events, self.last_scan = {}, [], None
             return
-        self.snapshot = data.get("snapshot", {}) or {}
-        self.events = (data.get("events", []) or [])[-MAX_EVENTS:]
-        self.last_scan = data.get("last_scan")
+        snapshot = data.get("snapshot")
+        events = data.get("events")
+        last_scan = data.get("last_scan")
+        self.snapshot = ({path: entry for path, entry in snapshot.items() if isinstance(entry, dict)}
+                         if isinstance(snapshot, dict) else {})
+        self.events = ([event for event in events if isinstance(event, dict)][-MAX_EVENTS:]
+                       if isinstance(events, list) else [])
+        self.last_scan = last_scan if isinstance(last_scan, (int, float)) else None
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

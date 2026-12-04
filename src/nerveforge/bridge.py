@@ -72,11 +72,7 @@ def load_token(create: bool = True) -> str:
         return ""
     if len(token) < 32:
         token = secrets.token_urlsafe(36)
-        TOKEN_FILE.write_text(token + "\n", encoding="utf-8")
-        try:
-            paths.secure_chmod(TOKEN_FILE, 0o600)
-        except OSError:
-            pass
+        paths.write_secret(TOKEN_FILE, token + "\n")
         print(f"\nНовый токен создан: {TOKEN_FILE}\n"
               f"Токен (передайте его только в этот чат, если хотите, чтобы я отправлял запросы):\n"
               f"{token}\n", flush=True)

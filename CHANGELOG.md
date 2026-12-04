@@ -140,6 +140,23 @@ test in `tests/test_review_*.py`.
 - **The JSON drop box had the same dotfile blind spot** as `core/upload` and
   now uses the same matcher.
 
+- **Limits set from the panel did not reach the full-access runner**
+  (`uzhas_manager`): its output and command ceilings were module globals that
+  only `bridge.set_limits` updated, and `POST /api/limits` does not call it.
+  Output stayed cut at 50 MiB, and a command above 40 MiB was accepted by the
+  service and refused by the runner. The service now passes its current limits
+  on every run.
+- **`max_body` was never enforced**: settable, shown in the panel, and unread —
+  every JSON body was checked against a fixed 64 MiB. Lowering it now works.
+- **The bearer token was briefly world-readable** when minted (`write_text`,
+  then `chmod`). Token and passphrase share `paths.write_secret`, which creates
+  the file 0600 and renames it into place.
+- **A malformed `config-monitor.json` kept the bridge from starting**: the
+  monitor is built on import, and a file that parsed as a list raised
+  `AttributeError`. A bad file is now a lost baseline.
+- `platform_support._dedupe_wsl` compared an item with itself; it now checks for
+  `wsl` as its docstring says (no change in which shells are offered).
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.
