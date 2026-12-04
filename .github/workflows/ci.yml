@@ -158,7 +158,11 @@ jobs:
             --build-arg NERVEFORGE_CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
       - name: The panel is served from inside the install
         run: |
-          docker run -d --name nf -p 8766:8766 --tmpfs /data nerveforge:ci
+          # A named volume, as in the docs and the compose file: it starts with
+          # the image's ownership of /data. (A bare --tmpfs copies the mode of
+          # the mount point but not its owner, so uid 10001 cannot write it.)
+          docker volume create nf-ci-data
+          docker run -d --name nf -p 8766:8766 -v nf-ci-data:/data nerveforge:ci
           for i in $(seq 1 45); do
             if curl -fsS -m 2 http://127.0.0.1:8766/api/health >/dev/null 2>&1; then break; fi
             sleep 1
@@ -193,6 +197,21 @@ jobs:
           echo "generated phrase length: ${#GENERATED}"
           test "${#GENERATED}" -ge 8
           test "$GENERATED" != "yesiknow"
+      - name: A recreated container keeps its token and phrase
+        run: |
+          TOKEN="$(docker exec nf cat /data/config/token)"
+          PHRASE="$(docker exec nf cat /data/config/phrase)"
+          docker rm -f nf
+          docker run -d --name nf -p 8766:8766 -v nf-ci-data:/data nerveforge:ci
+          for i in $(seq 1 45); do
+            if curl -fsS -m 2 http://127.0.0.1:8766/api/health >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          test "$(docker exec nf cat /data/config/token)" = "$TOKEN"
+          test "$(docker exec nf cat /data/config/phrase)" = "$PHRASE"
       - name: Container logs on failure
         if: failure()
-        run: docker logs nf || true
+        run: |
+          docker logs nf 2>&1 || true
+          # Also as annotations: they stay readable when the log archive is not.
+          docker logs nf 2>&1 | tail -n 15 | sed 's/^/::warning title=container::/' || true
