@@ -29,6 +29,9 @@ services:
       NERVEFORGE_TUNNEL: none
       NERVEFORGE_DATA_DIR: /data
       NERVEFORGE_WORKSPACE: /workspace
+      # A container's 127.0.0.1 is not the host's: without this the published
+      # 8766 reaches a socket nobody is listening on.
+      NERVEFORGE_BIND: 0.0.0.0
       # Optional: extend the anonymous drop box allowlist (see SECURITY.md).
       # NERVEFORGE_PUBLIC_UPLOAD_EXTRA: ".txt,.log"
     ports:

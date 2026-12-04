@@ -31,7 +31,8 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     HOME=/home/nerveforge \
     NERVEFORGE_DATA_DIR=/data \
-    NERVEFORGE_WORKSPACE=/workspace
+    NERVEFORGE_WORKSPACE=/workspace \
+    NERVEFORGE_BIND=0.0.0.0
 
 # The build has to work on a runner that is slow, cold and occasionally offline
 # from github.com. `wheel` is installed explicitly because pip needs `bdist_wheel`
@@ -82,8 +83,12 @@ RUN rm -rf /opt/nerveforge
 
 USER nerveforge
 
-# 8766 panel + public API, 8767 loopback bootstrap (token/passphrase)
-EXPOSE 8766 8767
+# 8766 panel + public API, 8767 loopback bootstrap (token/passphrase).
+#
+# The bridge binds 0.0.0.0 for 8766 above (NERVEFORGE_BIND): a container's
+# 127.0.0.1 is its own namespace, so the default would make a published port
+# answer nothing. The admin listener on 8767 stays on loopback on purpose and is
+# reached through the panel's own proxy, not through a published port.
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD python -c "import urllib.request,sys; \
