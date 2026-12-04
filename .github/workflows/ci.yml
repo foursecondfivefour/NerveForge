@@ -87,11 +87,17 @@ jobs:
         run: docker build -f docker/Dockerfile -t nerveforge:ci .
       - name: The panel is served from inside the install
         run: |
-          docker run -d --name nf -p 8766:8766 -v /tmp/nf-data:/data nerveforge:ci
-          for i in $(seq 1 30); do
+          docker run -d --name nf -p 8766:8766 --tmpfs /data nerveforge:ci
+          for i in $(seq 1 45); do
             if curl -fsS -m 2 http://127.0.0.1:8766/api/health >/dev/null 2>&1; then break; fi
             sleep 1
           done
+          echo "--- container state ---"
+          docker ps -a --filter name=nf
+          echo "--- container logs ---"
+          docker logs nf || true
+          echo "--- health ---"
+          curl -sv -m 3 http://127.0.0.1:8766/api/health 2>&1 | tail -5 || true
           set -e
           test "$(curl -sf -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/)" = "200"
           test "$(curl -sf -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/static/app.js)" = "200"
