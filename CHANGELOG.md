@@ -242,6 +242,16 @@ test in `tests/test_review_*.py`.
   (concurrent writers used to collide on one fixed `.tmp`); the upload budget
   follows its module setting like the other limits.
 
+- **Review follow-up — MCP.** `--serve --http` refused every standard
+  2025-06-18 / 2025-11-25 client with `400 HeaderMismatch`: those revisions
+  require the `MCP-Protocol-Version` header and have no `_meta` to match it, so
+  only the modern revision is now held to that check (this project's own legacy
+  client failed against its own server). A stdio server's `stderr_tail` kept
+  the first 200 lines and never showed the error that came later; it is now the
+  newest 200, appended under the lock. An error result with an image is
+  reported as truncated; the stdio server reads bytes and writes UTF-8, so a
+  non-UTF-8 line or a cp1252 console no longer ends it.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.
