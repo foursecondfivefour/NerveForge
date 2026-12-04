@@ -17,7 +17,7 @@ nf_workspace: /srv/nerveforge/workspace
 
 # source mode
 nf_repo: https://github.com/foursecondfivefour/NerveForge.git
-nf_version: "v8.12.0"      # a tag (they start with v), a branch, or a commit
+nf_version: "v8.12.1"      # a tag (they start with v), a branch, or a commit
 nf_port: 8766
 nf_admin_port: 8767        # loopback bootstrap listener; never the tunnel
 

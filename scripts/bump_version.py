@@ -14,6 +14,8 @@ Artifacts that carry the version:
 * the ``Server`` header (built from ``__version__``), no literal;
 * the README and ``SECURITY.md`` headings — in English and in the Russian
   mirror under ``docs/ru/``.
+* ``nf_version`` — the release tag (``v`` + version) the Ansible role clones,
+  its inventory example and the copy in ``docs/DEPLOY.md`` (both languages).
 
 ``CHANGELOG.md`` is deliberately untouched: release notes are written by a
 human (or an agent) who knows what changed.
@@ -51,6 +53,17 @@ TARGETS: tuple[tuple[str, str, str, str], ...] = (
     ("docs/ru/SECURITY.md", r"^# Security policy — NerveForge [0-9]+\.[0-9]+\.[0-9]+",
      "# Security policy — NerveForge {version}",
      r"^# Security policy — NerveForge ([0-9]+\.\d+\.\d+)"),
+    # The tag Ansible's source mode clones. It was left at the previous release
+    # because nothing bumped it, so a fresh deploy installed an older bridge
+    # than the docs next to it described. Release tags are `v` + the version.
+    ("ansible/roles/nerveforge/defaults/main.yml", r'^nf_version: "v[0-9]+\.[0-9]+\.[0-9]+"',
+     'nf_version: "v{version}"', r'^nf_version: "v(\d+\.\d+\.\d+)"'),
+    ("ansible/inventory.example.ini", r"^# nf_version=v[0-9]+\.[0-9]+\.[0-9]+",
+     "# nf_version=v{version}", r"^# nf_version=v(\d+\.\d+\.\d+)"),
+    ("docs/DEPLOY.md", r'^nf_version: "v[0-9]+\.[0-9]+\.[0-9]+"',
+     'nf_version: "v{version}"', r'^nf_version: "v(\d+\.\d+\.\d+)"'),
+    ("docs/ru/DEPLOY.md", r'^nf_version: "v[0-9]+\.[0-9]+\.[0-9]+"',
+     'nf_version: "v{version}"', r'^nf_version: "v(\d+\.\d+\.\d+)"'),
 )
 
 
@@ -110,8 +123,8 @@ def main(argv=None) -> int:
         _sub_once(ROOT / rel, pattern, replacement.format(version=version), write=True)
     (ROOT / "VERSION").write_text(version + "\n", encoding="utf-8")
 
-    print(f"Версия обновлена до {version}: VERSION, _version.py, README.md, SECURITY.md "
-          f"и их русские копии в docs/ru/")
+    print(f"Версия обновлена до {version}: VERSION, _version.py, README.md, SECURITY.md, "
+          f"их русские копии в docs/ru/ и nf_version (Ansible, DEPLOY.md)")
     print("pyproject.toml и заголовок Server берут версию из _version.py — правок не требуют.")
     print("Напоминание: добавьте раздел в CHANGELOG.md и проверьте docs/.")
     return 0

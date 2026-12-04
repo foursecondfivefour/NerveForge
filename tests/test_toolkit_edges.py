@@ -522,8 +522,8 @@ class ToolExtraTests(unittest.TestCase):
         self.assertIsNone(tools.match_asset([{"name": "jadx-1.0.tar.gz"}], "jadx-1.0.zip"))
 
     def test_a_name_without_a_version_is_its_own_prefix(self):
-        self.assertEqual(tools._name_prefix("build.zip"), "build")
-        self.assertEqual(tools._name_prefix("pkg-1.0-win.zip"), "pkg")
+        self.assertEqual(tools._name_shape("build.zip"), ("build", (), ".zip"))
+        self.assertEqual(tools._name_shape("pkg-1.0-win.zip"), ("pkg", ("win",), ".zip"))
 
 
 class CliExtraTests(unittest.TestCase):

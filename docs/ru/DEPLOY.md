@@ -150,7 +150,7 @@ inventory, vault или журнале.
 ### Переменные, которые вы действительно будете менять
 
 ```yaml
-nf_version: "v8.12.0"      # тег (с префиксом v), ветка или коммит
+nf_version: "v8.12.1"      # тег (с префиксом v), ветка или коммит
 nf_tunnel: none            # none | cloudflared | tailscale | auto
 nf_workspace: /srv/nerveforge/workspace
 nf_public_upload_extra: "" # например ".txt,.log", чтобы расширить дроп-бокс

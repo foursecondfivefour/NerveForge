@@ -290,6 +290,16 @@ test in `tests/test_review_*.py`.
   POSIX (`SO_REUSEADDR` on the bridge socket, jadx's single-file launcher) and
   are now platform-aware.
 
+- **Review follow-up — release tag and asset fallback.** `nf_version`, the tag
+  Ansible's source mode clones, stayed at `v8.12.0` after the bump to 8.12.1
+  because `scripts/bump_version.py` neither bumped nor checked it; it now does
+  both for the role defaults, the inventory example and DEPLOY.md (a `v8.12.1`
+  release tag must exist before a source-mode deploy of this version). The
+  tool-download fallback compared only the project name and the last
+  extension, so `radare2-…-macos-x86_64.tar.gz` could stand in for the wanted
+  Android tarball; it now requires the platform words and the full extension to
+  agree and ignores only the version.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

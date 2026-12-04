@@ -151,7 +151,7 @@ a vault or a log.
 ### Variables you will actually change
 
 ```yaml
-nf_version: "v8.12.0"      # a tag (v-prefixed), branch or commit
+nf_version: "v8.12.1"      # a tag (v-prefixed), branch or commit
 nf_tunnel: none            # none | cloudflared | tailscale | auto
 nf_workspace: /srv/nerveforge/workspace
 nf_public_upload_extra: "" # e.g. ".txt,.log" to extend the drop box
