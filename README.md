@@ -327,8 +327,11 @@ nerveforge/
 │   ├── installer/                # `nerveforge install`: the ten steps, the menu, the report
 │   ├── tunnel/                   # CLIs, manager and providers (cloudflared/tailscale)
 │   ├── uzhas_manager.py          # Shell runner with timeout and tree cancellation
-│   └── workspace_manager.py      # File operations, bwrap sandbox, public uploads
-├── static/                       # Web panel assets (HTML, CSS, JS)
+│   ├── workspace_manager.py      # File operations, bwrap sandbox, public uploads
+│   ├── static/                   # Web panel assets (HTML, CSS, JS), shipped inside the package
+│   └── assets/                   # Brand files, shipped inside the package
+├── docker/                       # Dockerfile, compose stack (see docs/DEPLOY.md)
+├── ansible/                      # Role, playbook and inventory example
 ├── tests/                        # Unit tests (1937 tests)
 ├── pyproject.toml                # PEP 517/518 build metadata
 ├── nerveforge                    # ./nerveforge — start, or `install` step by step

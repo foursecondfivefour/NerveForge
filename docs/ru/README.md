@@ -356,8 +356,11 @@ nerveforge/
 │   │   └── commands.py           # канал управления из панели (202 + заявка)
 │   ├── toolkit/                  # Скиллы, каталог инструментов и установщик, клиент и сервер MCP
 │   ├── uzhas_manager.py          # Универсальный запуск команд в любой оболочке
-│   └── workspace_manager.py      # Файловые операции, песочница bwrap, публичные загрузки
-├── static/                       # Ассеты веб-панели (HTML, CSS, JS)
+│   ├── workspace_manager.py      # Файловые операции, песочница bwrap, публичные загрузки
+│   ├── static/                   # Ассеты веб-панели (HTML, CSS, JS), внутри пакета
+│   └── assets/                   # Брендовые файлы, внутри пакета
+├── docker/                       # Dockerfile, compose-стек (см. docs/DEPLOY.md)
+├── ansible/                      # Роль, плейбук и пример инвентаря
 ├── tests/                        # Набор unit-тестов (1937 тестов)
 ├── pyproject.toml                # Стандарт сборки PEP 517/518
 ├── nerveforge                    # ./nerveforge — запуск или `install` по шагам
