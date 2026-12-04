@@ -20,11 +20,16 @@ class Route:
     prefix_rules: tuple[str, ...] = ()
 
     def matches(self, path: str) -> bool:
-        if path in self.exact:
-            return True
-        if any(path.startswith(prefix) for prefix in self.prefixes):
-            return True
+        return self.matches_exact(path) or self.matches_pattern(path) or self.matches_prefix(path)
+
+    def matches_exact(self, path: str) -> bool:
+        return path in self.exact
+
+    def matches_pattern(self, path: str) -> bool:
         return bool(self.pattern and self.pattern.match(path))
+
+    def matches_prefix(self, path: str) -> bool:
+        return any(path.startswith(prefix) for prefix in self.prefixes)
 
 
 @dataclass
@@ -49,10 +54,15 @@ class RouteTable:
         rule the right to exist.
         """
         prefix_match = None
-        for group in (self._exact, self._pattern, self._prefix):
+        # Each pass asks only its own kind of rule. A route that carries both an
+        # exact path and a prefix (the panel: `/` and `/static/`) used to answer
+        # the exact pass through its prefix, ahead of every pattern.
+        passes = ((self._exact, Route.matches_exact), (self._pattern, Route.matches_pattern),
+                  (self._prefix, Route.matches_prefix))
+        for group, matches in passes:
             path_match = None
             for route in group:
-                if not route.matches(path):
+                if not matches(route, path):
                     continue
                 if method is None or method in route.methods:
                     return route
@@ -77,8 +87,7 @@ class RouteTable:
 
     @property
     def _prefix(self) -> list[Route]:
-        return [route for route in self.routes
-                if route.prefixes and not route.exact and not route.pattern]
+        return [route for route in self.routes if route.prefixes]
 
     def names(self) -> list[str]:
         return [route.name for route in self.routes]

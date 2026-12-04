@@ -193,11 +193,11 @@ def post_mcp_docs_call(handler, path):
         arguments = {}
     if not isinstance(arguments, dict):
         raise BadRequest("arguments must be an object")
+    timeout = _timeout(data)
     service = _service(handler)
     _ensure_docs(service, server_id)
     try:
-        result = service.call(server_id, tool, arguments,
-                              timeout=float(data.get("timeout", 60)))
+        result = service.call(server_id, tool, arguments, timeout=timeout)
     except mcpservice.McpServiceError as exc:
         message = str(exc)
         if "unknown MCP server" in message:
@@ -261,12 +261,10 @@ def post_mcp_call(handler, path):
         arguments = {}
     if not isinstance(arguments, dict):
         raise BadRequest("arguments must be an object")
-    timeout = data.get("timeout", 60)
-    if not isinstance(timeout, (int, float)) or not 1 <= timeout <= 600:
-        raise BadRequest("timeout must be a number between 1 and 600")
+    timeout = _timeout(data)
     try:
         result = _service(handler).call(
-            server_id, tool, arguments, timeout=float(timeout),
+            server_id, tool, arguments, timeout=timeout,
             allow_mutating=bool(data.get("allow_mutating", False)))
     except mcpservice.McpServiceError as exc:
         message = str(exc)
@@ -649,6 +647,20 @@ def _only(data: dict, allowed: set[str]) -> None:
     extra = set(data) - allowed
     if extra:
         raise BadRequest(f"unsupported fields: {', '.join(sorted(extra))}")
+
+
+def _timeout(data: dict) -> float:
+    """The call timeout, 1–600 s, the same rule on every route that takes one.
+
+    `/api/mcp/docs/call` used to pass the field straight to ``float()``: a string
+    was a 500 "failed" instead of a 400, and ``-1`` or ``1e9`` went through to the
+    session unchecked. ``True`` is an ``int`` to Python and is refused as well.
+    """
+    timeout = data.get("timeout", 60)
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) \
+            or not 1 <= timeout <= 600:
+        raise BadRequest("timeout must be a number between 1 and 600")
+    return float(timeout)
 
 
 def _require_id(data: dict) -> str:

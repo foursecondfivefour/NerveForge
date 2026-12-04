@@ -62,6 +62,22 @@ def _target_dir(kind: str) -> Path:
     return ws.ensure_root()
 
 
+def wants_legacy_json(handler, path: str) -> bool:
+    """Whether this request is the small JSON document of the old API.
+
+    Only the paths that had a JSON form (``JSON_PATHS``) have one now, and only
+    when the caller did not name a file. Two requests used to be misread:
+
+    * a ``.json`` file sent as a raw body to ``/api/public/scripts`` with its
+      natural ``Content-Type: application/json`` and an ``X-Filename`` was
+      parsed as the legacy document and refused for lacking ``content``;
+    * a JSON body sent to ``/api/public/media``, ``/docs`` or ``/archive``
+      (which never had a JSON form) was written as a *text* file to the
+      workspace root, bypassing the class and the inbox of the endpoint called.
+    """
+    return path in JSON_PATHS and is_json_request(handler) and not filename_from_headers(handler)
+
+
 def filename_from_headers(handler) -> str:
     """Accept the name either as a header or as a query parameter.
 
@@ -137,7 +153,7 @@ def post_stream(handler, path: str):
     kind_name = STREAM_PATHS.get(path)
     if kind_name is None:  # pragma: no cover - guard against a routing mistake
         raise BadRequest("unknown upload endpoint")
-    if is_json_request(handler):
+    if wants_legacy_json(handler, path):
         # /api/public/scripts predates streaming and is still used with JSON.
         return post_public_json(handler, path)
     from ...core.errors import ApiError
@@ -193,7 +209,9 @@ def options_public(handler, path):
 
 
 def register(table: RouteTable, ctx) -> None:
-    table.add("workspace", post_workspace, methods=("POST",), prefixes=("/api/workspace/",))
+    # ``/api/workspace/*`` is registered by routes/workspace.py. It was added
+    # here as well, so the table, `/api/docs` and the generated API reference
+    # listed the route twice.
     for name, path in (("public_upload", "/api/public/scripts"),
                        ("public_media", "/api/public/media"),
                        ("public_docs", "/api/public/docs"),

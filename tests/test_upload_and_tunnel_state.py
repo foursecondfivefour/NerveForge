@@ -132,6 +132,8 @@ class StreamErrorTests(unittest.TestCase):
         """`/api/public/scripts` predates streaming and is still called with
         JSON, so the same handler must detect and route that."""
         handler = self.handler()
+        handler.headers = {"Content-Type": "application/json"}  # no X-Filename
+        handler.path = "/api/public/scripts"
         with patch.object(pu, "is_json_request", return_value=True), \
              patch.object(pu, "post_public_json") as legacy, \
              patch.object(pu, "receive_stream") as stream:

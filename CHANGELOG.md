@@ -79,6 +79,27 @@ test in `tests/test_review_*.py`.
   suffix for a dotfile and only `.example` for `prod.env.example`. Those entries
   now match as names and compound suffixes; nothing outside the list does.
 
+- **A non-public GET route was served without the token** unless its path
+  happened to be in a separate prefix list in `http/app.py`. Every route
+  registered today was covered, so nothing leaked, but the next one would have.
+  GET auth now follows the route's own `public` flag, like POST and DELETE.
+- **The router's exact pass also matched prefixes** of routes that carry both
+  (the panel), ahead of every pattern route. Each pass now asks only its kind.
+- **`/api/workspace/*` was registered twice**, by two modules.
+- **"Is this the local panel" accepted look-alike hosts**: the Host check was
+  `startswith("localhost")`, so `localhost.example.com` through a tunnel passed.
+  It is now an exact comparison of the host part (port and IPv6 brackets
+  stripped), in one place instead of two copies.
+- **A `.json` file could not be uploaded to `/api/public/scripts`** with its
+  natural `Content-Type`: it was parsed as the legacy JSON document. A JSON body
+  sent to `/media`, `/docs` or `/archive` was written as a text file into the
+  workspace root. The legacy form is now used only on its own two paths and only
+  when no file name is given.
+- **`/api/mcp/docs/call` did not validate `timeout`**: a string was a 500, and
+  `-1` or `1e9` reached the session. Both MCP call routes share one 1–600 s rule.
+- **An exception outside the route table** (the loopback admin listener) closed
+  the connection with no status; it is now a JSON 500, logged to stderr.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

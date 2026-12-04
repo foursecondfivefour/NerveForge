@@ -5,18 +5,13 @@ import re
 from pathlib import Path
 
 from ...core.errors import BadRequest, NotFound
+from ..base_handler import local_ui as _local_ui
 from ..router import RouteTable
 
 COMMAND_PREFIX = "/api/commands/"
 APPROVE_RE = re.compile(r"^/api/commands/[^/]+/approve$")
 REJECT_RE = re.compile(r"^/api/commands/[^/]+/reject$")
 WORKSPACE_JOB_PREFIX = "/api/workspace/jobs/"
-
-
-def _local_ui(handler) -> bool:
-    peer = bool(handler.client_address) and handler.client_address[0] in ("127.0.0.1", "::1")
-    host = handler.headers.get("Host", "").startswith(("127.0.0.1", "localhost"))
-    return peer and host
 
 
 def post_commands(handler, path):

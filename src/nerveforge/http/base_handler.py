@@ -3,10 +3,38 @@ from __future__ import annotations
 
 import hmac
 import json
+import sys
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse
 
 from ..core.errors import ApiError
+
+#: Host names that mean "this machine" in a Host header, compared exactly.
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+LOOPBACK_PEERS = frozenset({"127.0.0.1", "::1"})
+
+
+def host_name(header: str) -> str:
+    """The host part of a Host header: no port, no IPv6 brackets, lowercase."""
+    value = (header or "").strip().lower()
+    if value.startswith("["):
+        return value[1:value.find("]")] if "]" in value else ""
+    return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
+
+
+def local_ui(handler) -> bool:
+    """Whether the caller is the panel on this machine, not a tunnel visitor.
+
+    Both halves are needed: a tunnel client (cloudflared, tailscaled) connects
+    from loopback, so the peer alone says nothing, and the Host header alone is
+    client-controlled. The Host check used to be ``startswith(("127.0.0.1",
+    "localhost"))``, which a hostname such as ``localhost.example.com`` or
+    ``127.0.0.1.nip.io`` routed through a tunnel also satisfies; it is now an
+    exact comparison of the host part.
+    """
+    address = getattr(handler, "client_address", None)
+    peer = bool(address) and address[0] in LOOPBACK_PEERS
+    return peer and host_name(handler.headers.get("Host", "")) in LOOPBACK_HOSTS
 
 # Hardening headers applied to every response from both listeners. The policy
 # below is the strict one; a listener that must be reachable from the panel adds
@@ -154,3 +182,15 @@ class BaseJsonHandler(BaseHTTPRequestHandler):
             return self.send_json(payload, e.status)
         except (BrokenPipeError, ConnectionResetError):
             return None
+        except Exception as exc:  # noqa: BLE001 - the last line before the socket
+            # The route table already turns handler failures into InternalError,
+            # but the loopback listener answers outside it, and a bare exception
+            # here used to reach socketserver: a traceback on stderr and a
+            # connection closed with no status, which the panel reports as
+            # "no connection" rather than as the server error it was.
+            print(f"[http] {self.command} {urlparse(self.path).path}: "
+                  f"{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+            try:
+                return self.send_json({"error": "internal error", "code": "internal"}, 500)
+            except OSError:
+                return None
