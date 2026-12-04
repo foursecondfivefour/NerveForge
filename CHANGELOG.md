@@ -117,6 +117,29 @@ test in `tests/test_review_*.py`.
   "another command is pending" until a restart. It is put back to `pending` and
   the answer is a 409.
 
+- **The root helper could not run at all** (`admin_helper`). The installer
+  copies it alone to `/usr/local/lib/nerveforge/`, and it imported
+  `.core.atomic` and friends: as a script, a relative import fails before
+  `main()`. It is self-contained again, deliberately — importing `nerveforge` by
+  name would make root execute whatever package the Python path finds, usually
+  one the user can write. A test keeps the repeated constants in step.
+- **…and the bridge could not talk to it either** (`config_manager`): the JSON
+  request was passed as bytes to a text-mode pipe, which fails inside
+  `subprocess` before the child starts. Together these made every system unit
+  edit, `daemon-reload` and system `restart` fail. The old tests mocked
+  `subprocess.run` with answers of the wrong type, which is how both survived;
+  the new ones go through a real child process.
+- **Root-only files could not be read** (`config_manager.read_config`): the
+  `sudo -n cat` branch added bytes to a str and called `.encode()` on bytes.
+- **System autostart entries were approved and then refused**: the panel queues
+  `.desktop` edits in `/etc/xdg/autostart`, and the helper applied the unit
+  extension list to both roots. Each root now has its own list.
+- **Reports on hosts without systemd** (`hardware_report`, `service_status`):
+  one missing binary (`lscpu` on macOS, `systemctl` in Termux or a container)
+  raised out of the whole report as a 500. Each probe now reports its own error.
+- **The JSON drop box had the same dotfile blind spot** as `core/upload` and
+  now uses the same matcher.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

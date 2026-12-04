@@ -108,11 +108,15 @@ def read_config(path: Path, system: bool = False) -> str:
         cat = '/usr/bin/cat'
         if not sudo or not Path(cat).exists():
             raise ConfigError('Нет доступа к системному файлу и не найден sudo/cat') from None
+        # Bytes on purpose: the size limit and the UTF-8 check below are about
+        # the file, not about a decoded copy. This branch used to add bytes to a
+        # str and call `.encode()` on bytes, so a root-only unit could never be
+        # read, previewed or edited.
         p = subprocess.run([sudo, '-n', cat, '--', str(path)], capture_output=True, timeout=10)
         if p.returncode:
-            raise ConfigError('Не удалось прочитать системный файл без пароля: ' + (p.stderr[-1000:])) from None
-        # Same decoding contract as every other child in this module: text out.
-        data = p.stdout.encode('utf-8')
+            reason = p.stderr[-1000:].decode('utf-8', errors='replace').strip()
+            raise ConfigError('Не удалось прочитать системный файл без пароля: ' + reason) from None
+        data = p.stdout
     if len(data) > MAX_CONFIG_BYTES:
         raise ConfigError('Файл превышает лимит чтения 64 KiB')
     try:
@@ -216,9 +220,11 @@ def _admin_helper(payload: dict) -> dict:
     sudo = shutil.which('sudo')
     if not helper.is_file() or not sudo:
         raise ConfigError('Не установлен ограниченный root-helper. Запустите python3 scripts/install_system_helper.py один раз.')
-    raw = json.dumps(payload, ensure_ascii=False).encode('utf-8')
-    # stdin carries bytes (the helper reads sys.stdin.buffer) while the pipes
-    # come back as text, like every other child process in this module.
+    # Text in, text out: with CHILD_IO the pipe encodes `input` as UTF-8, which
+    # is exactly what the helper reads from sys.stdin.buffer. Passing bytes here
+    # (as this did) makes subprocess call `.encode()` on them and fail before
+    # the helper starts.
+    raw = json.dumps(payload, ensure_ascii=False)
     p = subprocess.run([sudo, '-n', '/usr/bin/python3', str(helper)], input=raw,
                        capture_output=True, timeout=60, **CHILD_IO)
     out = p.stdout
@@ -271,11 +277,11 @@ def run_system_action(action: str, unit: str | None = None) -> dict:
     return _admin_helper({'action': action, **({'unit': unit} if unit else {})})
 
 
-def _run_report(argv: list[str]) -> dict:
+def _run_report(argv: list[str], *, timeout: int = 15, limit: int = 16000) -> dict:
     try:
-        p = subprocess.run(argv, capture_output=True, **CHILD_IO, timeout=15)
+        p = subprocess.run(argv, capture_output=True, **CHILD_IO, timeout=timeout)
         return {'command': ' '.join(argv), 'return_code': p.returncode,
-                'output': (p.stdout + p.stderr)[-16000:]}
+                'output': (p.stdout + p.stderr)[-limit:]}
     except Exception as e:
         return {'command': ' '.join(argv), 'return_code': None, 'output': str(e)}
 
@@ -315,17 +321,19 @@ def hardware_report() -> dict:
         result = _run_report([powershell, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script])
         return {'source': 'Get-CimInstance (read-only)', **result}
     if shutil.which('inxi'):
-        p = subprocess.run(['inxi', '-Fz', '-c', '0'], capture_output=True, **CHILD_IO, timeout=20)
-        text = p.stdout + p.stderr
-        text = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', text)
+        report = _run_report(['inxi', '-Fz', '-c', '0'], timeout=20, limit=40000)
+        text = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', report['output'])
         text = re.sub(r'\x03\d{1,2}', '', text)
-        return {'source': 'inxi -Fz -c 0', 'return_code': p.returncode, 'output': text[-40000:]}
+        return {'source': 'inxi -Fz -c 0', 'return_code': report['return_code'],
+                'output': text[-40000:]}
+    # Each probe through _run_report: macOS has no lscpu/free/lsblk and Termux
+    # no lsblk, and one missing binary used to raise out of the whole report.
     parts = []
     for argv in (["uname", "-a"], ["lscpu"], ["free", "-h"],
                  ["lsblk", "-d", "-o", "NAME,SIZE,ROTA,TYPE,MODEL"],
                  ["bash", "-lc", "lspci -nn 2>/dev/null | grep -Ei 'VGA|3D|Display|Network|Ethernet|Audio|Host bridge' || true"]):
-        p = subprocess.run(argv, capture_output=True, **CHILD_IO, timeout=15)
-        parts.append('$ ' + ' '.join(argv) + '\n' + (p.stdout + p.stderr))
+        report = _run_report(argv)
+        parts.append('$ ' + ' '.join(argv) + '\n' + report['output'])
     return {'source': 'read-only fallback', 'return_code': 0, 'output': '\n'.join(parts)[-40000:]}
 
 
@@ -351,9 +359,11 @@ def service_status(unit: str, scope: str = 'system') -> dict:
         argv.append('--user')
     argv.extend(['--no-pager', 'show', unit, '-p', 'Id', '-p', 'Description', '-p', 'LoadState',
                  '-p', 'ActiveState', '-p', 'SubState', '-p', 'UnitFileState', '-p', 'Result', '-p', 'ExecMainStatus'])
-    p = subprocess.run(argv, capture_output=True, **CHILD_IO, timeout=12)
-    return {'scope': scope, 'unit': unit, 'return_code': p.returncode,
-            'output': (p.stdout + p.stderr)[-6000:]}
+    # Through _run_report so a host without systemctl (macOS, Termux, most
+    # containers) answers with the reason instead of a 500.
+    report = _run_report(argv, timeout=12)
+    return {'scope': scope, 'unit': unit, 'return_code': report['return_code'],
+            'output': report['output'][-6000:]}
 
 
 def _is_reparse_or_symlink(path: Path) -> bool:
