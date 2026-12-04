@@ -190,6 +190,20 @@ test in `tests/test_review_*.py`.
   as changed on every check; a failed write during an update (disk full) now
   restores the previous file; `remove` refuses names that are not skill names.
 
+- **Every tunnel switch from the panel was reported as a failure**:
+  `poll_requests` unpacked the URL returned by `TunnelManager.start` as a
+  `(mode, url)` pair (the test mocked a tuple), so the switch happened but
+  raised `TypeError`/`ValueError` and the status line was never printed.
+- **The tool catalogue offered downloads that could not work**: radare2 on
+  Linux/macOS fell back to the Windows zip and installed `radare2.exe`; the adb
+  template matched no published asset, so the download always failed (it now
+  targets the project's static Android builds).
+- `.tar.xz`, `.tar.bz2` and bare `.tar` assets are unpacked (only gzip was);
+  the cloudflared archive is staged next to its target, like the tool installer.
+- `tunnel.json` is written atomically and 0600 (the bridge reads it mid-write;
+  it holds the public URL); a status, error or request file that parses but has
+  the wrong shape no longer turns `GET /api/tunnel` into a 500.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

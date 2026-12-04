@@ -64,7 +64,10 @@ def _extract_tar(archive: Path, member_name: str, target: Path) -> Path:
         raise ToolInstallError(str(exc)) from exc
 
 
-ARCHIVE_SUFFIXES = ((".tar.gz", ".tgz"), (".tar.xz", ".txz"), (".tar.bz2",), (".zip",))
+# The same list as `tunnel.install.Release.is_archive`; a bare `.tar` was
+# missing here, so it was saved as `asset.bin` and copied out as the binary.
+ARCHIVE_SUFFIXES = ((".tar.gz", ".tgz"), (".tar.xz", ".txz"), (".tar.bz2",), (".zip",),
+                    (".tar",))
 
 
 def archive_suffix(name: str) -> str:

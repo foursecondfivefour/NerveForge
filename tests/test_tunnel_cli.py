@@ -272,7 +272,7 @@ class PollRequestsTests(unittest.TestCase):
     def test_a_switch_is_applied_and_printed(self):
         out = io.StringIO()
         with patch.object(cli, "read_request", return_value={"mode": "cloudflared"}), \
-             patch.object(self.manager, "start", return_value=("cfg", "https://x.trycloudflare.com")), \
+             patch.object(self.manager, "start", return_value="https://x.trycloudflare.com"), \
              redirect_stdout(out):
             cli.poll_requests(self.manager, 8766)
         self.assertIn("https://x.trycloudflare.com", out.getvalue())

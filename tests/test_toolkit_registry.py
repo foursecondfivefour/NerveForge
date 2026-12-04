@@ -36,7 +36,7 @@ class SystemNameTests(unittest.TestCase):
 
 class AssetNameTests(unittest.TestCase):
     def test_radare2_and_jadx_ship_a_zip(self):
-        self.assertEqual(tools.github_asset_for(tools.BY_ID["radare2"], "6.2.6"),
+        self.assertEqual(tools.github_asset_for(tools.BY_ID["radare2"], "6.2.6", system="windows"),
                          "radare2-6.2.6-w64.zip")
         self.assertEqual(tools.github_asset_for(tools.BY_ID["jadx"], "1.5.7"),
                          "jadx-1.5.7.zip")

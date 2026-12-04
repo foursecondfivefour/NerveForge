@@ -496,7 +496,9 @@ class ToolExtraTests(unittest.TestCase):
         spec = tools.BY_ID["radare2"]
         self.assertTrue(tools.github_asset_for(spec, system="android").endswith("android-aarch64.tar.gz"))
         self.assertTrue(tools.github_asset_for(spec, system="windows").endswith("w64.zip"))
-        self.assertIn("{version}", tools.github_asset_for(spec, system="linux"))
+        # No Linux build is published; the Windows zip is not a fallback.
+        self.assertIsNone(tools.github_asset_for(spec, system="linux"))
+        self.assertFalse(spec.download_available("linux"))
 
     def test_asset_lookup_falls_back_to_the_plain_name(self):
         spec = tools.ToolSpec(id="x", label="X", category="re",

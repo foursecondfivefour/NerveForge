@@ -302,7 +302,9 @@ def _extract_tar_member(archive: Path, member_name: str, target: Path) -> Path:
     would otherwise pick its own destination.
     """
     try:
-        with tarfile.open(archive, "r:gz") as tar:
+        # "r:*", not "r:gz": the tool installer sends `.tar.xz` and `.tar.bz2`
+        # here as well, and those failed with "not a gzip file".
+        with tarfile.open(archive, "r:*") as tar:
             for member in tar.getmembers():
                 if not member.isfile():
                     continue
@@ -331,7 +333,9 @@ def install(target: Path | None = None, release: Release | None = None) -> dict:
     """
     target = Path(target) if target else installed_path()
     release = release or resolve_release()
-    with tempfile.TemporaryDirectory(prefix="nf-cloudflared-") as workdir:
+    # Staged next to the target so `_place` is a rename, not a cross-device move.
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".nf-cloudflared-", dir=target.parent) as workdir:
         work = Path(workdir)
         if release.is_archive:
             archive = download_to(release.url, work / "asset.tgz", sha256=release.sha256)
