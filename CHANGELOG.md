@@ -353,6 +353,12 @@ test in `tests/test_review_*.py`.
   finder kept offering "Install" after an install, and a removal left its
   check result, the open document and "Reinstall" behind.
 
+- **Refused uploads on Windows.** A public upload refused by its name or size
+  was answered before its body was read, and Windows turns a close with unread
+  data into a reset: the client saw "connection reset" instead of the 400 and
+  its reason (and the Windows CI job failed on it intermittently). A body of up
+  to 64 KiB is now read before the refusal; a large declared body still is not.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

@@ -139,12 +139,39 @@ def receive_stream(handler, kind_name: str) -> dict:
         raise TooManyRequests("anonymous upload limit reached")
 
     target = _target_dir(kind_name) / name
+    handler.upload_body_started = True
     result = receive(handler.rfile.read, target, declared=declared, kind=kind)
     handler.app.state.log_workspace("anonymous-upload", result.name)
     payload = result.to_dict()
     payload["endpoint"] = handler.path if "?" not in handler.path else handler.path.split("?")[0]
     payload["store"] = _subdir(kind_name) or "."
     return payload
+
+
+#: A refused upload smaller than this is read to the end before the answer.
+DRAIN_LIMIT = 64 * 1024
+
+
+def discard_unread_body(handler) -> None:
+    """Read a small, still unread body so the refusal reaches the client.
+
+    A name or size check fails before a byte of the body is read. Closing a
+    socket with unread data makes Windows send RST instead of FIN, so a client
+    there saw "connection reset" rather than the 400 and its reason. Only a
+    small body is drained: a declared 5 GiB is refused precisely so that it is
+    *not* read.
+    """
+    if getattr(handler, "upload_body_started", False):
+        return
+    try:
+        declared = int(handler.headers.get("Content-Length", "") or 0)
+    except ValueError:
+        return
+    if 0 < declared <= DRAIN_LIMIT:
+        try:
+            handler.rfile.read(declared)
+        except OSError:
+            pass
 
 
 def is_json_request(handler) -> bool:
@@ -171,6 +198,7 @@ def post_stream(handler, path: str):
         payload = receive_stream(handler, kind_name)
     except ApiError as exc:
         status = exc.status
+        discard_unread_body(handler)
         return handler.send_public_json({"error": exc.message, "code": exc.code}, status)
     except OSError as exc:
         return handler.send_public_json({"error": f"upload failed: {exc.strerror or exc}"}, 500)

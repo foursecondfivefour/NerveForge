@@ -405,5 +405,47 @@ class StoreFrontendSourceTests(unittest.TestCase):
             self.assertEqual(i18n.count(f"'{key}'"), 2, key)
 
 
+class RefusedUploadDrainTests(unittest.TestCase):
+    """Windows CI: a 400 sent before the body was read arrived as a reset."""
+
+    def handler(self, length, body):
+        import io
+        handler = mock.MagicMock()
+        handler.headers = {"Content-Length": str(length)}
+        handler.rfile = io.BytesIO(body)
+        handler.upload_body_started = False
+        return handler
+
+    def test_a_small_unread_body_is_read_before_the_refusal(self):
+        from nerveforge.http.routes import public_upload
+        handler = self.handler(5, b"hello")
+        public_upload.discard_unread_body(handler)
+        self.assertEqual(handler.rfile.tell(), 5)
+
+    def test_a_large_declared_body_is_not_read(self):
+        from nerveforge.http.routes import public_upload
+        handler = self.handler(6 * 1024 ** 3, b"x" * 10)
+        public_upload.discard_unread_body(handler)
+        self.assertEqual(handler.rfile.tell(), 0)
+
+    def test_a_body_already_being_read_is_left_alone(self):
+        from nerveforge.http.routes import public_upload
+        handler = self.handler(5, b"hello")
+        handler.upload_body_started = True
+        public_upload.discard_unread_body(handler)
+        self.assertEqual(handler.rfile.tell(), 0)
+
+    def test_the_stream_route_drains_on_a_refused_name(self):
+        from nerveforge.http.routes import public_upload
+        handler = self.handler(1, b"x")
+        handler.path = "/api/public/archive?filename=run.exe"
+        handler.headers = {"Content-Length": "1", "Content-Type": "application/octet-stream"}
+        with mock.patch.object(public_upload, "filename_from_headers", return_value="run.exe"), \
+                mock.patch.object(public_upload, "wants_legacy_json", return_value=False):
+            public_upload.post_stream(handler, "/api/public/archive")
+        self.assertEqual(handler.rfile.tell(), 1)
+        self.assertEqual(handler.send_public_json.call_args[0][1], 400)
+
+
 if __name__ == "__main__":
     unittest.main()
