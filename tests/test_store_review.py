@@ -139,7 +139,7 @@ class SlowLaunchTests(ConfigDir):
 
         def slow_launch(entry):
             started.set()
-            release.wait(5)
+            release.wait(60)
             return fake_client()
 
         with mock.patch.object(mcpservice.McpService, "_launch", side_effect=slow_launch):
@@ -149,9 +149,13 @@ class SlowLaunchTests(ConfigDir):
             answered = []
             probe = threading.Thread(target=lambda: answered.append(service.status()))
             probe.start()
-            probe.join(2)
+            # Generous: status() probes every preset on PATH, which is slow on
+            # Windows runners. The launch is still blocked while it waits, so
+            # an answer here can only come from a status() that did not queue
+            # behind it.
+            probe.join(30)
             release.set()
-            worker.join(5)
+            worker.join(10)
         self.assertTrue(answered, "status() waited for an unrelated launch")
         self.assertIn("radare2-mcp", service.sessions)
 
