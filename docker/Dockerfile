@@ -28,26 +28,37 @@ LABEL org.opencontainers.image.title="NerveForge" \
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
     HOME=/home/nerveforge \
     NERVEFORGE_DATA_DIR=/data \
     NERVEFORGE_WORKSPACE=/workspace
 
-# cloudflared is optional: without it the bridge runs on 127.0.0.1 only, which is
-# the honest default for a container. The binary is downloaded from Cloudflare's
-# own release page, not from a mirror.
+# The build has to work on a runner that is slow, cold and occasionally offline
+# from github.com. `wheel` is installed explicitly because pip needs `bdist_wheel`
+# to build this project, and a fresh environment does not reliably have it.
+#
+# cloudflared is optional and its absence must not fail the build: the bridge
+# runs on 127.0.0.1 only when it is missing, which is the honest default for a
+# container anyway. Set CLOUDFLARED_VERSION=skip to build with no tunnel binary.
 ARG CLOUDFLARED_VERSION=2024.12.2
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends curl ca-certificates; \
+    apt-get install -y --no-install-recommends ca-certificates curl; \
+    pip install --no-cache-dir "setuptools>=61" wheel; \
     arch="$(dpkg --print-architecture)"; \
     case "$arch" in \
       amd64) cf_arch=amd64 ;; \
       arm64) cf_arch=arm64 ;; \
       *) echo "unsupported arch: $arch" >&2; exit 1 ;; \
     esac; \
-    curl -fsSL "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-${cf_arch}" \
-      -o /usr/local/bin/cloudflared; \
-    chmod +x /usr/local/bin/cloudflared; \
+    if [ "$CLOUDFLARED_VERSION" != "skip" ]; then \
+      curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors \
+        "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-${cf_arch}" \
+        -o /usr/local/bin/cloudflared; \
+      chmod +x /usr/local/bin/cloudflared; \
+    else \
+      echo "cloudflared skipped; the bridge will run on 127.0.0.1 only"; \
+    fi; \
     apt-get purge -y --auto-remove curl; \
     rm -rf /var/lib/apt/lists/*
 
@@ -62,9 +73,12 @@ RUN groupadd --gid "${NERVEFORGE_GID}" nerveforge \
 WORKDIR /opt/nerveforge
 COPY pyproject.toml README.md VERSION ./
 COPY src ./src
-COPY static ./static
-RUN pip install --no-cache-dir . \
- && rm -rf /opt/nerveforge
+# --no-build-isolation: setuptools and wheel are installed above, so pip does not
+# need to reach PyPI again in the middle of the build.
+RUN pip install --no-cache-dir --no-build-isolation . \
+ && python -c "import nerveforge, pathlib; p = pathlib.Path(nerveforge.__file__).parent; \
+assert (p / 'static' / 'index.html').is_file(), 'panel missing from the package'"
+RUN rm -rf /opt/nerveforge
 
 USER nerveforge
 
