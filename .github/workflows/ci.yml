@@ -84,7 +84,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build the image
-        run: docker build -f docker/Dockerfile -t nerveforge:ci .
+        run: |
+          docker build -f docker/Dockerfile -t nerveforge:ci \
+            --build-arg NERVEFORGE_VERSION="$(cat VERSION)" \
+            --build-arg NERVEFORGE_REVISION="${GITHUB_SHA}" \
+            --build-arg NERVEFORGE_CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" .
       - name: The panel is served from inside the install
         run: |
           docker run -d --name nf -p 8766:8766 --tmpfs /data nerveforge:ci
@@ -99,6 +103,15 @@ jobs:
           # A 200 with an empty body is what a broken static directory looked
           # like; assert there is a panel in the answer.
           test "$(curl -sf http://127.0.0.1:8766/ | wc -c)" -gt 500
+          echo "--- labels ---"
+          docker inspect nerveforge:ci \
+            --format '{{range $k, $v := .Config.Labels}}{{$k}}={{$v}}{{println}}{{end}}'
+          test "$(docker inspect nerveforge:ci --format '{{index .Config.Labels "org.opencontainers.image.version"}}')" = "$(cat VERSION)"
+          test "$(docker inspect nerveforge:ci --format '{{index .Config.Labels "org.opencontainers.image.licenses"}}')" = "MIT"
+          # The healthcheck must be the meaningful one, not just a status code.
+          docker inspect nerveforge:ci --format '{{json .Config.Healthcheck.Test}}' | grep -q "get('ok')"
+          echo "--- health body ---"
+          curl -sf http://127.0.0.1:8766/api/health
           # The build must not leave the passphrase in a public answer.
           curl -sf http://127.0.0.1:8766/api/agent-prompt | grep -qv yesiknow
       - name: Container logs on failure

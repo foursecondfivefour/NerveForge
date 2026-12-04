@@ -47,8 +47,14 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
                      "Промпт для агента", "Готовый системный промпт и список эндпоинтов. Публичный "
                                           "и намеренно без учётных данных: велит спросить у "
                                           "оператора фразу, а не публикует её."),
-    "health": ("Liveness probe", "`{\"ok\": true}`; used by the tunnel at startup.",
-               "Проверка живости", "`{\"ok\": true}`; используется туннелем при старте."),
+    "health": ("Liveness probe",
+               "`ok`, `version`, `uptime_seconds` and `checks` (`panel`, `data_dir`, "
+               "`data_writable`, `token_loaded`). `ok` is false when any check fails, so a "
+               "container probe fails with a broken panel instead of reporting 200. No credentials.",
+               "Проверка живости",
+               "`ok`, `version`, `uptime_seconds` и `checks` (`panel`, `data_dir`, "
+               "`data_writable`, `token_loaded`). `ok` равен false, если любая проверка не прошла, "
+               "поэтому проба контейнера падает на сломанной панели, а не отдаёт 200. Без учётных данных."),
     "admin_hint": ("Admin listener address",
                    "`local_admin_url` of the loopback listener. Public, and says nothing about "
                    "the token: the panel needs the address before it can ask for one.",

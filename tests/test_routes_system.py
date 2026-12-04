@@ -274,7 +274,28 @@ class RequestViewsTests(unittest.TestCase):
     def test_the_health_endpoint_is_public_and_cheap(self):
         handler = self.Handler()
         system_routes.get_health(handler, "/api/health")
-        self.assertEqual(handler.sent[0], {"ok": True, "service": "nerveforge"})
+        body = handler.sent[0]
+        self.assertEqual(body["service"], "nerveforge")
+        self.assertIn("checks", body)
+        self.assertIn("uptime_seconds", body)
+        self.assertIn("version", body)
+        # `ok` is the aggregate the container probe reads: when any check fails
+        # the probe must fail with it, otherwise a broken bridge looks healthy.
+        self.assertEqual(body["ok"], all(body["checks"].values()))
+
+    def test_the_health_answer_never_carries_a_credential(self):
+        """It is public. The token and the passphrase must not appear in it,
+        even after the answer grew fields for the container probe."""
+        import json
+
+        from nerveforge.services.full_access import FULL_ACCESS_PHRASE
+
+        handler = self.Handler()
+        handler.app.token = "a" * 48
+        system_routes.get_health(handler, "/api/health")
+        wire = json.dumps(handler.sent[0])
+        self.assertNotIn(FULL_ACCESS_PHRASE, wire)
+        self.assertNotIn("a" * 48, wire)
 
     def test_the_admin_hint_names_the_loopback_port(self):
         handler = self.Handler()

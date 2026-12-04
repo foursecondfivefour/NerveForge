@@ -18,7 +18,7 @@ the public uploads are reachable. Bodies are JSON objects; errors are
 | `GET` | `/`, `/index.html`, `/static/*`, `/assets/*` | No | **Panel.** `index.html` plus every asset under `/static/` and `/assets/`; only `.html`, `.css`, `.js`, `.json`, `.svg`, `.png`, `.webp`, `.ico`, `.woff2`. No token. |
 | `GET` | `/llms.txt`, `/api/docs`, `/docs` | No | **Agent documentation.** Markdown API manual (same text as `/api/docs`). |
 | `GET` | `/api/agent-prompt` | No | **Agent prompt.** Ready-made system prompt and endpoint list. Public, and deliberately free of credentials: it says to ask the operator for the passphrase instead of publishing it. |
-| `GET` | `/api/health` | No | **Liveness probe.** `{"ok": true}`; used by the tunnel at startup. |
+| `GET` | `/api/health` | No | **Liveness probe.** `ok`, `version`, `uptime_seconds` and `checks` (`panel`, `data_dir`, `data_writable`, `token_loaded`). `ok` is false when any check fails, so a container probe fails with a broken panel instead of reporting 200. No credentials. |
 | `GET` | `/api/admin-hint` | No | **Admin listener address.** `local_admin_url` of the loopback listener. Public, and says nothing about the token: the panel needs the address before it can ask for one. |
 
 ## State and limits

@@ -1,12 +1,19 @@
 """Static panel, docs, health, limits, state, tunnel, requests and events."""
 from __future__ import annotations
 
+import os
+import time
 from pathlib import Path
 
+from ..._version import __version__
 from ...core.errors import BadRequest, Conflict
 from ...core.limits import mb_to_bytes
 from ...services.system import get_agent_prompt
 from ..router import RouteTable
+
+# Monotonic on purpose: a container clock can jump, and an uptime that goes
+# backwards reads worse than no uptime at all.
+PROCESS_STARTED = time.monotonic()
 
 # Every content type the panel is allowed to serve. The panel is a local, static
 # application: if an extension is not listed here it is not served at all.
@@ -108,7 +115,37 @@ def get_admin_hint(handler, path):
 
 
 def get_health(handler, path):
-    return handler.send_json({"ok": True, "service": "nerveforge"})
+    """Liveness plus the few facts a probe needs to mean something.
+
+    A 200 that only says "the process is up" passes while the panel serves an
+    empty directory and the operator is locked out: that is exactly the failure
+    the container work in 8.9.0 found. So the answer also says whether the
+    panel it would serve exists, whether a data directory is writable, and
+    whether a token is loaded — the three things that make the bridge useful.
+
+    Public by design, so it discloses booleans and file names only. Not the
+    token, not the passphrase, not a path that is not already in the banner.
+    """
+    ctx = handler.app
+    state = ctx.state
+    data_dir = Path(state.data_dir)
+    panel = Path(ctx.static_dir) / "index.html"
+    checks = {
+        "panel": panel.is_file(),
+        "data_dir": data_dir.is_dir(),
+        "data_writable": os.access(data_dir, os.W_OK) if data_dir.is_dir() else False,
+        "token_loaded": len(ctx.token or "") >= 32,
+    }
+    return handler.send_json({
+        "ok": all(checks.values()),
+        "service": "nerveforge",
+        "version": __version__,
+        "checks": checks,
+        # A container healthcheck that only asks "is it up" cannot tell a wedged
+        # process from a working one; a monotonic clock can.
+        "uptime_seconds": round(time.monotonic() - PROCESS_STARTED, 1),
+        "full_access_armed": bool(state.uzhas_state().get("armed")),
+    })
 
 
 def _local_ui(handler) -> bool:

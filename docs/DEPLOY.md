@@ -39,6 +39,44 @@ docker compose -f docker/docker-compose.yml logs -f
 | Ports | `8766` panel + API, `8767` loopback bootstrap |
 | Default tunnel | `none` |
 
+### Inspecting a built image
+
+The image is auditable without being run:
+
+```bash
+docker inspect nerveforge --format '{{json .Config.Labels}}' | python -m json.tool
+docker inspect nerveforge --format '{{json .Config.Healthcheck.Test}}'
+```
+
+| Label | Meaning |
+|---|---|
+| `org.opencontainers.image.version` | the NerveForge version in the image |
+| `org.opencontainers.image.revision` | the commit it was built from |
+| `org.opencontainers.image.created` | build timestamp, RFC 3339 |
+| `org.opencontainers.image.licenses` | `MIT` |
+| `com.github.foursecondfivefour.nerveforge.tunnel-default` | `none` |
+
+Build them in with `--build-arg NERVEFORGE_VERSION=$(cat VERSION)
+--build-arg NERVEFORGE_REVISION=$(git rev-parse HEAD)
+--build-arg NERVEFORGE_CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)`. Left out, the
+labels say `unknown` — and an audit tool that trusts a label will trust that too.
+
+### What "healthy" means here
+
+The healthcheck reads `ok` from `/api/health`, not the status code. `ok` is false
+when any of four conditions fails:
+
+| Check | Fails when |
+|---|---|
+| `panel` | `static/index.html` is not next to the package |
+| `data_dir` | the data directory does not exist |
+| `data_writable` | the process cannot write to it |
+| `token_loaded` | no token was read at startup |
+
+A probe that only tested reachability passed on a bridge with no panel at all,
+which is how an empty page could look healthy. The body is public: booleans and
+file names, never a credential.
+
 ### Decisions worth knowing
 
 **The tunnel stays off by default.** A container that opens a public tunnel the

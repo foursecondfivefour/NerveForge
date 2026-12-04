@@ -21,6 +21,12 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
+      args:
+        # Without these the audit labels carry "unknown", which is exactly the
+        # value an audit tool should not have to guess about.
+        NERVEFORGE_VERSION: ${NERVEFORGE_VERSION:-dev}
+        NERVEFORGE_REVISION: ${NERVEFORGE_REVISION:-unknown}
+        NERVEFORGE_CREATED: ${NERVEFORGE_CREATED:-unknown}
     image: nerveforge:latest
     container_name: nerveforge
     restart: unless-stopped
