@@ -87,23 +87,33 @@ jobs:
         run: docker build -f docker/Dockerfile -t nerveforge:ci .
       - name: The panel is served from inside the install
         run: |
+          S="$GITHUB_STEP_SUMMARY"
+          {
+            echo "## image job"
+            echo '```'
+            docker version --format '{{.Server.Version}}' || echo "no docker daemon"
+            echo '```'
+          } >> "$S"
           docker run -d --name nf -p 8766:8766 --tmpfs /data nerveforge:ci
           for i in $(seq 1 45); do
             if curl -fsS -m 2 http://127.0.0.1:8766/api/health >/dev/null 2>&1; then break; fi
             sleep 1
           done
-          echo "--- container state ---"
-          docker ps -a --filter name=nf
-          echo "--- container logs ---"
-          docker logs nf || true
-          echo "--- health ---"
-          curl -sv -m 3 http://127.0.0.1:8766/api/health 2>&1 | tail -5 || true
+          {
+            echo "### docker ps"
+            echo '```'; docker ps -a --filter name=nf; echo '```'
+            echo "### container logs"
+            echo '```'; docker logs nf 2>&1 || true; echo '```'
+            echo "### health"
+            echo '```'; curl -si -m 3 http://127.0.0.1:8766/api/health 2>&1 | head -20 || true; echo '```'
+            for p in / /static/app.js /assets/nerveforge-mark.png; do
+              printf '%s -> %s\n' "$p" "$(curl -so /dev/null -w '%{http_code} %{size_download}b' -m 5 "http://127.0.0.1:8766$p")"
+            done
+          } >> "$S" 2>&1
           set -e
           test "$(curl -sf -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/)" = "200"
           test "$(curl -sf -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/static/app.js)" = "200"
           test "$(curl -sf -o /dev/null -w '%{http_code}' http://127.0.0.1:8766/assets/nerveforge-mark.png)" = "200"
-          # The panel must not be a 200 with an empty body: that is what a broken
-          # static directory looked like.
           test "$(curl -sf http://127.0.0.1:8766/ | wc -c)" -gt 500
           curl -sf http://127.0.0.1:8766/api/agent-prompt | grep -qv yesiknow
       - name: Container logs on failure
