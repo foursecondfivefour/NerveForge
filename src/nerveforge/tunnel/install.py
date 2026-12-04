@@ -150,6 +150,23 @@ def _request(url: str):
     })
 
 
+def _label(url: str) -> str:
+    """What is being downloaded, for messages: the GitHub repository name.
+
+    The downloader serves the tool installer too, and every failure used to say
+    "cloudflared" — a jadx checksum error read as a tunnel problem.
+    """
+    from urllib.parse import urlsplit
+
+    try:
+        parts = [part for part in urlsplit(url).path.split("/") if part]
+    except ValueError:
+        return "файл"
+    if len(parts) >= 2 and urlsplit(url).hostname in ("github.com", "api.github.com"):
+        return parts[2] if parts[0] == "repos" and len(parts) > 2 else parts[1]
+    return "файл"
+
+
 def _read_body(response, limit: int) -> bytes:
     """Read at most ``limit`` bytes, refusing a body that is clearly not it."""
     chunks: list[bytes] = []
@@ -160,7 +177,7 @@ def _read_body(response, limit: int) -> bytes:
             break
         total += len(chunk)
         if total > limit:
-            raise InstallError(f"ответ больше {limit // (1024 * 1024)} МБ; это не cloudflared")
+            raise InstallError(f"ответ больше {limit // (1024 * 1024)} МБ; это не ответ GitHub")
         chunks.append(chunk)
     return b"".join(chunks)
 
@@ -217,7 +234,7 @@ def pick_release(payload: dict, name: str) -> Release:
             sha256=_digest(asset),
             size=asset.get("size") if isinstance(asset.get("size"), int) else None,
         )
-    raise InstallError(f"в последнем релизе cloudflared нет файла {name}")
+    raise InstallError(f"в последнем релизе нет файла {name}")
 
 
 def resolve_release(name: str | None = None, repo: str = "cloudflare/cloudflared") -> Release:
@@ -244,13 +261,14 @@ def download_to(url: str, target: Path, *, sha256: str, expected_size: int | Non
     """
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
+    label = _label(url)
     digest = hashlib.sha256()
     written = 0
     tmp_name: str | None = None
     try:
         with urllib.request.urlopen(_request(url), timeout=timeout) as response:
             limit = MAX_DOWNLOAD_BYTES
-            fd, tmp_name = tempfile.mkstemp(prefix=".cloudflared-", dir=str(target.parent))
+            fd, tmp_name = tempfile.mkstemp(prefix=f".{label}-", dir=str(target.parent))
             try:
                 with os.fdopen(fd, "wb") as handle:
                     while True:
@@ -260,7 +278,7 @@ def download_to(url: str, target: Path, *, sha256: str, expected_size: int | Non
                         written += len(chunk)
                         if written > limit:
                             raise InstallError(
-                                f"файл больше {limit // (1024 * 1024)} МБ; это не cloudflared")
+                                f"файл больше {limit // (1024 * 1024)} МБ; это не {label}")
                         digest.update(chunk)
                         handle.write(chunk)
                     handle.flush()
@@ -272,7 +290,7 @@ def download_to(url: str, target: Path, *, sha256: str, expected_size: int | Non
         actual = digest.hexdigest()
         if actual != sha256:
             raise InstallError(
-                f"SHA-256 не совпал: ожидался {sha256}, получен {actual}")
+                f"{label}: SHA-256 не совпал: ожидался {sha256}, получен {actual}")
         if expected_size is not None and written != expected_size:
             raise InstallError(
                 f"размер не совпал: ожидалось {expected_size} байт, получено {written}")
@@ -281,9 +299,9 @@ def download_to(url: str, target: Path, *, sha256: str, expected_size: int | Non
         os.replace(tmp_name, target)
         tmp_name = None
     except urllib.error.HTTPError as exc:
-        raise InstallError(f"скачивание cloudflared: HTTP {exc.code}") from exc
+        raise InstallError(f"скачивание {label}: HTTP {exc.code}") from exc
     except (urllib.error.URLError, OSError) as exc:
-        raise InstallError(f"скачивание cloudflared: {exc}") from exc
+        raise InstallError(f"скачивание {label}: {exc}") from exc
     finally:
         if tmp_name is not None:
             try:
@@ -319,7 +337,7 @@ def _extract_tar_member(archive: Path, member_name: str, target: Path) -> Path:
                     os.fsync(handle.fileno())
                 return target
     except (tarfile.TarError, OSError) as exc:
-        raise InstallError(f"не удалось распаковать архив cloudflared: {exc}") from exc
+        raise InstallError(f"не удалось распаковать архив {Path(archive).name}: {exc}") from exc
     raise InstallError(f"в архиве нет {member_name}")
 
 

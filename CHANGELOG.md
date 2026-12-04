@@ -263,6 +263,16 @@ test in `tests/test_review_*.py`.
   restart. Skill files are written through unique temp names, `SOURCE` too and
   0600, and `remove` clears the temp files a failed write left behind.
 
+- **Review follow-up — downloader and installer.** Every download failure said
+  "cloudflared", including a jadx checksum error; messages now name the
+  repository. `services.system` no longer imports from `http.routes`
+  (`public_kinds` lives in `core.upload`), and `limit_human` no longer prints
+  "0 GiB" for a limit under a gibibyte. The installer's start step works from a
+  checkout without `run.py` (it now puts `src` on `PYTHONPATH`); running as
+  administrator is a warning without a misleading `"fatal": true` in the JSON
+  report; the tunnel step reports the installed version; one `make_executable`
+  that keeps the file's mode.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

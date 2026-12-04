@@ -25,7 +25,17 @@ from pathlib import Path
 
 from ... import workspace_manager as ws
 from ...core.errors import BadRequest, Forbidden, TooManyRequests
-from ...core.upload import KINDS, UploadConflict, UploadError, UploadTooLarge, check_length, receive, validate_name
+from ...core.upload import (  # noqa: F401  (CLASS_DIRS, public_kinds re-exported)
+    CLASS_DIRS,
+    KINDS,
+    UploadConflict,
+    UploadError,
+    UploadTooLarge,
+    check_length,
+    public_kinds,
+    receive,
+    validate_name,
+)
 from ..router import RouteTable
 
 #: Raw-body endpoints and the class each one accepts.
@@ -44,7 +54,6 @@ PUBLIC_PATHS = tuple(STREAM_PATHS) + JSON_PATHS
 
 #: Directory per class inside the workspace. ``text`` keeps the historical
 #: workspace root so existing integrations keep finding their files.
-CLASS_DIRS = {"media": "inbox/media", "document": "inbox/docs", "archive": "inbox/archive"}
 
 
 def _subdir(kind: str) -> str:
@@ -224,16 +233,6 @@ def register(table: RouteTable, ctx) -> None:
               exact=("/api/public/assets",))
     table.add("public_asset_preflight", options_public, methods=("OPTIONS",),
               public=True, exact=("/api/public/assets",))
-
-
-def public_kinds() -> dict:
-    """Class summary for ``/api/quick`` and the docs."""
-    return {
-        name: {"suffixes": sorted(kind.suffixes), "limit_bytes": kind.limit,
-               "limit_human": f"{kind.limit // (1024 ** 3)} GiB",
-               "store": _subdir(name) or "."}
-        for name, kind in KINDS.items()
-    }
 
 
 __all__ = ["PUBLIC_PATHS", "STREAM_PATHS", "JSON_PATHS", "CLASS_DIRS", "register",

@@ -11,14 +11,13 @@ shortcut that opens it.
 """
 from __future__ import annotations
 
-import os
 import shutil
-import stat
 import subprocess
 import sys
 from pathlib import Path
 
 from . import detect
+from .apps import make_executable  # noqa: F401  (one implementation, in apps)
 from .steps import Outcome, Step, StepContext
 
 
@@ -56,9 +55,12 @@ def check_elevation(ctx: StepContext, step: Step) -> Step:
     if ctx.assume_yes:
         return step.done("running as administrator; commands through the bridge will "
                          "have the same rights")
+    # A warning, not a stop: `run()` stops only on a fatal FAIL, so the
+    # `fatal=True` this carried changed nothing except the JSON report, which
+    # said "fatal": true for a run that went on to finish.
     return step.skip(
         "running with administrator rights: anything reachable through the bridge "
-        "can change system settings and other users' files", fatal=True)
+        "can change system settings and other users' files")
 
 
 # -- 3. tunnel ---------------------------------------------------------------
@@ -125,7 +127,7 @@ def install_tunnel(ctx: StepContext, step: Step) -> Step:
         return step.fail(f"cloudflared could not be downloaded: {exc}", fatal=False,
                          remedy="The bridge still works locally. Press Download "
                                 "cloudflared in the panel later, or install it by hand.")
-    return step.done(f"cloudflared {report.get('tag', release.tag)} at {report['path']} "
+    return step.done(f"cloudflared {report.get('version', release.tag)} at {report['path']} "
                      f"(SHA-256 verified)")
 
 
@@ -336,14 +338,6 @@ def streaming_stdin() -> bool:
         return sys.stdin is not None and sys.stdin.isatty()
     except (AttributeError, ValueError):
         return False
-
-
-def make_executable(path: Path) -> None:
-    """chmod +x, without pretending to on a platform that does not have it."""
-    if os.name == "nt":
-        return
-    mode = path.stat().st_mode
-    path.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
 def run_command(argv: list[str], *, timeout: int = 600) -> tuple[int, str]:

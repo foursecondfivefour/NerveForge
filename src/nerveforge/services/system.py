@@ -8,7 +8,7 @@ from .. import paths
 from .. import platform_support as host
 from .. import workspace_manager as ws
 from .._version import __version__
-from ..http.routes.public_upload import public_kinds
+from ..core.upload import public_kinds
 from ..tunnel import install
 from ..tunnel.commands import TunnelCommands
 
