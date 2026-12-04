@@ -69,6 +69,19 @@ def record_error_file(data_dir: Path, message: str, ttl: float = 600.0) -> None:
         pass
 
 
+def clear_error_file(data_dir: Path) -> None:
+    """Forget the last failure: a new switch was asked for, or one succeeded.
+
+    The notice used to live out its ten-minute expiry whatever happened next,
+    so the panel showed it under a tunnel that was working, and a retry was
+    reported as failed on its very first poll — with the previous error.
+    """
+    try:
+        (Path(data_dir) / ERROR_NAME).unlink()
+    except OSError:
+        pass
+
+
 def read_error_file(data_dir: Path) -> dict | None:
     target = Path(data_dir) / ERROR_NAME
     try:
@@ -129,6 +142,9 @@ class TunnelCommands:
 
     def request(self, mode: str) -> dict:
         with self._lock:
+            # A new attempt starts clean; see clear_error_file.
+            self._last_error = None
+            clear_error_file(self._dir())
             write_request(self._dir(), mode)
         return {"ok": True, "requested": mode, "applied": False,
                 "message": "переключение выполнит процесс туннеля"}

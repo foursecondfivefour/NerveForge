@@ -258,7 +258,7 @@ class PassphraseRotationTests(unittest.TestCase):
     def test_the_old_value_is_not_kept_in_the_store_after_a_change(self):
         body = self.controller.split("async function changePhrase", 1)[1].split("async function", 1)[0]
         self.assertIn("store.update", body)
-        self.assertIn("phrase: next", body)
+        self.assertRegex(body, r"phrase: (String\()?next")
 
 
 class TunnelAndPhraseUsabilityTests(unittest.TestCase):

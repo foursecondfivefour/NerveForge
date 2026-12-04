@@ -27,8 +27,13 @@ export function el(tag, spec = {}) {
   if (spec.attrs) {
     for (const [name, value] of Object.entries(spec.attrs)) {
       if (value === undefined || value === null || value === false) continue;
-      if (name in node && typeof node[name] !== 'object') {
-        node[name] = value === true ? true : value;
+      if (name in node && typeof node[name] === 'boolean') {
+        // A boolean property takes the attribute's meaning, not the string's
+        // truthiness: `hidden: ''` set `node.hidden = ''` (false, so visible)
+        // and `spellcheck: 'false'` set `node.spellcheck = 'false'` (true).
+        node[name] = value === true || value === '' || value === name || value === 'true';
+      } else if (name in node && typeof node[name] !== 'object') {
+        node[name] = value;
       } else {
         node.setAttribute(name, value === true ? '' : String(value));
       }
@@ -117,4 +122,16 @@ export function bytes(value) {
   let unit = -1;
   do { scaled /= 1024; unit += 1; } while (scaled >= 1024 && unit < units.length - 1);
   return `${scaled >= 10 ? scaled.toFixed(0) : scaled.toFixed(1)} ${units[unit]}`;
+}
+
+/**
+ * A link target that is safe to put in `href`: an absolute http(s) URL, or ''.
+ *
+ * Links in the MCP and skill lists come from public registries and GitHub,
+ * which anyone can publish to; `javascript:` or `data:` must not become a
+ * clickable link even though the CSP would also stop the script.
+ */
+export function safeUrl(value) {
+  const text = String(value || '').trim();
+  return /^https?:\/\/[^\s]+$/i.test(text) ? text : '';
 }

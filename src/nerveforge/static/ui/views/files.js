@@ -24,6 +24,10 @@ export function createFiles({ store, i18n, controller, toast }) {
   let sandboxInput;
   let sandboxOut;
   let sandboxRun;
+  /* A run in flight. paintControls runs on every poll and used to set
+   * `sandboxRun.disabled = locked`, re-enabling the button a second after the
+   * click, so Enter or a second click sent the same command twice. */
+  let sandboxBusy = false;
   let loadedFor = null;   // the cwd the list was last fetched for, per unlock
   let lastCwd = null;
 
@@ -115,6 +119,7 @@ export function createFiles({ store, i18n, controller, toast }) {
     for (const node of [search, upBtn, refreshBtn, pathInput, openBtn, sandboxInput, sandboxRun]) {
       node.disabled = locked;
     }
+    if (sandboxBusy) sandboxRun.disabled = true;
     upBtn.disabled = locked || !state.cwd || state.cwd === '.';
     // The switch mirrors the server: arming full access unlocks the workspace
     // too, and the toggle used to stay off while the list was already usable.
@@ -240,7 +245,8 @@ export function createFiles({ store, i18n, controller, toast }) {
 
     async function runInSandbox() {
       const command = sandboxInput.value.trim();
-      if (!command || sandboxRun.disabled) return;
+      if (!command || sandboxBusy || sandboxRun.disabled) return;
+      sandboxBusy = true;
       sandboxRun.disabled = true;
       setAttr(sandboxOut, 'data-error', null);
       setText(sandboxOut, t('files.sandboxSent'));
@@ -252,6 +258,7 @@ export function createFiles({ store, i18n, controller, toast }) {
         setAttr(sandboxOut, 'data-error', 'true');
         setText(sandboxOut, error.message);
       } finally {
+        sandboxBusy = false;
         sandboxRun.disabled = !unlocked();
       }
     }

@@ -300,6 +300,33 @@ test in `tests/test_review_*.py`.
   Android tarball; it now requires the platform words and the full extension to
   agree and ignores only the version.
 
+- **Web panel review — backend.** The panel page carried `connect-src 'self'`,
+  and a browser enforces the *page's* policy, so every call to the loopback
+  admin listener (token bootstrap, passphrase, YOLO, full-access window) was
+  refused before it was sent; a page served to a loopback client now lists
+  `http://127.0.0.1:8767` and `http://localhost:8767`, a page served through a
+  tunnel keeps the strict policy. A failed tunnel switch left its notice for ten
+  minutes, so it showed under a working tunnel and a retry failed on its first
+  poll with the old message; a new request and a successful switch now clear
+  it. With `--keep-funnel` a request to stop was dropped silently and the panel
+  waited out its timeout; the refusal is now reported. In the MCP catalog a
+  non-numeric star count broke the whole search and a `javascript:` repository
+  became a link; both are now neutralised.
+
+- **Web panel review — frontend.** "Forget token" dropped the token before
+  disarming, so full access and YOLO stayed on; they are now turned off first.
+  `unlocked` stuck after the window expired; it now follows the server (armed
+  or YOLO). A save left the editor's reference copy at the old text. Boolean
+  attributes went through `el()` as strings (`spellcheck: 'false'` turned it
+  on). The passphrase was compared stricter than the server does, a saved token
+  skipped the bootstrap so a rotated token or the phrase never arrived, and a
+  `localStorage` that throws stopped the boot. Each poll repainted every view
+  even when nothing changed. Registry links go through `safeUrl`, the console
+  keeps at most 2000 output blocks, deleting a downloaded skill asks first, the
+  sandbox run button can no longer be re-enabled mid-run by a poll, and the
+  store declares every key the views read. Logic tests run the real modules in
+  node (`tests/panel_harness.mjs`).
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

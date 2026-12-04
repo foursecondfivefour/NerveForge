@@ -13,6 +13,21 @@ const REQUESTS_MS = 5000;
 const FULL_ACCESS_POLL_MS = 700;
 const WORKSPACE_POLL_MS = 900;
 
+/* Storage can throw (a browser with site data blocked, Safari's private
+ * mode): a SecurityError here used to reject startSession and stop the boot
+ * before the first refresh. The token simply is not remembered then. */
+function remember(key, value) {
+  try {
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch (_) { /* storage unavailable */ }
+}
+
+/* The server compares the passphrase trimmed and case-insensitively; the
+ * panel's own check compared it exactly and refused "  Phrase " the server
+ * would have taken. */
+const samePhrase = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
 export function createController({ store, api, i18n, toast }) {
   let timers = [];
 
@@ -28,6 +43,10 @@ export function createController({ store, api, i18n, toast }) {
     store.update({ connected, connectionError, connectionStatus });
   }
 
+  /* The workspace is open while the server says so: Project YOLO is on, or
+   * full access is armed. `unlocked` used to be sticky — once true it stayed
+   * true after full access expired, and the Files screen offered a list the
+   * server then refused — and YOLO switched on before a reload read as off. */
   function applyFullAccess(fullAccess) {
     const armed = Boolean(fullAccess && fullAccess.armed);
     store.update({
@@ -36,8 +55,13 @@ export function createController({ store, api, i18n, toast }) {
       // before this it read a `fullAccess` key nothing ever wrote.
       fullAccess: fullAccess || null,
       secondsRemaining: Number((fullAccess && fullAccess.seconds_remaining) || 0),
-      unlocked: armed || state().unlocked,
+      unlocked: armed || Boolean(state().yoloEnabled),
     });
+  }
+
+  function applyYolo(enabled) {
+    const yoloEnabled = Boolean(enabled);
+    store.update({ yoloEnabled, unlocked: yoloEnabled || Boolean(state().armed) });
   }
 
   function applyPlatform(platform) {
@@ -67,6 +91,7 @@ export function createController({ store, api, i18n, toast }) {
       (item) => item.status === 'pending' || item.status === 'executing',
     );
     store.update({ pending });
+    if (typeof data.yolo_enabled === 'boolean') applyYolo(data.yolo_enabled);
     return pending;
   }
 
@@ -115,33 +140,38 @@ export function createController({ store, api, i18n, toast }) {
   }
 
   /* ------------------------------------------------------------- session */
+  /* The loopback listener is asked on every boot, not only when no token is
+   * saved. It is the only source of the passphrase outside the terminal, so
+   * with a remembered token the phrase row stayed empty and the rotation form
+   * hidden from the second visit on; and it is the authority on the token, so
+   * a token rotated on the server is replaced instead of failing with 401
+   * until someone pastes the new one. Away from loopback every attempt fails
+   * and the saved token is used as before. */
   async function startSession() {
     let token = state().token;
-    if (!token) {
-      const minted = await api.bootstrapSession();
-      if (minted.token) {
-        token = minted.token;
-        localStorage.setItem('nerveForgeToken', token);
-        store.update({ token });
-      }
-      // The passphrase is not cached and not in /api/quick: it is read from the
-      // loopback listener on every boot, which is the only place it exists
-      // outside the terminal banner.
-      if (minted.phrase) store.update({ phrase: minted.phrase });
+    const minted = await api.bootstrapSession();
+    if (minted.token && minted.token !== token) {
+      token = minted.token;
+      remember('nerveForgeToken', token);
+      store.update({ token });
     }
+    if (minted.phrase) store.update({ phrase: minted.phrase });
     return token;
   }
 
   function setToken(token) {
-    localStorage.setItem('nerveForgeToken', token);
+    remember('nerveForgeToken', token);
     store.update({ token });
   }
 
+  /* Switching things off needs the token, so it happens before the token is
+   * dropped. In the old order both calls went out without it, were refused
+   * with 401, and "forget" left full access armed and the workspace open. */
   async function forgetSession() {
-    store.update({ token: '' });
-    localStorage.removeItem('nerveForgeToken');
     try { await api.request('/api/full-access/stop', { method: 'POST', body: {} }); } catch (_) { /* already off */ }
-    try { await api.admin('/yolo/config', { method: 'POST', body: { enabled: false } }); } catch (_) { /* old server */ }
+    try { await api.admin('/yolo/config', { method: 'POST', body: { enabled: false } }); } catch (_) { /* not reachable */ }
+    store.update({ token: '', phrase: '', armed: false, yoloEnabled: false, unlocked: false });
+    remember('nerveForgeToken', '');
     toast(t('settings.forgot'));
     await refreshAll();
   }
@@ -173,7 +203,7 @@ export function createController({ store, api, i18n, toast }) {
       throw new Error(t('access.badMinutes'));
     }
     const expected = state().phrase;
-    if (expected && phrase !== expected) throw new Error(t('access.badPhrase'));
+    if (expected && !samePhrase(phrase, expected)) throw new Error(t('access.badPhrase'));
     const result = await postFullAccess('/api/full-access/config', {
       armed: true, duration_seconds: minutes * 60, confirmation: phrase,
     });
@@ -188,15 +218,17 @@ export function createController({ store, api, i18n, toast }) {
     const result = await api.request('/api/full-access/passphrase', {
       method: 'POST', body: { current, new: next },
     });
-    // The old value is dead; the panel must not keep showing it.
-    store.update({ phrase: next, armed: false, unlocked: false, secondsRemaining: 0 });
+    // The old value is dead; the panel must not keep showing it. The server
+    // stores the new one trimmed, so the panel does too.
+    store.update({ phrase: String(next).trim(), armed: false, secondsRemaining: 0,
+      unlocked: Boolean(state().yoloEnabled) });
     return result;
   }
 
   async function disarmFullAccess() {
     const result = await api.request('/api/full-access/stop', { method: 'POST', body: {} });
     applyFullAccess(result);
-    store.update({ jobRunning: false, unlocked: false });
+    store.update({ jobRunning: false });
     return result;
   }
 
@@ -288,7 +320,10 @@ export function createController({ store, api, i18n, toast }) {
 
   async function openSkill(id) {
     const skill = await api.request(`/api/skills/${encodeURIComponent(id)}`);
-    store.update({ openSkill: id, skillsBody: skill });
+    // The body is kept with its id: the list rows are replaced by every
+    // reload of /api/skills (each visit, each tool download), and the open
+    // document used to fall back to its one-line summary when they were.
+    store.update({ openSkill: id, skillsBody: { ...skill, id } });
     const rows = (state().skills || []).map((row) => (row.id === id ? { ...row, body: skill.body } : row));
     store.update({ skills: rows });
     return skill;
@@ -425,13 +460,9 @@ export function createController({ store, api, i18n, toast }) {
   }
 
   /* -------------------------------------------------------------- files */
-  function setUnlocked(unlocked) {
-    store.update({ unlocked });
-  }
-
   async function toggleSandbox(enabled) {
     const result = await api.admin('/yolo/config', { method: 'POST', body: { enabled } });
-    store.update({ unlocked: Boolean(result.enabled) });
+    applyYolo(result.enabled);
     return Boolean(result.enabled);
   }
 
@@ -464,6 +495,10 @@ export function createController({ store, api, i18n, toast }) {
     });
     const backup = data.result && data.result.backup;
     store.update({
+      // What is on disk now. Without it the editor compared its text with the
+      // content read before the edit, found them different once the dirty flag
+      // cleared, and put the old text back on screen; the next save wrote it.
+      fileContent: content,
       fileDirty: false,
       fileStatus: backup ? t('files.backup', { path: backup }) : t('files.saved'),
     });
@@ -475,7 +510,7 @@ export function createController({ store, api, i18n, toast }) {
       method: 'POST', body: { command, timeout_seconds: 120 },
     });
     for (;;) {
-      const status = await api.request('/api/workspace/jobs/' + job.id);
+      const status = await api.request('/api/workspace/jobs/' + encodeURIComponent(job.id));
       if (!['queued', 'running'].includes(status.status)) return status;
       await new Promise((resolve) => setTimeout(resolve, WORKSPACE_POLL_MS));
     }
@@ -498,7 +533,7 @@ export function createController({ store, api, i18n, toast }) {
     loadMcp, mcpConnect, mcpCatalogue, mcpCatalogueAdd, mcpDisconnect, loadMcpTools, mcpCall,
     mcpHealth, mcpUpdate, mcpRollback, mcpDelete,
     skillSources, skillInstall, loadDownloaded, skillRemove, skillCheck, skillUpdate,
-    setUnlocked, toggleSandbox, listFiles, readFile, markDirty, writeFile, runSandbox,
+    toggleSandbox, listFiles, readFile, markDirty, writeFile, runSandbox,
     decide,
   };
 }

@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from .._version import __version__
-from ..http.base_handler import BaseJsonHandler
+from ..http.base_handler import BaseJsonHandler, local_ui
 from ..http.router import RouteTable, dispatch
 from ..http.routes import commands as commands_routes
 from ..http.routes import configs as configs_routes
@@ -96,6 +96,24 @@ class LocalBridgeHandler(BaseJsonHandler):
 
     def send_public_json(self, obj, status: int = 200):
         self.send_json(obj, status, extra_headers={"Access-Control-Allow-Origin": "*"})
+
+    @property
+    def connect_sources(self) -> tuple[str, ...]:  # type: ignore[override]
+        """The loopback admin listener, for a panel opened on this machine.
+
+        ``connect-src`` is enforced by the policy of the *page*, and the page is
+        served here. The admin listener adding the panel's origin to its own
+        responses changed nothing: with ``connect-src 'self'`` on index.html the
+        browser refused every call to :8767 before sending it, so the token
+        bootstrap, the passphrase and the workspace switch never worked from a
+        browser. Only a page loaded from loopback gets the extra source; a page
+        opened through a tunnel has no business calling the visitor's loopback.
+        """
+        headers = getattr(self, "headers", None)
+        if headers is None or not local_ui(self):
+            return ()
+        from ..services.system import LOCAL_ADMIN_PORT
+        return (f"http://127.0.0.1:{LOCAL_ADMIN_PORT}", f"http://localhost:{LOCAL_ADMIN_PORT}")
 
     def route_get(self, path: str):
         # Every route that is not marked public needs the token, whatever its

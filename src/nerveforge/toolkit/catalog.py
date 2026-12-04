@@ -129,6 +129,20 @@ def _one_line(text: object, limit: int = 240) -> str:
     return collapsed[: limit - 1].rstrip() + "…"
 
 
+def _count(value: object) -> int:
+    """A star count from the registry; anything that is not a number is 0.
+
+    ``int()`` on a string such as ``"1.2k"`` raised, and one odd entry turned
+    the whole search into an error.
+    """
+    if isinstance(value, bool):
+        return 0
+    try:
+        return max(0, int(value))  # type: ignore[call-overload]
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 def _is_local(url: str) -> bool:
     host = (urllib.parse.urlsplit(url).hostname or "").lower()
     return host in ("127.0.0.1", "localhost", "::1")
@@ -218,6 +232,11 @@ def parse_server(record: object) -> CatalogEntry | None:
     repo = server.get("repository")
     if isinstance(repo, dict):
         repository = _one_line(repo.get("url"), 200)
+        # It becomes an <a href> in the panel. The registry is anyone's to
+        # publish to, so only a web address is a link; `javascript:` or
+        # `data:` is dropped rather than handed to the browser.
+        if not repository.lower().startswith(("https://", "http://")):
+            repository = ""
 
     entry = CatalogEntry(
         name=name,
@@ -226,7 +245,7 @@ def parse_server(record: object) -> CatalogEntry | None:
         version=_one_line(server.get("version"), 40),
         transport="http",
         repository=repository,
-        stars=int(official.get("stars") or 0) if isinstance(official, dict) else 0,
+        stars=_count(official.get("stars")) if isinstance(official, dict) else 0,
         published_at=(_one_line(official.get("publishedAt"), 40)
                       if isinstance(official, dict) else ""),
     )

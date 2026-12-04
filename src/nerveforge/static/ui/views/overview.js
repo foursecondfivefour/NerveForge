@@ -62,7 +62,8 @@ export function createOverview({ store, i18n, controller, toast }) {
     });
 
     /* The passphrase is not a secret to hide from the operator — it is printed
-       in the terminal banner and shipped by /api/quick. It used to appear only
+       in the terminal banner and handed to this panel by the loopback
+       listener (never by /api/quick). It used to appear only
        as the placeholder of a password field, which is invisible, so the panel
        looked as if it had no phrase at all. Show it as text, with a toggle. */
     const phraseValue = el('code', {

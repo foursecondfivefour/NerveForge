@@ -7,7 +7,7 @@
  * tool list appear, and only the tools whose names look like reads are one
  * click — the rest ask first.
  */
-import { el, fill, setText, setAttr, touches } from '../core/dom.js';
+import { el, fill, setText, setAttr, touches, safeUrl } from '../core/dom.js';
 
 const BLOCKER = {
   server: 'mcp.blocker.server',
@@ -147,9 +147,9 @@ export function createMcp({ store, i18n, controller, toast }) {
         });
         actions.push(connect);
       }
-      if (preset.homepage) {
-        actions.push(el('a', { cls: 'link', attrs: { href: preset.homepage, target: '_blank', rel: 'noreferrer' },
-          text: t('mcp.setup') }));
+      if (safeUrl(preset.homepage)) {
+        actions.push(el('a', { cls: 'link', attrs: { href: safeUrl(preset.homepage), target: '_blank',
+          rel: 'noreferrer' }, text: t('mcp.setup') }));
       }
       if (isConfigured) {
         // Two operations that always exist together: take it out, or put back
@@ -411,9 +411,10 @@ export function createMcp({ store, i18n, controller, toast }) {
         });
         actions.push(add);
       }
-      if (row.repository) {
-        actions.push(el('a', { cls: 'link', attrs: { href: row.repository, target: '_blank', rel: 'noreferrer' },
-          text: t('mcp.setup') }));
+      // The registry is anyone's to publish to: only a web address is a link.
+      if (safeUrl(row.repository)) {
+        actions.push(el('a', { cls: 'link', attrs: { href: safeUrl(row.repository), target: '_blank',
+          rel: 'noreferrer' }, text: t('mcp.setup') }));
       }
       if (actions.length) children.push(el('div', { cls: 'actions', children: actions }));
       catalogueRows.appendChild(el('article', { cls: 'card', dataset: { ready: row.startable ? 'true' : 'false' },
