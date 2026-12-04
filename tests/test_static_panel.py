@@ -15,7 +15,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-STATIC = ROOT / "static"
+STATIC = ROOT / "src" / "nerveforge" / "static"
 UI = STATIC / "ui"
 
 
@@ -62,7 +62,7 @@ class PanelStructureTests(unittest.TestCase):
             "/static/ui/layout.css", "/static/ui/views.css",
         ])
         for asset in css:
-            self.assertTrue((ROOT / asset.lstrip("/")).is_file(), asset)
+            self.assertTrue((STATIC / asset[len("/static/"):]).is_file(), asset)
 
     def test_panel_assets_are_local(self):
         external = [a for a in self.parser.assets if a.startswith(("http://", "https://", "//"))]
@@ -137,10 +137,10 @@ class FrontendNoHardcodeTests(unittest.TestCase):
         }
         call_sites = {name: count for name, count in call_sites.items() if count}
         self.assertEqual(
-            list(call_sites), ["static/ui/core/api.js"],
+            list(call_sites), ["src/nerveforge/static/ui/core/api.js"],
             f"unexpected call sites {call_sites}; files={[str(p.relative_to(ROOT)) for p in js_files()]}",
         )
-        self.assertEqual(call_sites["static/ui/core/api.js"], 1)
+        self.assertEqual(call_sites["src/nerveforge/static/ui/core/api.js"], 1)
 
     def test_no_innerhtml_with_interpolated_values(self):
         offenders = []
@@ -161,7 +161,7 @@ class I18nTests(unittest.TestCase):
             raise unittest.SkipTest("node is not installed")
         script = (
             "globalThis.document = { documentElement: {} };\n"
-            "import('./static/ui/core/i18n.js').then(({ createI18n }) => {\n"
+            "import('./src/nerveforge/static/ui/core/i18n.js').then(({ createI18n }) => {\n"
             "  const i18n = createI18n();\n"
             "  console.log(JSON.stringify({ keys: i18n.keys(), ru: i18n.missing('ru'),\n"
             "    en: i18n.missing('en'),\n"

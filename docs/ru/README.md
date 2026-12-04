@@ -1,6 +1,6 @@
 # NerveForge 8.9.0 ⚡ Arena.ai ↔ PC & Android Bridge
 
-![NerveForge — Build boldly. Ship cleverly.](../../assets/nerveforge-lockup.png)
+![NerveForge — Build boldly. Ship cleverly.](../../src/nerveforge/assets/nerveforge-lockup.png)
 
 [English](../../README.md) · **Русский**
 

@@ -46,9 +46,12 @@ CONFIG_DIR = paths.config_dir()
 TOKEN_FILE = CONFIG_DIR / "token"
 DATA_DIR = paths.data_dir()
 SCREEN_DIR = DATA_DIR / "screenshots"
-PROJECT_DIR = Path(__file__).resolve().parents[2]
-ASSET_DIR = PROJECT_DIR / "assets"
-STATIC_DIR = PROJECT_DIR / "static"
+# Served files live inside the package so that `pip install .` produces a
+# working server: before 8.9.0 they sat next to it, and an installed copy served
+# an empty panel from a directory that did not exist.
+PACKAGE_DIR = Path(__file__).resolve().parent
+ASSET_DIR = PACKAGE_DIR / "assets"
+STATIC_DIR = PACKAGE_DIR / "static"
 LOCAL_ADMIN_ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
 
 logger = get_logger("bridge")
