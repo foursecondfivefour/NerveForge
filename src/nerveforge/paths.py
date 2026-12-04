@@ -76,7 +76,9 @@ def write_secret(path: Path, text: str) -> None:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        from .core.atomic import replace
+
+        replace(tmp, path)
     finally:
         try:
             os.unlink(tmp)

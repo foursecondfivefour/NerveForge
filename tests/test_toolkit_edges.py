@@ -399,7 +399,8 @@ class InstallerExtraTests(unittest.TestCase):
         return mock.patch.object(tunnel_install.urllib.request, "urlopen",
                                  return_value=Response(blob))
 
-    def test_a_tarball_asset(self):
+    @mock.patch.object(tools, "_host_system", return_value="linux")  # jadx's launcher differs on Windows
+    def test_a_tarball_asset(self, _host):
         buffer = io.BytesIO()
         with tarfile.open(fileobj=buffer, mode="w:gz") as bundle:
             body = b"#!sh"

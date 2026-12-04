@@ -282,6 +282,14 @@ test in `tests/test_review_*.py`.
   in Settings). The loopback bind stays: the `Origin` check stops browsers, not
   other containers on the network.
 
+- **Review follow-up — Windows.** Concurrent writers of the token or the
+  config-monitor state could crash on Windows: `MoveFileEx` answers "access
+  denied" while another writer is replacing the same file, where POSIX `rename`
+  simply wins. `core.atomic.replace` retries that short window on Windows only,
+  and secret, atomic and workspace writes use it. Three older tests assumed
+  POSIX (`SO_REUSEADDR` on the bridge socket, jadx's single-file launcher) and
+  are now platform-aware.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.

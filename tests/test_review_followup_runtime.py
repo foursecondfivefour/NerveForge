@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from nerveforge import admin_helper, paths, uzhas_manager  # noqa: E402
 from nerveforge import config_manager as cm  # noqa: E402
 from nerveforge.config.monitor import ConfigMonitor  # noqa: E402
-from nerveforge.core import netserver  # noqa: E402
+from nerveforge.core import atomic, netserver  # noqa: E402
 from nerveforge.service import state as state_module  # noqa: E402
 from nerveforge.tunnel import commands  # noqa: E402
 
@@ -160,6 +160,26 @@ class AtomicStateFileTests(unittest.TestCase):
         self.assertEqual(self.leftovers(), [])
         if os.name != "nt":
             self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o600)
+
+    def test_a_windows_replace_retries_a_busy_target(self):
+        """MoveFileEx says "access denied" while another writer replaces it."""
+        fake_os = SimpleNamespace(name="nt", replace=mock.Mock(
+            side_effect=[PermissionError(13, "denied"), PermissionError(13, "denied"), None]))
+        with mock.patch.object(atomic, "os", fake_os), mock.patch.object(atomic.time, "sleep"):
+            atomic.replace("a", "b")
+        self.assertEqual(fake_os.replace.call_count, 3)
+
+    def test_a_posix_replace_does_not_hide_a_real_denial(self):
+        fake_os = SimpleNamespace(name="posix", replace=mock.Mock(
+            side_effect=PermissionError(13, "denied")))
+        with mock.patch.object(atomic, "os", fake_os), self.assertRaises(PermissionError):
+            atomic.replace("a", "b")
+        self.assertEqual(fake_os.replace.call_count, 1)
+
+    def test_secret_and_workspace_writes_use_the_retrying_replace(self):
+        for name in ("paths.py", "workspace_manager.py"):
+            source = (ROOT / "src" / "nerveforge" / name).read_text(encoding="utf-8")
+            self.assertNotIn("os.replace(", source, name)
 
     def test_the_config_monitor_saves_0600_without_a_fixed_temp(self):
         monitor = ConfigMonitor(scan_fn=dict, state_path=self.root / "config-monitor.json")
