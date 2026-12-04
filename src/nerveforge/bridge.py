@@ -32,7 +32,7 @@ from .core.logging_setup import get_logger
 from .http.app import AppContext, LocalBridgeHandler, build_context
 from .http.app import LocalAdminHandler as _BaseAdminHandler
 from .service.state import ReceiverState
-from .services.full_access import FULL_ACCESS_PHRASE
+from .services.full_access import FULL_ACCESS_PHRASE  # noqa: F401  (re-exported)
 from .services.system import AGENT_DOCS_MARKDOWN, get_agent_prompt  # noqa: F401  (re-exported)
 
 configure_console()
@@ -40,6 +40,7 @@ configure_console()
 HOST = os.environ.get("NERVEFORGE_BIND", "127.0.0.1")
 PORT = int(os.environ.get("MINT_BRIDGE_PORT", "8766"))
 LOCAL_ADMIN_PORT = 8767  # mirrored in services.system.LOCAL_ADMIN_PORT
+PHRASE_PATH = "/api/full-access/passphrase"
 VERBOSE_HTTP = os.environ.get("NERVEFORGE_VERBOSE_HTTP") == "1"
 
 CONFIG_DIR = paths.config_dir()
@@ -279,7 +280,11 @@ def main() -> None:
           f"30/час. Крупные файлы: media/docs/archive, до 5 GiB, 3/мин и 20/час "
           f"(см. GET /api/quick).", flush=True)
     print("Оболочки: " + (", ".join(f"{s['id']}" for s in host.available_shells()) or "нет"), flush=True)
-    print(f"Полный доступ: кнопка в панели + кодовая фраза {FULL_ACCESS_PHRASE!r}.", flush=True)
+    # Created on first run if absent. Printed here and nowhere else: no public
+    # answer carries it, and the panel reads it over loopback.
+    print(f"Полный доступ: кнопка в панели + кодовая фраза {app.full_access.phrase!r}.",
+          flush=True)
+    print(f"Сменить фразу: в панели (карточка доступа) или POST {PHRASE_PATH}", flush=True)
     print(f"Локальный bootstrap токена и YOLO toggle: loopback порт {LOCAL_ADMIN_PORT} "
           "(не выставляется через туннель)", flush=True)
     print("HTTP-запросы пишутся в /api/requests и отображаются во вкладке «Журнал» панели.", flush=True)

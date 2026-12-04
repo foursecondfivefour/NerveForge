@@ -26,6 +26,10 @@ class ServiceCase(unittest.TestCase):
         self.state.executor = MagicMock()
         self.state.arm_uzhas(True, 600)
         self.service = fa.FullAccessService(self.state)
+        # Since 8.11.0 the phrase is per installation, outside any shared
+        # constant, so a test that wants a known value pins one. The store is
+        # covered separately in tests/test_phrase_store.py.
+        self.service.phrase = "kernel-walnut-harbor99"
 
     def tearDown(self):
         self.state.disarm_uzhas_locked()
@@ -35,10 +39,14 @@ class ArmTests(ServiceCase):
     def test_the_phrase_is_required_when_asked_for(self):
         with self.assertRaises(ValueError) as caught:
             self.service.set_armed(True, confirmation="wrong")
-        self.assertIn(self.service.phrase, str(caught.exception))
+        # The message must not repeat the value: that is how it reached a
+        # response body once. It points at the two places the operator can read.
+        message = str(caught.exception)
+        self.assertNotIn("kernel-walnut-harbor99", message)
+        self.assertIn("terminal", message)
 
     def test_the_phrase_is_case_and_space_insensitive(self):
-        state = self.service.set_armed(True, confirmation="  YESIKNOW ")
+        state = self.service.set_armed(True, confirmation="  KERNEL-WALNUT-HARBOR99 ")
         self.assertTrue(state["armed"])
 
     def test_disarming_needs_no_phrase(self):

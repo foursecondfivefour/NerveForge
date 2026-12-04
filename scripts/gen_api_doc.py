@@ -281,8 +281,49 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
     "mcp_enable": ("Enable an MCP server", "`{\"id\", \"enabled\"}`. Disabling also disconnects and stops it.",
                    "Включить MCP-сервер", "`{\"id\", \"enabled\"}`. Отключение также разрывает сессию и "
                                           "останавливает процесс."),
-    "mcp_delete": ("Remove an MCP server", "Deletes the configured entry and closes any live session.",
-                   "Удалить MCP-сервер", "Удаляет запись и закрывает живую сессию, если она была."),
+    "mcp_delete": ("Remove an MCP server",
+                   "Stops the running process first, then deletes the entry, then keeps the "
+                   "last version in a backup file. `POST /api/mcp/rollback` with the same "
+                   "`id` puts it back, so a delete is one request away from undone. The "
+                   "answer says whether a session was closed and where the copy went.",
+                   "Удалить MCP-сервер",
+                   "Сначала останавливает процесс, затем удаляет запись и сохраняет "
+                   "последнюю версию в файл резервной копии. `POST /api/mcp/rollback` с тем "
+                   "же `id` возвращает её, так что удаление отменяется одним запросом. "
+                   "Ответ сообщает, была ли закрыта сессия и куда легла копия."),
+    "mcp_health": ("Check every MCP server before connecting",
+                   "One row per configured server with `ok`, and for each failure a `code` "
+                   "(`missing_binary`, `missing_runtime`, `command`, `url`, `transport`), "
+                   "what was found and how to fix it. Looks at the config and at `PATH` "
+                   "only — never the network — so the panel can call it on every render.",
+                   "Проверить MCP-серверы до подключения",
+                   "По строке на каждый настроенный сервер с `ok`, а для каждой проблемы — "
+                   "`code` (`missing_binary`, `missing_runtime`, `command`, `url`, "
+                   "`transport`), что именно не так и как это исправить. Смотрит только в "
+                   "конфиг и `PATH`, без сети, поэтому панель может вызывать её при каждой "
+                   "отрисовке."),
+    "mcp_update": ("Update an MCP server in place",
+                   "`{id, ...fields}`. Keeps `created_at` and the catalogue `preset` (an "
+                   "update must not make an old server look new), closes the running "
+                   "session so the next call is answered by the new configuration, and "
+                   "returns `changed` — empty when the entry was already identical. The "
+                   "previous version is saved first; `POST /api/mcp/rollback` undoes it. "
+                   "Updating an unknown id is 404, never a create.",
+                   "Обновить MCP-сервер на месте",
+                   "`{id, ...поля}`. Сохраняет `created_at` и `preset` из каталога "
+                   "(обновление не должно выдавать старый сервер за новый), закрывает "
+                   "живую сессию, чтобы следующий вызов обслуживался новой конфигурацией, "
+                   "и возвращает `changed` — пусто, если запись не изменилась. Прежняя "
+                   "версия сначала сохраняется; `POST /api/mcp/rollback` отменяет "
+                   "обновление. Обновление неизвестного id — 404, а не создание."),
+    "mcp_rollback": ("Undo the last update or delete of a server",
+                     "`{id}`. Restores the entry saved by the last update or delete of that "
+                     "id and closes any session running the newer configuration. 404 when "
+                     "no previous version is stored; extra fields are refused.",
+                     "Отменить последнее обновление или удаление сервера",
+                     "`{id}`. Восстанавливает запись, сохранённую последним обновлением или "
+                     "удалением этого id, и закрывает сессию, работавшую по новой "
+                     "конфигурации. 404, если прежней версии нет; лишние поля отклоняются."),
     "mcp_server_tools": ("This bridge as an MCP server", "The tools NerveForge exposes to other MCP clients: "
                                                          "`list_skills`, `read_skill`, `list_tools`, `docs`, "
                                                          "`workspace_{list,read,write}`, `run_command`, "
@@ -335,6 +376,17 @@ DESCRIPTIONS: dict[str, tuple[str, str, str, str]] = {
                            "Включить/выключить полный доступ", "`armed`, `duration_seconds`, `confirmation` (кодовая фраза)."),
     "full_access_stop": ("Immediate stop", "Kills every full-access process tree.",
                          "Немедленная остановка", "Гасит все деревья процессов полного доступа."),
+    "full_access_passphrase": (
+        "Change the passphrase",
+        "`current` and `new`. The bearer token alone is not enough: rotating the second "
+        "credential is exactly what a leaked token must not authorise by itself. The old "
+        "value stops working at once and full access is disarmed. Answers `ok`, `changed`, "
+        "`length` — never the value.",
+        "Сменить кодовую фразу",
+        "`current` и `new`. Одного bearer-токена недостаточно: ротация второго фактора — "
+        "ровно то, что утёкший токен не должен разрешать сам. Старое значение перестаёт "
+        "работать сразу, полный доступ выключается. Ответ: `ok`, `changed`, `length` — "
+        "никогда само значение."),
     "full_access_run": ("Full-access command", "`command`, `timeout_seconds`, `sudo`, `shell`, `cwd`; answers `202`.",
                         "Команда полного доступа", "`command`, `timeout_seconds`, `sudo`, `shell`, `cwd`; отвечает `202`."),
     "full_access_job": ("Full-access job status", "`GET /api/full-access/jobs/<id>` (alias `/api/uzhas/jobs/<id>`).",
@@ -391,6 +443,7 @@ SECTIONS = (
     ("MCP client", "MCP-клиент", ("mcp_status", "mcp_presets", "mcp_docs", "mcp_docs_call",
                                  "mcp_connect", "mcp_disconnect", "mcp_tools", "mcp_call",
                                  "mcp_config_get", "mcp_config_set", "mcp_enable", "mcp_delete",
+                                 "mcp_health", "mcp_update", "mcp_rollback",
                                  "mcp_catalogue", "mcp_catalogue_add")),
     ("MCP server", "MCP-сервер", ("mcp_server_tools", "mcp_server_call")),
     ("Configurations and system actions", "Конфигурации и системные действия",
@@ -398,7 +451,8 @@ SECTIONS = (
     ("Approval queue", "Очередь подтверждений",
      ("commands_queue", "plans_queue", "command_approve", "command_reject", "command_get")),
     ("Full access (UZHAS)", "Полный доступ (У.Ж.А.С.)",
-     ("full_access_state", "full_access_config", "full_access_run", "full_access_job", "full_access_stop")),
+     ("full_access_state", "full_access_config", "full_access_passphrase",
+      "full_access_run", "full_access_job", "full_access_stop")),
     ("Workspace and sandbox", "Workspace и песочница",
      ("workspace", "workspace_job", "yolo_run")),
     ("Public upload", "Публичная загрузка",

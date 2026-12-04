@@ -34,6 +34,12 @@ export function createMcp({ store, i18n, controller, toast }) {
   const presets = () => store.get().mcpPresets || [];
   const sessions = () => (store.get().mcp || {}).connected || [];
 
+  /* The health report, keyed by id. It is what turns "this server will not
+   * start" into "npx is not installed" before anything is spawned, and it is
+   * fetched on mount rather than on every paint because it stats the disk. */
+  const healthRows = () => ((store.get().mcpHealth || {}).servers || []);
+  const healthFor = (id) => healthRows().find((row) => row.id === id) || null;
+
   function blockerText(blocker) {
     const [kind, value] = String(blocker || '').split(':');
     return BLOCKER[kind] ? t(BLOCKER[kind], { name: value || '' }) : blocker;
@@ -55,6 +61,15 @@ export function createMcp({ store, i18n, controller, toast }) {
       ];
       if (reasons.length) {
         children.push(el('p', { cls: 'meta', text: reasons.map(blockerText).join(' · ') }));
+      }
+      const health = healthFor(preset.id);
+      if (health && !health.ok) {
+        // The fix, not the code: a code is for the log, a sentence is for the
+        // person who has to install Node before this page is any use.
+        for (const problem of health.problems || []) {
+          children.push(el('p', { cls: 'meta', dataset: { problem: problem.code },
+            text: problem.fix }));
+        }
       }
       const actions = [];
       if (isConnected) {
@@ -91,6 +106,30 @@ export function createMcp({ store, i18n, controller, toast }) {
       if (preset.homepage) {
         actions.push(el('a', { cls: 'link', attrs: { href: preset.homepage, target: '_blank', rel: 'noreferrer' },
           text: t('mcp.setup') }));
+      }
+      if (preset.configured) {
+        // Two operations that always exist together: take it out, or put back
+        // whatever was there before the last change. Removal keeps a copy, so
+        // the undo is offered next to it rather than in a different screen.
+        const remove = el('button', {
+          cls: 'btn', attrs: { type: 'button' }, dataset: { size: 'sm', variant: 'ghost' },
+          text: t('mcp.remove'),
+        });
+        remove.addEventListener('click', async () => {
+          if (!window.confirm(t('mcp.removeConfirm', { title: preset.title }))) return;
+          remove.disabled = true;
+          try {
+            const answer = await controller.mcpDelete(preset.id);
+            await controller.loadMcp();
+            await refreshHealth();
+            toast(answer.backup ? t('mcp.removedWithBackup') : t('mcp.removed'));
+          } catch (error) {
+            toast(error.message, 'error');
+          } finally {
+            remove.disabled = false;
+          }
+        });
+        actions.push(remove);
       }
       children.push(el('div', { cls: 'actions', children: actions }));
       presetList.appendChild(el('article', { cls: 'card preset', dataset: { ready: preset.ready ? 'true' : 'false' },
@@ -283,6 +322,17 @@ export function createMcp({ store, i18n, controller, toast }) {
     }
   }
 
+  async function refreshHealth() {
+    try {
+      return await controller.mcpHealth();
+    } catch {
+      // A health check that fails is not news: the list still renders, and the
+      // connect buttons still try. Saying so here would be a banner about a
+      // diagnostic.
+      return null;
+    }
+  }
+
   function paintAll() {
     paintPresets();
     paintCatalogue();
@@ -328,6 +378,9 @@ export function createMcp({ store, i18n, controller, toast }) {
     section.appendChild(catalogueBox);
 
     paintAll();
+    // `paints` re-runs on every store change, which includes the health answer
+    // itself; asking again from inside it would loop. One request per mount.
+    refreshHealth();
     return { paints: [paintAll] };
   }
 

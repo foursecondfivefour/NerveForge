@@ -306,9 +306,10 @@ class FullAccessRouteTests(unittest.TestCase):
         table = MagicMock()
         fa.register(table, MagicMock())
         names = [call.args[0] for call in table.add.call_args_list]
-        self.assertEqual(len(names), 5)
-        self.assertIn("full_access_state", names)
-        self.assertIn("full_access_job", names)
+        self.assertEqual(sorted(names), sorted([
+            "full_access_state", "full_access_config", "full_access_stop",
+            "full_access_run", "full_access_job", "full_access_passphrase",
+        ]))
 
 
     class Handler:

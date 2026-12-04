@@ -11,7 +11,6 @@ from .._version import __version__
 from ..http.routes.public_upload import public_kinds
 from ..tunnel import install
 from ..tunnel.commands import TunnelCommands
-from .full_access import FULL_ACCESS_PHRASE
 
 AGENT_DOCS_MARKDOWN = """# NerveForge AI Agent Gateway
 
@@ -160,7 +159,9 @@ class SystemService:
         self.state = state
         self.monitor = config_monitor
         self.data_dir = Path(data_dir or paths.data_dir())
-        self.full_access_phrase = FULL_ACCESS_PHRASE
+        # The phrase is per installation and lives in services/phrase.py. This
+        # service never caches it: a cached copy is how the value drifted into a
+        # public answer once already.
         self.tunnel_commands = tunnel_commands or TunnelCommands(self.data_dir)
 
     def docs(self) -> str:

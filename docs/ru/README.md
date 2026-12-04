@@ -1,4 +1,4 @@
-# NerveForge 8.10.0 ⚡ Arena.ai ↔ PC & Android Bridge
+# NerveForge 8.12.0 ⚡ Arena.ai ↔ PC & Android Bridge
 
 ![NerveForge — Build boldly. Ship cleverly.](../../src/nerveforge/assets/nerveforge-lockup.png)
 
@@ -155,6 +155,14 @@ python3 -m nerveforge.toolkit --install jadx    # скачать, провери
 отклоняется с `409`, пока панель не спросит вас и не перешлёт запрос с
 `allow_mutating`.
 
+Обновление и удаление — обычные операции, а не двери в одну сторону. `POST /api/mcp/update`
+сохраняет `created_at` и пресет из каталога, а прежнюю версию складывает в копию;
+`POST /api/mcp/rollback` возвращает её. Удаление сначала останавливает процесс и оставляет
+копию (`<id>.prev.json`), а удаление последнего сервера удаляет `servers.json` — деинсталляция
+оставляет установку такой, какой она была. `GET /api/mcp/health` объясняет, почему строка не
+запустится (`missing_runtime`, `missing_binary`, `command`, `url`), ещё до запуска процесса, и
+не обращается к сети.
+
 Как сервер, тот же код отдаёт этот мост чужому агенту:
 
 ```bash
@@ -192,6 +200,9 @@ python3 -m nerveforge.toolkit --serve --allow-write # плюс workspace_write �
    * Кодовая фраза уже показана в карточке: панель получает её по loopback из
      `127.0.0.1:8767/bootstrap` — оттуда же, откуда и токен; она же печатается в баннере терминала.
      Введите её в поле.
+   * Фраза генерируется для каждой установки при первом запуске. Заменить её можно кнопкой
+     **«Сменить фразу»** в той же карточке — она спрашивает текущее значение, потому что один
+     bearer-токен не должен уметь менять второй фактор.
    * Выберите желаемую длительность (от 1 минуты до 24 часов; по умолчанию 24 часа, idle-таймаут 10 минут).
    * Нажмите кнопку **ВКЛЮЧИТЬ**.
 3. Статус сменится на **АКТИВЕН** (зелёный индикатор).
@@ -277,8 +288,11 @@ python3 -m nerveforge.toolkit --serve --allow-write # плюс workspace_write �
 | `GET /api/mcp/docs`, `POST /api/mcp/docs/call` | `Bearer <token>` | Актуальная документация библиотек из Context7, включена по умолчанию |
 | `POST /api/mcp/connect`, `/call`, `/disconnect` | `Bearer <token>` | Работа с MCP-сервером; изменения требуют `allow_mutating` |
 | `GET /api/mcp/server/tools` | `Bearer <token>` | Этот мост как MCP-сервер: девять инструментов, запись и запуск помечены |
+| `GET /api/mcp/health` | bearer | Каждый пресет и запись: работает — или код и рецепт |
+| `POST /api/mcp/update`, `/rollback` | bearer | Изменить запись на месте или вернуть версию до последней правки |
+| `DELETE /api/mcp/delete?id=` | bearer | Остановить процесс, удалить запись, оставить `<id>.prev.json` |
 
-Справочник покрывает все 66 маршрутов; [docs/API.md](../../docs/API.md) генерируется из таблицы, поэтому разойтись с кодом не может.
+Справочник покрывает все 77 маршрутов; [docs/API.md](../../docs/API.md) генерируется из таблицы, поэтому разойтись с кодом не может.
 
 Полный allowlist: `GET /api/quick` → `capabilities.public_upload.extensions`; свои расширения — `NERVEFORGE_PUBLIC_UPLOAD_EXTRA`. Подробнее: [docs/PUBLIC_UPLOAD.md](../../docs/PUBLIC_UPLOAD.md).
 
@@ -286,10 +300,10 @@ python3 -m nerveforge.toolkit --serve --allow-write # плюс workspace_write �
 
 ## 🧪 Тестирование и качество кода
 
-Репозиторий покрыт полным набором из **1946 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
+Репозиторий покрыт полным набором из **2023 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
 
 ```bash
-# Запуск 1946 unit-тестов
+# Запуск 2023 unit-тестов
 python3 -m unittest discover -s tests -v
 
 # Проверка байткода Python
@@ -361,7 +375,7 @@ nerveforge/
 │   └── assets/                   # Брендовые файлы, внутри пакета
 ├── docker/                       # Dockerfile, compose-стек (см. docs/DEPLOY.md)
 ├── ansible/                      # Роль, плейбук и пример инвентаря
-├── tests/                        # Набор unit-тестов (1946 тестов)
+├── tests/                        # Набор unit-тестов (2023 тестов)
 ├── pyproject.toml                # Стандарт сборки PEP 517/518
 ├── nerveforge                    # ./nerveforge — запуск или `install` по шагам
 ├── run.py                        # Синоним ./nerveforge (старые ярлыки работают)

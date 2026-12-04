@@ -1,4 +1,4 @@
-# Security policy — NerveForge 8.10.0
+# Security policy — NerveForge 8.12.0
 
 **English** · [Русский](docs/ru/SECURITY.md)
 
@@ -30,6 +30,15 @@ The phrase is deliberately **not** in any public answer. `GET /api/agent-prompt`
 to whoever knew the URL, which made the second step of a two-step switch pointless; since 8.9.0 it
 tells the agent to ask the operator instead. The panel receives it from the loopback listener
 `127.0.0.1:8767/bootstrap`, together with the token, after the same Origin check.
+
+Since 8.11.0 the phrase belongs to the **installation**, not to the build: it is generated on first
+run (or set by the operator), stored in `<config>/phrase` at 0600 next to the token, and replaced
+through `POST /api/full-access/passphrase`. That route needs the bearer token **and** the current
+value, because a leaked token must not be able to rotate the second credential by itself; a
+successful change disarms full access. The old shipped default (`yesiknow`) is accepted for one
+upgrade window so nobody is locked out, and refused as a new value forever — re-adopting it would
+recreate the problem 8.9.0 fixed. A rotation is written through a temporary file, so a crash
+mid-write leaves the previous value readable instead of locking the operator out.
 
 Once armed:
 

@@ -121,6 +121,13 @@ class BaseJsonHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         self._dispatch(self.route_post)
 
+    def do_DELETE(self):
+        # DELETE had no entry point at all: `mcp_delete` was registered in the
+        # table and documented in the API, and every attempt to reach it was
+        # answered by `BaseHTTPRequestHandler`'s HTML 501. A missing `do_*` is
+        # silent — the route looks present in every listing.
+        self._dispatch(self.route_delete)
+
     def do_OPTIONS(self):
         self._dispatch(self.route_options)
 
@@ -129,6 +136,10 @@ class BaseJsonHandler(BaseHTTPRequestHandler):
 
     def route_post(self, path: str):
         raise NotImplementedError
+
+    def route_delete(self, path: str):
+        """A server that has no DELETE routes says so as JSON, not as HTML."""
+        return self.send_json({"error": "not found"}, 404)
 
     def route_options(self, path: str):
         return self.send_json({"error": "not found"}, 404)

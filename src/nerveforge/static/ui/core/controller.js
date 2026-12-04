@@ -174,6 +174,18 @@ export function createController({ store, api, i18n, toast }) {
     return result;
   }
 
+  /* Rotation asks the server to prove nothing on our side: the current value
+   * goes up, the server compares it in constant time, and a mismatch is a 400.
+   * Checking here as well would be a second opinion nothing asked for. */
+  async function changePhrase(current, next) {
+    const result = await api.request('/api/full-access/passphrase', {
+      method: 'POST', body: { current, new: next },
+    });
+    // The old value is dead; the panel must not keep showing it.
+    store.update({ phrase: next, armed: false, unlocked: false, secondsRemaining: 0 });
+    return result;
+  }
+
   async function disarmFullAccess() {
     const result = await api.request('/api/full-access/stop', { method: 'POST', body: {} });
     applyFullAccess(result);
@@ -307,6 +319,30 @@ export function createController({ store, api, i18n, toast }) {
   async function mcpConnect(id, force = false) {
     const session = await api.request('/api/mcp/connect', { method: 'POST', body: { id, force } });
     return session;
+  }
+
+  async function mcpHealth() {
+    const answer = await api.request('/api/mcp/health');
+    store.update({ mcpHealth: answer });
+    return answer;
+  }
+
+  async function mcpUpdate(id, fields) {
+    const answer = await api.request('/api/mcp/update', { method: 'POST', body: { ...fields, id } });
+    await loadMcp();
+    return answer;
+  }
+
+  async function mcpRollback(id) {
+    const answer = await api.request('/api/mcp/rollback', { method: 'POST', body: { id } });
+    await loadMcp();
+    return answer;
+  }
+
+  async function mcpDelete(id) {
+    const answer = await api.request(`/api/mcp/delete?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    await loadMcp();
+    return answer;
   }
 
   async function mcpCatalogue(query) {
@@ -448,11 +484,12 @@ export function createController({ store, api, i18n, toast }) {
     refreshQuick, refreshQueue, refreshEvents, refreshRequests, refreshAll,
     startPolling, stopPolling,
     startSession, setToken, forgetSession,
-    armFullAccess, disarmFullAccess,
+    armFullAccess, disarmFullAccess, changePhrase,
     runCommand, stopEverything,
     switchTunnel, installCloudflared,
     loadSkills, openSkill, loadTools, installTool,
     loadMcp, mcpConnect, mcpCatalogue, mcpCatalogueAdd, mcpDisconnect, loadMcpTools, mcpCall,
+    mcpHealth, mcpUpdate, mcpRollback, mcpDelete,
     skillSources, skillInstall, loadDownloaded, skillRemove, skillCheck, skillUpdate,
     setUnlocked, toggleSandbox, listFiles, readFile, markDirty, writeFile, runSandbox,
     decide,

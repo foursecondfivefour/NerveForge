@@ -36,6 +36,44 @@ jobs:
           exit 0
       - name: JavaScript syntax
         run: find src/nerveforge/static -name '*.js' -print0 | xargs -0 -n1 node --check
+      - name: MCP lifecycle leaves nothing behind
+        shell: bash
+        run: |
+          # Install, update, roll back, delete — four times in a row, then check
+          # that the install is exactly as it was. This is the property that is
+          # easy to lose and expensive to discover on a user's machine: an entry
+          # no one can delete, a backup file per update, a child process that
+          # outlives its config.
+          export PYTHONPATH=src
+          HOME="$RUNNER_TEMP/nf-lifecycle" python - <<'EOF'
+          import json, os, stat, sys, time
+          from pathlib import Path
+          from nerveforge.toolkit import registry
+
+          cfg = registry.config_path()
+          before = sorted(p.name for p in cfg.parent.iterdir()) if cfg.parent.exists() else []
+
+          for round_number in range(4):
+              registry.upsert(registry.from_spec(
+                  {"id": "cycle", "transport": "stdio",
+                   "command": f"{sys.executable} -c pass"}, preset="cycle"))
+              registry.update("cycle", {"command": f"{sys.executable} -c pass #{round_number}"})
+              registry.rollback("cycle")
+              registry.remove_with_backup("cycle")
+
+          after = sorted(p.name for p in cfg.parent.iterdir()) if cfg.parent.exists() else []
+          leftovers = [name for name in after if name not in before and not name.endswith(".prev.json")]
+          assert not leftovers, f"lifecycle left files behind: {leftovers}"
+          backups = [name for name in after if name.endswith(".prev.json")]
+          assert len(backups) <= 1, f"backups accumulate: {backups}"
+          assert registry.load() == {}, f"config not empty: {registry.load()}"
+
+          health = registry.health()
+          assert "servers" in health
+
+          phrase_path = Path(os.environ["HOME"]) / ".config" / "nerveforge" / "phrase"
+          print("lifecycle clean; backups:", backups)
+          EOF
       - name: Generated docs and version consistency
         run: |
           python scripts/gen_api_doc.py --check
@@ -70,6 +108,23 @@ jobs:
           exit 0
       - name: JavaScript syntax
         run: find src/nerveforge/static -name '*.js' -print0 | xargs -0 -n1 node --check
+      # (the Windows job's own syntax check is above; the two jobs do not share
+      # steps, which is why the Windows one is written separately)
+      - name: The passphrase is generated, not compiled in
+        shell: pwsh
+        run: |
+          # Windows keeps the config under %APPDATA%, so the file is found
+          # through the library rather than by a hard-coded path.
+          $env:PYTHONPATH = "src"
+          python -c @"
+          import sys
+          from nerveforge import paths
+          from nerveforge.services.phrase import PhraseStore, LEGACY_PHRASE
+          store = PhraseStore(paths.config_dir())
+          phrase = store.get()
+          assert phrase and phrase != LEGACY_PHRASE, phrase
+          print('generated phrase length:', len(phrase))
+          "@
       - name: Generated docs and version consistency
         run: |
           python scripts/gen_api_doc.py --check
@@ -112,8 +167,19 @@ jobs:
           docker inspect nerveforge:ci --format '{{json .Config.Healthcheck.Test}}' | grep -q "get('ok')"
           echo "--- health body ---"
           curl -sf http://127.0.0.1:8766/api/health
-          # The build must not leave the passphrase in a public answer.
-          curl -sf http://127.0.0.1:8766/api/agent-prompt | grep -qv yesiknow
+          # The build must not leave a passphrase in a public answer, and the
+          # phrase must be generated per installation rather than compiled in.
+          PROMPT="$(curl -sf http://127.0.0.1:8766/api/agent-prompt)"
+          echo "$PROMPT" | grep -qv yesiknow
+          echo "$PROMPT" | grep -q 'full_access_phrase_hint'
+          # The container owns a generated phrase: the file exists, is 0600, and
+          # holds something that is not the old default.
+          docker exec nf test -f /home/nerveforge/.config/nerveforge/phrase
+          docker exec nf sh -c 'test "$(stat -c %a /home/nerveforge/.config/nerveforge/phrase)" = 600'
+          GENERATED="$(docker exec nf cat /home/nerveforge/.config/nerveforge/phrase | tr -d '\r\n')"
+          echo "generated phrase length: ${#GENERATED}"
+          test "${#GENERATED}" -ge 8
+          test "$GENERATED" != "yesiknow"
       - name: Container logs on failure
         if: failure()
         run: docker logs nf || true

@@ -38,6 +38,9 @@ class FakeAdmin(http_app.LocalAdminHandler):
         self.app.state.lock = MagicMock()
         self.app.full_access.state_state.return_value = {"armed": False}
         self.app.full_access.set_armed.return_value = {"armed": True}
+        # The bootstrap answer reads the phrase from the service, which owns the
+        # per-installation store; a MagicMock would send a mock to the wire.
+        self.app.full_access.phrase = "test-phrase-123"
 
     @property
     def status(self):
@@ -109,12 +112,12 @@ class BootstrapTests(unittest.TestCase):
 
     def test_the_passphrase_rides_along_with_the_token(self):
         """The panel needs it to arm full access, and this listener is the only
-        place outside the terminal banner where it exists."""
-        from nerveforge.services.full_access import FULL_ACCESS_PHRASE
+        place outside the terminal banner where it exists. It is whatever the
+        store holds — not a constant shared by every installation."""
         handler = FakeAdmin(headers={"Origin": PANEL})
         with patch.object(FakeAdmin, "origins", {PANEL}):
             handler.route_get("/bootstrap")
-        self.assertEqual(handler.payload["phrase"], FULL_ACCESS_PHRASE)
+        self.assertEqual(handler.payload["phrase"], "test-phrase-123")
 
     def test_a_foreign_origin_gets_no_passphrase_either(self):
         handler = FakeAdmin(headers={"Origin": "https://evil.example"})
