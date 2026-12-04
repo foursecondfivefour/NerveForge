@@ -1,4 +1,4 @@
-# NerveForge 8.12.0 ⚡ Arena.ai ↔ PC & Android Bridge
+# NerveForge 8.12.1 ⚡ Arena.ai ↔ PC & Android Bridge
 
 ![NerveForge — Build boldly. Ship cleverly.](../../src/nerveforge/assets/nerveforge-lockup.png)
 
@@ -300,10 +300,10 @@ python3 -m nerveforge.toolkit --serve --allow-write # плюс workspace_write �
 
 ## 🧪 Тестирование и качество кода
 
-Репозиторий покрыт полным набором из **2023 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
+Репозиторий покрыт полным набором из **2034 автоматических unit-тестов** (Linux, Windows, Android/Termux, API, безопасность, туннели). CI запускает их на Linux и Windows:
 
 ```bash
-# Запуск 2023 unit-тестов
+# Запуск 2034 unit-тестов
 python3 -m unittest discover -s tests -v
 
 # Проверка байткода Python
@@ -375,7 +375,7 @@ nerveforge/
 │   └── assets/                   # Брендовые файлы, внутри пакета
 ├── docker/                       # Dockerfile, compose-стек (см. docs/DEPLOY.md)
 ├── ansible/                      # Роль, плейбук и пример инвентаря
-├── tests/                        # Набор unit-тестов (2023 тестов)
+├── tests/                        # Набор unit-тестов (2034 тестов)
 ├── pyproject.toml                # Стандарт сборки PEP 517/518
 ├── nerveforge                    # ./nerveforge — запуск или `install` по шагам
 ├── run.py                        # Синоним ./nerveforge (старые ярлыки работают)

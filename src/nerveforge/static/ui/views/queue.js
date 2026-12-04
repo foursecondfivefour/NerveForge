@@ -1,11 +1,12 @@
 /* Approval queue: the one screen where a wrong click has consequences, so it is
  * the plainest screen in the panel. Server data is rendered as text nodes.
  */
-import { el, fill, timeOf } from '../core/dom.js';
+import { el, fill, timeOf, touches } from '../core/dom.js';
 
 export function createQueue({ store, i18n, controller, toast }) {
   const t = (key, vars) => i18n.t(key, vars);
   let holder;
+  let signature = null;
 
   function cardFor(item) {
     const pending = item.status === 'pending';
@@ -15,12 +16,12 @@ export function createQueue({ store, i18n, controller, toast }) {
         el('button', {
           cls: 'btn', dataset: { variant: 'primary', size: 'sm' }, attrs: { type: 'button' },
           text: t('queue.approve'),
-          on: { click: () => decide(item.id, 'approve') },
+          on: { click: (event) => decide(item.id, 'approve', event.currentTarget) },
         }),
         el('button', {
           cls: 'btn', dataset: { size: 'sm' }, attrs: { type: 'button' },
           text: t('queue.reject'),
-          on: { click: () => decide(item.id, 'reject') },
+          on: { click: (event) => decide(item.id, 'reject', event.currentTarget) },
         }),
       ],
     }) : null;
@@ -37,7 +38,7 @@ export function createQueue({ store, i18n, controller, toast }) {
       ];
 
     return el('article', {
-      cls: 'card',
+      cls: 'card', attrs: { role: 'listitem' },
       dataset: { pending: pending ? 'true' : null },
       children: [
         el('div', {
@@ -55,14 +56,29 @@ export function createQueue({ store, i18n, controller, toast }) {
     });
   }
 
-  async function decide(id, action) {
+  /* Both buttons of a card are disabled while the decision is in flight: a
+   * double click used to send approve twice, and the second one came back as
+   * an error toast about a command that had in fact been approved. */
+  async function decide(id, action, button) {
+    const buttons = button ? [...button.parentNode.querySelectorAll('button')] : [];
+    buttons.forEach((node) => { node.disabled = true; });
     try {
       await controller.decide(id, action);
-    } catch (error) { toast(error.message, 'error'); }
+      toast(t(action === 'approve' ? 'queue.approved' : 'queue.rejected'));
+    } catch (error) {
+      toast(error.message, 'error');
+      buttons.forEach((node) => { node.disabled = false; });
+    }
   }
 
-  function paint() {
-    const pending = store.get().pending || [];
+  function paint(state = store.get(), changed = null) {
+    if (!touches(changed, ['pending', 'locale'])) return;
+    const pending = state.pending || [];
+    // The poll hands over a new array every time; rebuild only when the queue
+    // really changed, or a button under the cursor is replaced mid-click.
+    const next = JSON.stringify(pending.map((item) => [item.id, item.status]));
+    if (changed && next === signature) return;
+    signature = next;
     if (!pending.length) {
       fill(holder, [el('div', {
         cls: 'empty',
@@ -77,6 +93,7 @@ export function createQueue({ store, i18n, controller, toast }) {
   }
 
   function mount(container) {
+    signature = null;
     holder = el('div', { cls: 'queue', attrs: { id: 'queueList', role: 'list' } });
     fill(container, [
       el('header', {

@@ -7,7 +7,7 @@
  * button offered is the one that can actually fix it — a verified download
  * from the tool's own releases.
  */
-import { el, fill, setText, setAttr } from '../core/dom.js';
+import { el, fill, setText, setAttr, touches } from '../core/dom.js';
 
 const STATE_ORDER = ['ready', 'partial', 'blocked'];
 
@@ -27,6 +27,8 @@ export function createSkills({ store, i18n, controller, toast }) {
   let findStatus;
   let downloadedRows;
   let downloadedStatus;
+  let toolStatus;
+  let searched = false;
 
   const skills = () => store.get().skills || [];
   const tools = () => store.get().tools || [];
@@ -53,17 +55,21 @@ export function createSkills({ store, i18n, controller, toast }) {
 
   function paintSkills() {
     const state = store.get();
-    const filter = (stateFilter.value || '').trim().toLowerCase();
+    // The text box filters by words, the select by state. The old code read
+    // the select as the text filter and never looked at the text box at all.
+    const filter = (queryInput.value || '').trim().toLowerCase();
     const wanted = state.skillState || '';
     fill(skillList, []);
     const rows = skills().filter((row) => {
       if (wanted && row.state !== wanted) return false;
       if (!filter) return true;
-      return `${row.id} ${row.title} ${row.summary} ${(row.tags || []).join(' ')}`
+      return `${row.id} ${row.title} ${row.summary || ''} ${(row.tags || []).join(' ')}`
         .toLowerCase().includes(filter);
     });
     if (!rows.length) {
-      skillList.appendChild(el('div', { cls: 'empty', children: [el('strong', { text: t('skills.none') })] }));
+      skillList.appendChild(el('div', { cls: 'empty', children: [
+        el('strong', { text: skills().length ? t('skills.none') : t('skills.empty') }),
+      ] }));
       return;
     }
     for (const row of rows) {
@@ -84,7 +90,9 @@ export function createSkills({ store, i18n, controller, toast }) {
           }),
           el('div', { cls: 'actions', children: [
             el('button', {
-              cls: 'btn', attrs: { type: 'button' }, dataset: { size: 'sm' },
+              cls: 'btn', attrs: { type: 'button', 'aria-expanded': state.openSkill === row.id ? 'true' : 'false',
+                'aria-controls': 'skillBody' },
+              dataset: { size: 'sm', variant: state.openSkill === row.id ? 'primary' : null },
               text: state.openSkill === row.id ? t('skills.hide') : t('skills.read'),
             }),
           ] }),
@@ -97,7 +105,9 @@ export function createSkills({ store, i18n, controller, toast }) {
           paintBody();
           return;
         }
-        controller.openSkill(row.id).catch((error) => toast(error.message, 'error'));
+        controller.openSkill(row.id)
+          .then(() => { if (bodyPanel.scrollIntoView) bodyPanel.scrollIntoView({ behavior: 'smooth', block: 'start' }); })
+          .catch((error) => toast(error.message, 'error'));
       });
       skillList.appendChild(card);
     }
@@ -117,7 +127,14 @@ export function createSkills({ store, i18n, controller, toast }) {
 
   function paintTools() {
     fill(toolList, []);
-    for (const row of tools()) {
+    const rows = tools();
+    const present = rows.filter((row) => row.available).length;
+    setText(toolStatus, rows.length ? t('tools.count', { present, total: rows.length }) : '');
+    if (!rows.length) {
+      toolList.appendChild(el('div', { cls: 'empty', children: [el('strong', { text: t('tools.empty') })] }));
+      return;
+    }
+    for (const row of rows) {
       const actions = [];
       if (row.available) {
         actions.push(el('span', { cls: 'ok', text: row.via === 'module' ? t('tools.viaModule') : t('tools.installed') }));
@@ -158,7 +175,7 @@ export function createSkills({ store, i18n, controller, toast }) {
         children: [
           el('span', { cls: 'label', text: row.label }),
           el('span', { cls: 'category', text: row.category }),
-          el('span', { cls: 'spacer', attrs: { style: 'flex:1' } }),
+          el('span', { cls: 'spacer' }),
           ...actions,
         ] }));
     }
@@ -297,6 +314,12 @@ export function createSkills({ store, i18n, controller, toast }) {
     const state = store.get();
     fill(findRows, []);
     const rows = state.skillCandidates || [];
+    // Nothing has been asked yet: "nothing matched" would be a lie.
+    if (!searched) {
+      setText(findStatus, '');
+      setAttr(findStatus, 'data-error', null);
+      return;
+    }
     if (state.skillFindError) {
       setText(findStatus, state.skillFindError);
       setAttr(findStatus, 'data-error', 'true');
@@ -360,30 +383,50 @@ export function createSkills({ store, i18n, controller, toast }) {
     }
   }
 
+  let findButton;
   async function searchSources() {
     const query = findInput.value.trim();
-    if (!query) return;
+    if (!query) { findInput.focus(); return; }
+    findButton.disabled = true;
+    setAttr(findStatus, 'data-error', null);
     setText(findStatus, t('skills.findSearching'));
     try {
       await controller.skillSources(query);
+      searched = true;
       paintFind();
     } catch (error) {
       setText(findStatus, error.message);
       setAttr(findStatus, 'data-error', 'true');
+    } finally {
+      findButton.disabled = false;
     }
   }
 
-  function paintAll() {
-    paintSummary();
-    paintSkills();
-    paintBody();
-    paintTools();
-    paintDownloaded();
-    paintFind();
+  /* Each list repaints only when its own data changed: a background poll of
+   * the request log used to rebuild every card, which reset the "Checking…"
+   * and "Installing…" buttons of a request still in flight. */
+  function paintAll(state, changed = null) {
+    if (touches(changed, ['skills', 'skillState'])) paintSummary();
+    if (touches(changed, ['skills', 'skillState', 'openSkill'])) paintSkills();
+    if (touches(changed, ['skills', 'openSkill', 'skillsBody'])) paintBody();
+    if (touches(changed, ['tools'])) paintTools();
+    if (touches(changed, ['downloadedSkills', 'skillChecks'])) paintDownloaded();
+    if (touches(changed, ['skillCandidates', 'skillFindError'])) paintFind();
   }
 
-  function mount() {
-    summaryLine = el('span', { cls: 'faint', attrs: { id: 'skillsSummary' } });
+  function section(title, intro, children, attrs = {}) {
+    return el('section', { cls: 'panel', attrs, children: [
+      el('header', { cls: 'panel-head', children: [
+        el('h3', { text: title }),
+        intro ? el('p', { cls: 'meta', text: intro }) : null,
+      ] }),
+      el('div', { cls: 'panel-body stack', children }),
+    ] });
+  }
+
+  function mount(container) {
+    searched = false;
+    summaryLine = el('span', { cls: 'chip', attrs: { id: 'skillsSummary', role: 'status' } });
     stateFilter = el('select', {
       cls: 'input', attrs: { id: 'skillsStateFilter', 'aria-label': t('skills.filterState') },
       children: [
@@ -391,71 +434,92 @@ export function createSkills({ store, i18n, controller, toast }) {
         ...STATE_ORDER.map((state) => el('option', { attrs: { value: state }, text: t(`skills.state.${state}`) })),
       ],
     });
+    stateFilter.value = store.get().skillState || '';
     stateFilter.addEventListener('change', () => {
       store.update({ skillState: stateFilter.value });
-      paintSkills();
     });
     queryInput = el('input', {
-      cls: 'input', attrs: { id: 'skillsSearch', type: 'search', placeholder: t('skills.filter') },
+      cls: 'input', attrs: { id: 'skillsSearch', type: 'search', placeholder: t('skills.filter'),
+        'aria-label': t('skills.filter') },
     });
     queryInput.addEventListener('input', paintSkills);
 
     skillList = el('div', { cls: 'grid skills', attrs: { id: 'skillList' } });
     findInput = el('input', {
       cls: 'input', attrs: { id: 'skillFindQuery', type: 'search',
-        placeholder: t('skills.findPlaceholder'), spellcheck: 'false' },
+        placeholder: t('skills.findPlaceholder'), 'aria-label': t('skills.findTitle'), spellcheck: 'false' },
     });
     findInput.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') searchSources();
     });
-    const findButton = el('button', {
+    findButton = el('button', {
       cls: 'btn', attrs: { type: 'button' }, dataset: { variant: 'secondary' },
       text: t('skills.findSearch'),
     });
     findButton.addEventListener('click', searchSources);
-    findStatus = el('p', { cls: 'meta', attrs: { id: 'skillFindStatus' } });
+    findStatus = el('p', { cls: 'meta', attrs: { id: 'skillFindStatus', role: 'status' } });
     findRows = el('div', { cls: 'grid skills', attrs: { id: 'skillFindRows' } });
-    const findPanel = el('section', { cls: 'panel', attrs: { id: 'skillFind' }, children: [
-      el('h3', { text: t('skills.findTitle') }),
-      el('p', { cls: 'meta', text: t('skills.findIntro') }),
-      el('div', { cls: 'actions', children: [findInput, findButton] }),
-      findStatus,
-      findRows,
-    ] });
     downloadedRows = el('div', { cls: 'grid skills', attrs: { id: 'downloadedRows' } });
     downloadedStatus = el('p', { cls: 'meta', attrs: { id: 'downloadedStatus' } });
-    const downloadedPanel = el('section', { cls: 'panel', attrs: { id: 'skillDownloaded' },
-      children: [
-        el('h3', { text: t('skills.dlTitle') }),
-        el('p', { cls: 'meta', text: t('skills.dlIntro') }),
-        downloadedStatus,
-        downloadedRows,
-      ] });
     toolList = el('div', { cls: 'stack tools', attrs: { id: 'toolList' } });
+    toolStatus = el('span', { cls: 'chip', attrs: { id: 'toolStatus' } });
+    bodyTitle = el('h3', { attrs: { id: 'skillBodyTitle' } });
+    bodyText = el('pre', { cls: 'skill-text', attrs: { id: 'skillBodyText', tabindex: '0' } });
+    const closeBody = el('button', {
+      cls: 'btn', attrs: { type: 'button', 'aria-label': t('skills.hide'), title: t('skills.hide') },
+      dataset: { size: 'sm', variant: 'ghost' }, text: t('skills.hide'),
+      on: { click: () => store.update({ openSkill: null }) },
+    });
     bodyPanel = el('section', { cls: 'panel', attrs: { id: 'skillBody', hidden: '' }, children: [
-      el('h3', { attrs: { id: 'skillBodyTitle' } }),
-      el('pre', { cls: 'skill-text', attrs: { id: 'skillBodyText' } }),
+      el('header', { cls: 'panel-head row-head', children: [bodyTitle, closeBody] }),
+      el('div', { cls: 'panel-body', children: [bodyText] }),
     ] });
-    bodyTitle = bodyPanel.querySelector('#skillBodyTitle');
-    bodyText = bodyPanel.querySelector('#skillBodyText');
 
-    /* Skills are loaded here and refreshed when the agent asks for a tool
-     * download, so this view never shows a stale readiness badge. */
-    controller.loadSkills().catch((error) => toast(error.message, 'error'));
-    controller.loadTools().catch((error) => toast(error.message, 'error'));
-    // Downloaded skills are the ones an update can apply to, so they are read
-    // on open like the catalogue itself — still one GET, no polling.
-    controller.loadDownloaded().catch((error) => toast(error.message, 'error'));
+    fill(container, [
+      el('header', {
+        cls: 'view-head',
+        children: [
+          el('div', { cls: 'titles', children: [
+            el('h2', { text: t('skills.title') }),
+            el('p', { text: t('skills.subtitle') }),
+          ] }),
+          el('div', { cls: 'tools', children: [summaryLine] }),
+        ],
+      }),
+      el('section', { cls: 'panel', attrs: { id: 'skillCatalogue' }, children: [
+        el('div', { cls: 'panel-toolbar', children: [queryInput, stateFilter] }),
+        el('div', { cls: 'panel-body', children: [skillList] }),
+      ] }),
+      bodyPanel,
+      // The downloaded list sits above the finder that adds to it, so a skill
+      // installed from search shows up a moment after the toast.
+      section(t('skills.dlTitle'), t('skills.dlIntro'), [downloadedStatus, downloadedRows],
+        { id: 'skillDownloaded' }),
+      section(t('skills.findTitle'), t('skills.findIntro'), [
+        el('div', { cls: 'inline-form', children: [findInput, findButton] }),
+        findStatus,
+        findRows,
+      ], { id: 'skillFind' }),
+      el('section', { cls: 'panel', attrs: { id: 'toolPanel' }, children: [
+        el('header', { cls: 'panel-head row-head', children: [el('h3', { text: t('tools.title') }), toolStatus] }),
+        el('div', { cls: 'panel-body', children: [toolList] }),
+      ] }),
+    ]);
 
-    /* The finder sits under the skills it adds to, so a downloaded skill shows
-     * up in the same list a moment after the toast. */
-    const host = skillList.parentNode;
-    if (host) host.insertBefore(findPanel, skillList.nextSibling);
-    if (host) host.insertBefore(downloadedPanel, findPanel);
-
-    paintAll();
+    paintAll(store.get(), null);
     return { paints: [paintAll] };
   }
 
-  return { mount, id: 'skills' };
+  /* Data is read when the screen is opened — after the session has a token —
+   * not when the module is built at boot, which only collected 401s. Still one
+   * GET each, no polling; nothing here reaches GitHub without a click. */
+  function onShow() {
+    controller.loadSkills().catch((error) => toast(error.message, 'error'));
+    controller.loadTools().catch((error) => toast(error.message, 'error'));
+    controller.loadDownloaded().catch((error) => toast(error.message, 'error'));
+  }
+
+  function onMount() { if (queryInput) queryInput.focus(); }
+
+  return { mount, onShow, onMount, id: 'skills' };
 }

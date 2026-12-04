@@ -64,7 +64,10 @@ export function createApi(store, i18n) {
     setAdminUrl(url) {
       resolvedAdminUrl = String(url || '').replace(/\/$/, '');
     },
-    get adminUrl() { return resolvedAdminUrl || DEFAULT_ADMIN_URL; },
+    // Empty until /api/quick or the bootstrap hint fills it in. It used to fall
+    // back to an undeclared constant, which threw a ReferenceError on
+    // the very first arm attempt in a browser that had not resolved it yet.
+    get adminUrl() { return resolvedAdminUrl; },
 
     /** Same-origin bridge API. */
     request: (path, options) => call('', path, options),

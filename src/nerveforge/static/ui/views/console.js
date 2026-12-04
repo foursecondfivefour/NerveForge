@@ -16,6 +16,8 @@ export function createConsole({ store, i18n, controller, toast }) {
   const t = (key, vars) => i18n.t(key, vars);
 
   let output;
+  // Rebuilt on mount (a language change remounts the view), so the platform
+  // memo must reset with it or the quick commands never come back.
   let commandInput;
   let cwdInput;
   let timeoutInput;
@@ -25,6 +27,13 @@ export function createConsole({ store, i18n, controller, toast }) {
   let status;
   let suggestions;
   let suggestionsOs = '';
+  let clearBtn;
+
+  /* Command history, newest last, like a shell. Kept for the tab's lifetime
+   * only: commands can carry secrets, so they are not written to storage. */
+  const history = [];
+  let historyIndex = -1;
+  let draft = '';
 
   const os = () => (store.get().platform && store.get().platform.os) || 'linux';
 
@@ -35,6 +44,7 @@ export function createConsole({ store, i18n, controller, toast }) {
       output.dataset.placeholder = 'cleared';
     }
     const atBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
+    if (clearBtn) clearBtn.disabled = false;
     output.appendChild(el('span', { cls: kind, text: text.endsWith('\n') ? text : text + '\n' }));
     if (atBottom) output.scrollTop = output.scrollHeight;
   }
@@ -72,13 +82,39 @@ export function createConsole({ store, i18n, controller, toast }) {
     const ready = Boolean(state.armed) && Boolean(commandInput.value.trim()) && !busy;
     runBtn.disabled = !ready;
     stopBtn.disabled = !busy && !state.armed;
+    setText(runBtn, busy ? t('console.running') : t('console.run'));
     setText(status, busy ? t('console.running')
       : state.armed ? t('console.ready') : t('console.idle'));
+    setAttr(status, 'data-state', busy ? 'warn' : state.armed ? 'ok' : 'idle');
+  }
+
+  function recall(step) {
+    if (!history.length) return;
+    if (historyIndex === -1) { draft = commandInput.value; historyIndex = history.length; }
+    historyIndex = Math.min(history.length, Math.max(0, historyIndex + step));
+    commandInput.value = historyIndex === history.length ? draft : history[historyIndex];
+    if (historyIndex === history.length) historyIndex = -1;
+    paintControls();
+    // Caret to the end, as every shell does.
+    const end = commandInput.value.length;
+    commandInput.setSelectionRange(end, end);
+  }
+
+  function clearOutput() {
+    output.textContent = t('console.empty');
+    delete output.dataset.placeholder;
+    clearBtn.disabled = true;
   }
 
   async function run() {
     const command = commandInput.value.trim();
     if (!command) return;
+    if (history[history.length - 1] !== command) history.push(command);
+    if (history.length > 100) history.shift();
+    historyIndex = -1;
+    draft = '';
+    commandInput.value = '';
+    paintControls();
     append('echo', `$ ${command}`);
     try {
       const job = await controller.runCommand({
@@ -87,17 +123,22 @@ export function createConsole({ store, i18n, controller, toast }) {
         cwd: cwdInput.value.trim(),
         timeout: Number(timeoutInput.value),
       });
-      append('meta', `[exit ${job.return_code ?? '-'}] ${job.status}`);
       if (job.output) append('out', job.output);
-      toast(t('console.done'));
+      const failed = job.status !== 'done' || (job.return_code !== 0 && job.return_code !== null
+        && job.return_code !== undefined);
+      append(failed ? 'err' : 'meta', `[exit ${job.return_code ?? '-'}] ${job.status}`);
+      // A toast per command was noise on success; the line above says it.
+      if (failed) toast(t('console.failed', { status: job.status, code: job.return_code ?? '-' }), 'warn');
     } catch (error) {
       append('err', `[error] ${error.message}`);
       toast(error.message, 'error');
     }
     paintControls();
+    commandInput.focus();
   }
 
   function mount(container) {
+    suggestionsOs = '';
     commandInput = el('input', {
       cls: 'input',
       attrs: {
@@ -110,6 +151,15 @@ export function createConsole({ store, i18n, controller, toast }) {
       if (event.key === 'Enter' && !runBtn.disabled) {
         event.preventDefault();
         run();
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        recall(-1);
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        recall(1);
+      } else if (event.key === 'l' && event.ctrlKey) {
+        event.preventDefault();
+        clearOutput();
       }
     });
 
@@ -120,7 +170,7 @@ export function createConsole({ store, i18n, controller, toast }) {
     runBtn.addEventListener('click', run);
 
     stopBtn = el('button', {
-      cls: 'btn', attrs: { id: 'stopBtn', type: 'button' },
+      cls: 'btn', attrs: { id: 'stopBtn', type: 'button', title: t('console.stopHint') },
       dataset: { variant: 'danger', size: 'sm' }, text: t('console.stop'),
     });
     stopBtn.addEventListener('click', async () => {
@@ -136,7 +186,9 @@ export function createConsole({ store, i18n, controller, toast }) {
       cls: 'input', attrs: { id: 'cwdInput', placeholder: t('console.cwdPlaceholder') },
     });
     timeoutInput = el('input', {
-      cls: 'input', attrs: { id: 'timeoutInput', type: 'number', min: 1, max: 1440, value: 120 },
+      // The server and the controller both allow up to an hour; the field
+      // stopped at 1440 seconds for no reason anyone could see.
+      cls: 'input', attrs: { id: 'timeoutInput', type: 'number', min: 1, max: 3600, value: 120 },
     });
     suggestions = el('div', { cls: 'suggestions', attrs: { id: 'quickCommands' } });
 
@@ -148,7 +200,13 @@ export function createConsole({ store, i18n, controller, toast }) {
       text: t('console.empty'),
     });
 
-    status = el('span', { cls: 'chip', attrs: { id: 'cmdStatus' } });
+    status = el('span', { cls: 'chip', attrs: { id: 'cmdStatus', role: 'status' } });
+    clearBtn = el('button', {
+      cls: 'btn', attrs: { id: 'clearOutput', type: 'button', title: t('console.clearHint') },
+      dataset: { size: 'sm', variant: 'ghost' }, text: t('console.clear'),
+      on: { click: () => { clearOutput(); commandInput.focus(); } },
+    });
+    clearBtn.disabled = true;
 
     fill(container, [
       el('header', {
@@ -179,7 +237,7 @@ export function createConsole({ store, i18n, controller, toast }) {
               commandInput, runBtn, stopBtn,
             ],
           }),
-          suggestions,
+          el('div', { cls: 'suggestions-row', children: [suggestions, clearBtn] }),
           output,
         ],
       }),
@@ -188,7 +246,10 @@ export function createConsole({ store, i18n, controller, toast }) {
     fillSuggestions();
     paintShells();
     paintControls();
-    return { paints: [paintShells, paintControls, fillSuggestions] };
+    const paintPlatform = (state, changed) => {
+      if (!changed || changed.includes('platform')) { paintShells(); fillSuggestions(); }
+    };
+    return { paints: [paintPlatform, paintControls] };
   }
 
   function onMount() { commandInput.focus(); }

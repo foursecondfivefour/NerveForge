@@ -13,6 +13,9 @@ const initial = {
   token: '',
   connected: false,
   connectionError: '',
+  connectionStatus: 0,
+  version: '',
+  limits: null,
 
   /* server facts */
   platform: null,
@@ -25,6 +28,7 @@ const initial = {
   armed: false,
   armedUntil: 0,
   secondsRemaining: 0,
+  fullAccess: null,
 
   /* workspace */
   unlocked: false,
@@ -49,6 +53,17 @@ const initial = {
   skillFindError: '',
   downloadedSkills: [],
   skillChecks: {},
+  tools: [],
+
+  /* mcp */
+  mcp: null,
+  mcpPresets: [],
+  mcpHealth: null,
+  mcpCatalogue: [],
+  mcpCatalogueError: '',
+  mcpOpen: null,
+  mcpTools: [],
+  mcpTool: null,
 
   /* ui */
   theme: 'dark',

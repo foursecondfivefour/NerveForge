@@ -5,6 +5,15 @@
  * toggling a `.current` class on every section. Here a view mounts once and
  * exposes `paints`; the shell decides when they run, so a refresh cannot fire
  * into a view that is not on screen.
+ *
+ * View contract:
+ *   mount(section) -> { paints: [fn(state, changed)] }   builds DOM, no network
+ *   onShow()       optional; the view became visible and the session is ready,
+ *                  so this is where it loads its data
+ *   onMount()      optional; focus the primary control after a user navigation
+ *
+ * `changed` is the list of store keys that changed, or `null` for "paint
+ * everything" (first paint, navigation, language change).
  */
 import { el, byId, setText, setAttr, fill } from './core/dom.js';
 import { createApi } from './core/api.js';
@@ -30,39 +39,76 @@ const ROUTES = [
 ];
 
 const TOKEN_KEY = 'nerveForgeToken';
+const TOAST_MS = { ok: 4500, warn: 6500, error: 8000 };
 
 export function mount({ store, i18n }) {
+  const t = (key, vars) => i18n.t(key, vars);
+
   /* ------------------------------------------------------------- toasts */
-  const toastRegion = el('div', { cls: 'toasts', attrs: { id: 'toastRegion', 'aria-live': 'polite' } });
+  const toastRegion = el('div', {
+    cls: 'toasts', attrs: { id: 'toastRegion', 'aria-live': 'polite', 'aria-relevant': 'additions' },
+  });
   document.body.appendChild(toastRegion);
 
-  function toast(message, kind = 'ok') {
+  /**
+   * Show a transient message.
+   * @param {string} message
+   * @param {'ok'|'warn'|'error'} [kind]
+   * @param {{label: string, run: Function}} [action]  one optional button, e.g. Undo
+   */
+  function toast(message, kind = 'ok', action = null) {
+    const close = el('button', {
+      cls: 'close', attrs: { type: 'button', 'aria-label': t('toast.close'), title: t('toast.close') },
+      text: '×',
+    });
     const node = el('div', {
       cls: 'toast', dataset: { kind: kind === 'ok' ? null : kind },
-      children: [el('span', { cls: 'msg', text: message })],
+      attrs: { role: kind === 'error' ? 'alert' : 'status' },
+      children: [
+        el('span', { cls: 'msg', text: message }),
+        action ? el('button', {
+          cls: 'btn', attrs: { type: 'button' }, dataset: { size: 'sm', variant: 'ghost' },
+          text: action.label,
+          on: { click: () => { node.remove(); action.run(); } },
+        }) : null,
+        close,
+      ],
     });
+    close.addEventListener('click', () => node.remove());
     toastRegion.appendChild(node);
-    setTimeout(() => node.remove(), 4500);
+    // Never more than five on screen: a failing poll must not bury the page.
+    while (toastRegion.children.length > 5) toastRegion.firstElementChild.remove();
+    setTimeout(() => node.remove(), (TOAST_MS[kind] || TOAST_MS.ok) + (action ? 4000 : 0));
   }
 
   /* --------------------------------------------------------- preferences */
   const prefs = readPreferences();
   applyPreferences(prefs);
-  store.update({ theme: prefs.theme, density: prefs.density, locale: prefs.locale });
   i18n.setLocale(prefs.locale);
+  store.update({ theme: prefs.theme, density: prefs.density, locale: prefs.locale });
 
   /* ------------------------------------------------------------ services */
   const api = createApi(store, i18n);
   const controller = createController({ store, api, i18n, toast });
 
-  function setPreferences(next) {
+  /**
+   * Apply and persist preferences. The locale is switched *before* the store
+   * is told, so the repaint the update triggers already speaks the new
+   * language; the old order painted once in the old language and then rebuilt.
+   */
+  function setPreferences(patch) {
+    const current = store.get();
+    const next = {
+      theme: current.theme, density: current.density, locale: current.locale, ...patch,
+    };
+    const localeChanged = next.locale !== current.locale;
     applyPreferences(next);
     savePreference('theme', next.theme);
     savePreference('density', next.density);
     savePreference('locale', next.locale);
+    if (localeChanged) i18n.setLocale(next.locale);
     store.update({ theme: next.theme, density: next.density, locale: next.locale });
-    i18n.setLocale(next.locale);
-    paintAll();
+    if (localeChanged) paintAll();
   }
 
   const views = {
@@ -78,8 +124,21 @@ export function mount({ store, i18n }) {
 
   /* ------------------------------------------------------------- markers */
   const navItems = new Map();
+  const groupLabels = [];
   const mounts = new Map();
   let activeRoute = '';
+  // Set once the session has a token and the first refresh ran. Before that a
+  // view's onShow would only collect 401s — which is what the Skills and MCP
+  // screens used to do on every page load, behind the operator's back.
+  let ready = false;
+
+  function mountView(id) {
+    const mounted = mounts.get(id);
+    mounted.node.replaceChildren();
+    const result = views[id].mount(mounted.node);
+    mounted.paints = (result && result.paints) || [];
+    mounted.stale = false;
+  }
 
   function go(route, { focus = true } = {}) {
     const next = views[route] ? route : 'overview';
@@ -96,34 +155,44 @@ export function mount({ store, i18n }) {
       if (id === next) mounted.node.setAttribute('data-active', '');
       else mounted.node.removeAttribute('data-active');
     }
-    const title = i18n.t(`nav.${next}`);
-    setText(byId('crumb'), title);
-    document.title = `${title} · ${i18n.t('app.name')}`;
-    paintView(next);
-    if (focus) {
-      const view = views[next];
-      if (view.onMount) view.onMount();
-    }
+    // A view built before a language change is rebuilt on its way in.
+    if (mounts.get(next) && mounts.get(next).stale) mountView(next);
+    paintTitle();
+    paintView(next, null);
+    const view = views[next];
+    if (ready && view.onShow) view.onShow();
+    if (focus && view.onMount) view.onMount();
   }
 
-  function paintView(id) {
+  function paintView(id, changed) {
     const mounted = mounts.get(id);
     if (!mounted) return;
-    for (const paint of mounted.paints) paint();
+    const state = store.get();
+    for (const paint of mounted.paints) paint(state, changed);
+  }
+
+  function paintTitle() {
+    if (!activeRoute) return;
+    const title = t(`nav.${activeRoute}`);
+    setText(byId('crumb'), title);
+    document.title = `${title} · ${t('app.name')}`;
   }
 
   /* ---------------------------------------------------------------- rail */
   function buildRail() {
-    const nav = el('nav', { cls: 'rail-nav', attrs: { 'aria-label': i18n.t('nav.overview') } });
+    const nav = el('nav', { cls: 'rail-nav', attrs: { 'aria-label': t('nav.label') } });
     for (const route of ROUTES) {
       if (route.group) {
-        nav.appendChild(el('div', { cls: 'rail-group', text: i18n.t(route.group) }));
+        const group = el('div', { cls: 'rail-group', text: t(route.group) });
+        groupLabels.push({ node: group, key: route.group });
+        nav.appendChild(group);
       }
       const item = el('button', {
-        cls: 'nav-item', attrs: { type: 'button', 'data-route': route.id },
+        cls: 'nav-item',
+        attrs: { type: 'button', 'data-route': route.id, title: t(`nav.${route.id}`) },
         children: [
           el('span', { cls: 'ico', attrs: { 'aria-hidden': 'true' }, text: route.ico }),
-          el('span', { cls: 'label', text: i18n.t(`nav.${route.id}`) }),
+          el('span', { cls: 'label', text: t(`nav.${route.id}`) }),
           route.id === 'queue' ? el('span', { cls: 'count', attrs: { id: 'queueCount' } }) : null,
         ],
         on: { click: () => go(route.id) },
@@ -134,28 +203,34 @@ export function mount({ store, i18n }) {
     return nav;
   }
 
+  const themeBtn = el('button', {
+    cls: 'btn', attrs: { type: 'button', id: 'themeToggle' },
+    dataset: { size: 'sm', variant: 'ghost', icon: 'true' }, text: '◐',
+    // Reads the store, not the preferences captured at boot: the old handler
+    // spread a stale copy and silently switched the language back.
+    on: { click: () => setPreferences({ theme: store.get().theme === 'dark' ? 'light' : 'dark' }) },
+  });
+
+  function paintThemeButton() {
+    const label = store.get().theme === 'dark' ? t('settings.toLight') : t('settings.toDark');
+    setAttr(themeBtn, 'title', label);
+    setAttr(themeBtn, 'aria-label', label);
+  }
+
   function buildRailFoot() {
     const who = el('div', {
       cls: 'who',
       children: [
-        el('b', { attrs: { id: 'connText' }, text: i18n.t('status.connecting') }),
+        el('b', { attrs: { id: 'connText' }, text: t('status.connecting') }),
         el('small', { attrs: { id: 'osBadge' }, text: '—' }),
       ],
     });
-    const themeBtn = el('button', {
-      cls: 'btn', attrs: { type: 'button', title: '◐', 'aria-label': '◐' },
-      dataset: { size: 'sm', variant: 'ghost', icon: 'true' }, text: '◐',
-      on: {
-        click: () => setPreferences({
-          ...prefs,
-          theme: document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark',
-        }),
-      },
-    });
+    paintThemeButton();
     return el('div', { cls: 'rail-foot', children: [who, el('div', { cls: 'rail-actions', children: [themeBtn] })] });
   }
 
   /* -------------------------------------------------------------- layout */
+  const tagline = el('small', { text: t('app.tagline') });
   const rail = el('aside', {
     cls: 'rail',
     children: [
@@ -165,10 +240,7 @@ export function mount({ store, i18n }) {
           el('img', { attrs: { src: '/assets/nerveforge-mark.png', alt: '', width: 28, height: 28 } }),
           el('div', {
             cls: 'name',
-            children: [
-              el('b', { text: i18n.t('app.name') }),
-              el('small', { text: i18n.t('app.tagline') }),
-            ],
+            children: [el('b', { text: t('app.name') }), tagline],
           }),
         ],
       }),
@@ -178,12 +250,17 @@ export function mount({ store, i18n }) {
   });
 
   const connPill = el('span', {
-    cls: 'pill', attrs: { id: 'connPill' }, dataset: { state: 'idle' },
+    cls: 'pill', attrs: { id: 'connPill', role: 'status' }, dataset: { state: 'idle' },
     children: [
       el('i', { cls: 'dot', attrs: { 'aria-hidden': 'true' } }),
-      el('span', { attrs: { id: 'connLabel' }, text: i18n.t('status.connecting') }),
+      el('span', { attrs: { id: 'connLabel' }, text: t('status.connecting') }),
     ],
   });
+  const armedPill = el('span', {
+    cls: 'pill', attrs: { id: 'armedPill', hidden: '' }, dataset: { state: 'warn' },
+    children: [el('span', { attrs: { 'aria-hidden': 'true' }, text: '⚡' }), el('span', { attrs: { id: 'armedLabel' } })],
+  });
+  armedPill.addEventListener('click', () => go('overview'));
 
   const topbar = el('header', {
     cls: 'topbar',
@@ -191,54 +268,67 @@ export function mount({ store, i18n }) {
       el('div', {
         cls: 'cluster',
         children: [
-          el('h1', { attrs: { id: 'crumb' }, text: i18n.t('nav.overview') }),
-          el('span', { cls: 'sub', text: `· ${i18n.t('app.name')}` }),
+          el('h1', { attrs: { id: 'crumb' }, text: t('nav.overview') }),
+          el('span', { cls: 'sub', attrs: { id: 'crumbSub' }, text: `· ${t('app.name')}` }),
         ],
       }),
       el('div', { cls: 'spacer' }),
-      el('div', { cls: 'cluster', children: [connPill] }),
+      el('div', { cls: 'cluster', children: [armedPill, connPill] }),
     ],
   });
 
-  const work = el('div', { cls: 'work', attrs: { id: 'main' } });
+  const work = el('main', { cls: 'work', attrs: { id: 'main', tabindex: '-1' } });
   const main = el('div', { cls: 'main', children: [topbar, work] });
   const root = el('div', { cls: 'app', children: [rail, main] });
 
-  const skip = el('a', { cls: 'skip-link', attrs: { href: '#main' }, text: '→' });
+  const skip = el('a', { cls: 'skip-link', attrs: { href: '#main' }, text: t('nav.skip') });
+  skip.addEventListener('click', (event) => {
+    // The router owns the hash; a plain anchor jump would navigate to "main".
+    event.preventDefault();
+    work.focus();
+  });
 
   /** Mount every view once into its own section; only the active one displays. */
   function buildViews() {
     for (const route of ROUTES) {
-      const view = views[route.id];
       const section = el('section', {
-        cls: 'view', dataset: { view: route.id }, attrs: { 'aria-label': i18n.t(`nav.${route.id}`) },
+        cls: 'view', dataset: { view: route.id }, attrs: { 'aria-label': t(`nav.${route.id}`) },
       });
-      mounts.set(route.id, { node: section, paints: [] });
+      mounts.set(route.id, { node: section, paints: [], stale: false });
       work.appendChild(section);
-      const mounted = view.mount(section);
-      mounts.set(route.id, { node: section, paints: (mounted && mounted.paints) || [] });
+      mountView(route.id);
     }
   }
 
-  /** Rebuild the chrome after a language change, keeping the active route. */
+  /** Re-translate the chrome after a language change, keeping the active route. */
   function paintAll() {
     document.documentElement.lang = i18n.locale;
-    setText(byId('crumb'), i18n.t(`nav.${activeRoute}`));
+    paintTitle();
+    setText(tagline, t('app.tagline'));
+    setText(byId('crumbSub'), `· ${t('app.name')}`);
+    setText(skip, t('nav.skip'));
+    for (const { node, key } of groupLabels) setText(node, t(key));
     for (const route of ROUTES) {
       const item = navItems.get(route.id);
       if (!item) continue;
       const label = item.querySelector('.label');
-      if (label) setText(label, i18n.t(`nav.${route.id}`));
+      if (label) setText(label, t(`nav.${route.id}`));
+      setAttr(item, 'title', t(`nav.${route.id}`));
     }
-    const conn = store.get();
-    paintConnection(conn);
+    paintThemeButton();
+    paintConnection(store.get());
+    // Views own their own markup, so a language change rebuilds them: the
+    // active one now, the rest when they are next opened. Before, only the
+    // active one was rebuilt and the others kept the old language for good.
     for (const [id, mounted] of mounts) {
+      setAttr(mounted.node, 'aria-label', t(`nav.${id}`));
       if (id === activeRoute) {
-        // Views own their own markup, so a language change remounts them.
-        mounted.node.replaceChildren();
-        const refreshed = views[id].mount(mounted.node);
-        mounted.paints = (refreshed && refreshed.paints) || [];
+        mountView(id);
         mounted.node.setAttribute('data-active', '');
+        paintView(id, null);
+        if (ready && views[id].onShow) views[id].onShow();
+      } else {
+        mounted.stale = true;
       }
     }
   }
@@ -247,35 +337,48 @@ export function mount({ store, i18n }) {
     const conn = byId('connLabel');
     const pill = byId('connPill');
     const text = byId('connText');
-    let label = i18n.t('status.connecting');
+    let label = t('status.connecting');
     let stateName = 'idle';
-    if (state.connected) { label = i18n.t('status.online'); stateName = 'ok'; }
+    if (state.connected) { label = t('status.online'); stateName = 'ok'; }
     else if (state.connectionError) {
-      label = state.connectionError === 'unauthorized' || state.connectionError === 'HTTP 401'
-        ? i18n.t('status.unauthorized')
-        : i18n.t('status.offline');
+      label = state.connectionStatus === 401 ? t('status.unauthorized') : t('status.offline');
       stateName = 'danger';
     }
     setText(conn, label);
     setText(text, label);
-    if (pill) setAttr(pill, 'data-state', stateName);
+    if (pill) {
+      setAttr(pill, 'data-state', stateName);
+      setAttr(pill, 'title', state.connected ? '' : state.connectionError || '');
+    }
 
     const badge = byId('osBadge');
     if (badge) {
       const platform = state.platform;
       const shells = ((platform && platform.shells) || []).map((shell) => shell.label).join(' / ');
-      setText(badge, platform ? `${platform.label || platform.os}${shells ? ` · ${shells}` : ''}` : '—');
+      const textValue = platform ? `${platform.label || platform.os}${shells ? ` · ${shells}` : ''}` : '—';
+      setText(badge, textValue);
+      setAttr(badge, 'title', textValue);
     }
 
     const count = byId('queueCount');
-    if (count) setText(count, String((state.pending || []).length));
+    const pending = (state.pending || []).length;
+    // `.count:empty` hides the badge; "0" is not news worth a coloured pill.
+    if (count) setText(count, pending ? String(pending) : '');
+
+    // Full access is the one state that must be visible from every screen.
+    setAttr(armedPill, 'hidden', state.armed ? null : '');
+    if (state.armed) {
+      setText(byId('armedLabel'), t('access.topbar', {
+        minutes: Math.max(1, Math.ceil(Number(state.secondsRemaining || 0) / 60)),
+      }));
+    }
+    paintThemeButton();
   }
 
   /* -------------------------------------------------------------- render */
   function render(state, changed) {
     paintConnection(state);
-    if (activeRoute) paintView(activeRoute);
-    if (changed.includes('locale')) paintAll();
+    if (activeRoute) paintView(activeRoute, changed);
   }
 
   /* ---------------------------------------------------------------- boot */
@@ -284,34 +387,40 @@ export function mount({ store, i18n }) {
     fill(document.body, []);  // drop the static skeleton
     document.body.append(skip, root, toastRegion);
 
-    if (location.hash) {
-      const initial = location.hash.replace('#', '');
-      if (views[initial]) activeRoute = '';
-    }
     go(location.hash.replace('#', '') || 'overview', { focus: false });
 
     window.addEventListener('hashchange', () => {
       go(location.hash.replace('#', '') || 'overview');
     });
+    // An unsaved edit is the one thing a reload must not lose silently.
+    window.addEventListener('beforeunload', (event) => {
+      if (store.get().fileDirty) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    });
 
     store.subscribe(render);
 
-    const saved = localStorage.getItem(TOKEN_KEY) || '';
+    let saved = '';
+    try { saved = localStorage.getItem(TOKEN_KEY) || ''; } catch (_) { /* private mode */ }
     if (saved) store.update({ token: saved });
     await controller.startSession();
     if (!store.get().token) {
       // Without a token every request is 401 and the panel looks broken. Say so
       // and point at Settings instead of rendering empty screens.
-      toast(i18n.t('auth.tokenMissing'), 'error');
+      toast(t('auth.tokenMissing'), 'error', { label: t('nav.settings'), run: () => go('settings') });
     }
     await controller.refreshAll();
     controller.startPolling();
     controller.refreshEvents().catch(() => {});
     controller.refreshRequests().catch(() => {});
-    if (store.get().unlocked) controller.listFiles('.').catch(() => {});
 
+    ready = true;
     paintConnection(store.get());
-    paintView(activeRoute);
+    paintView(activeRoute, null);
+    const view = views[activeRoute];
+    if (view && view.onShow) view.onShow();
   }
 
   start();

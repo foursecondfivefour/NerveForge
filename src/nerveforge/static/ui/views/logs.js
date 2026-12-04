@@ -3,7 +3,7 @@
  * Rows are <div>s built from text nodes; the previous version interpolated the
  * request path and client address into innerHTML.
  */
-import { el, fill, timeOf } from '../core/dom.js';
+import { el, fill, timeOf, touches } from '../core/dom.js';
 
 export function createLogs({ store, i18n, controller, toast }) {
   const t = (key, vars) => i18n.t(key, vars);
@@ -58,7 +58,17 @@ export function createLogs({ store, i18n, controller, toast }) {
     fill(eventsHolder, events.map(eventRow));
   }
 
-  function paint() { paintRequests(); paintEvents(); }
+  function paint(state, changed = null) {
+    if (touches(changed, ['requests'])) paintRequests();
+    if (touches(changed, ['events'])) paintEvents();
+  }
+
+  /* Opening the journal shows the latest rows rather than whatever the last
+   * background poll fetched up to twelve seconds ago. */
+  function onShow() {
+    controller.refreshRequests().catch(() => {});
+    controller.refreshEvents().catch(() => {});
+  }
 
   function mount(container) {
     filter = el('input', {
@@ -126,5 +136,5 @@ export function createLogs({ store, i18n, controller, toast }) {
     return { paints: [paint] };
   }
 
-  return { mount, id: 'logs' };
+  return { mount, onShow, id: 'logs' };
 }

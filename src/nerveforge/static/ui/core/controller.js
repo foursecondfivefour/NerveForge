@@ -20,14 +20,21 @@ export function createController({ store, api, i18n, toast }) {
   const state = () => store.get();
 
   /* ------------------------------------------------------------ helpers */
-  function setConnection(connected, connectionError = '') {
-    store.update({ connected, connectionError });
+  /* The HTTP status travels with the message: the transport rewrites a 401
+   * into a sentence for the operator, so comparing the text to "unauthorized"
+   * (as the status pill did) never matched and a rejected token read as
+   * "No connection". */
+  function setConnection(connected, connectionError = '', connectionStatus = 0) {
+    store.update({ connected, connectionError, connectionStatus });
   }
 
   function applyFullAccess(fullAccess) {
     const armed = Boolean(fullAccess && fullAccess.armed);
     store.update({
       armed,
+      // Kept whole: the access card shows the idle countdown from it, and
+      // before this it read a `fullAccess` key nothing ever wrote.
+      fullAccess: fullAccess || null,
       secondsRemaining: Number((fullAccess && fullAccess.seconds_remaining) || 0),
       unlocked: armed || state().unlocked,
     });
@@ -82,7 +89,7 @@ export function createController({ store, api, i18n, toast }) {
       await refreshQueue();
       return true;
     } catch (error) {
-      setConnection(false, error.message);
+      setConnection(false, error.message, error.status || 0);
       return false;
     }
   }

@@ -93,3 +93,28 @@ export function timeOf(seconds, withDate = false) {
     return date.toISOString();
   }
 }
+
+/**
+ * Whether a repaint is needed for `keys`.
+ *
+ * The shell passes the list of store keys that changed; `null` means "paint
+ * everything" (first paint, navigation, language change). Views use this to
+ * leave lists alone when only an unrelated poll landed — rebuilding a list
+ * every five seconds steals keyboard focus and resets half-typed inputs.
+ */
+export function touches(changed, keys) {
+  if (!changed) return true;
+  return changed.some((key) => keys.includes(key));
+}
+
+/** Human-readable byte size: 0 B, 912 B, 4.2 KiB, 1.3 MiB. */
+export function bytes(value) {
+  const size = Number(value);
+  if (!Number.isFinite(size) || size < 0) return '';
+  if (size < 1024) return `${size} B`;
+  const units = ['KiB', 'MiB', 'GiB', 'TiB'];
+  let scaled = size;
+  let unit = -1;
+  do { scaled /= 1024; unit += 1; } while (scaled >= 1024 && unit < units.length - 1);
+  return `${scaled >= 10 ? scaled.toFixed(0) : scaled.toFixed(1)} ${units[unit]}`;
+}
