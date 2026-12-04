@@ -41,12 +41,22 @@ class ToolSpec:
     github_asset_android: str = ""
     #: The file to pull out of an archive, when the asset is not the binary.
     github_archive_member: str = ""
+    #: Per system (linux | windows | macos | android): the command's path
+    #: inside an archive that must be unpacked whole into `tools/<id>/`, because
+    #: the command is a launcher that needs the rest (jadx: `bin/jadx` and
+    #: `lib/*.jar`; radare2 on Windows: `radare2.exe` and its DLLs). Pulling out
+    #: the one file installed a launcher that could not start.
+    github_archive_tree: dict[str, str] = field(default_factory=dict)
     #: Package names per manager. `None` means "no package manager knows it".
     packages: dict[str, str] = field(default_factory=dict)
     #: Where to read about installing it by hand.
     homepage: str = ""
     note: str = ""
     privileged: bool = False      # needs administrator/root to be useful
+
+    def archive_entry(self, system: str | None = None) -> str:
+        """The command inside a whole-archive install here, or ""."""
+        return self.github_archive_tree.get(system or _host_system(), "")
 
     def download_available(self, system: str | None = None) -> bool:
         template = self.asset_template(system)
@@ -89,6 +99,7 @@ CATALOGUE: tuple[ToolSpec, ...] = (
         github_asset_windows="radare2-{version}-w64.zip",
         github_asset_android="radare2-{version}-android-aarch64.tar.gz",
         github_archive_member="radare2.exe",
+        github_archive_tree={"windows": "bin/radare2.exe"},
         homepage="https://rada.re/",
         packages={"apt": "radare2", "brew": "radare2", "pkg": "radare2"},
         note="Terminal-first; r2mcp and r2pipe script it from an agent.",
@@ -152,7 +163,8 @@ CATALOGUE: tuple[ToolSpec, ...] = (
         github_asset="jadx-{version}.zip",
         github_asset_windows="jadx-{version}.zip",
         github_asset_android="jadx-{version}.zip",
-        github_archive_member="jadx",
+        github_archive_tree={"linux": "bin/jadx", "macos": "bin/jadx",
+                             "android": "bin/jadx", "windows": "bin/jadx.bat"},
         homepage="https://github.com/skylot/jadx",
         packages={"brew": "jadx", "choco": "jadx"},
         note="APK to Java; jadx-ai-mcp exposes it over MCP.",
@@ -300,6 +312,9 @@ def find_binary(spec: ToolSpec) -> str | None:
     # Windows (`installer.binary_name`). Looking only for the bare command name
     # meant a tool installed by the panel on Windows — and radare2 or yara,
     # whose member is not one of their command names — still showed "missing".
+    entry = spec.archive_entry()
+    if entry and (local / spec.id / entry).is_file():
+        return str(local / spec.id / entry)
     names = list(spec.binaries)
     if spec.github_archive_member:
         names.append(spec.github_archive_member)

@@ -30,6 +30,7 @@ import urllib.request
 from pathlib import Path
 
 from .. import paths
+from ..core.atomic import TEMP_PREFIX, atomic_write, atomic_write_text
 from . import skillrank
 
 API = "https://api.github.com"
@@ -567,19 +568,16 @@ def install(candidate: skillrank.Candidate, text: str) -> dict:
     target_dir = skills_dir() / name
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / "SKILL.md"
-    staged = target_dir / ".SKILL.md.tmp"
-    staged.write_bytes(clean.encode("utf-8"))
-    os.replace(staged, target)
-    try:
-        paths.secure_chmod(target, 0o600)
-    except (OSError, AttributeError):     # pragma: no cover - platform dependent
-        pass
-    (target_dir / "SOURCE").write_text(
-        f"{candidate.repository}\n{candidate.path}\n"
-        f"stars={candidate.repo_stars}\n"
-        f"author_stars={candidate.author_stars}\n"
-        f"pushed_at={candidate.pushed_at}\n"
-        f"score={skillrank.score(candidate)}\n", encoding="utf-8")
+    # Unique temp names (core.atomic): the fixed `.SKILL.md.tmp` was left
+    # behind by a failed write, and two installs of one skill raced on it.
+    # SOURCE goes the same way, so a crash cannot leave half an origin record.
+    atomic_write(target, clean.encode("utf-8"), mode=0o600)
+    atomic_write_text(target_dir / "SOURCE",
+                      f"{candidate.repository}\n{candidate.path}\n"
+                      f"stars={candidate.repo_stars}\n"
+                      f"author_stars={candidate.author_stars}\n"
+                      f"pushed_at={candidate.pushed_at}\n"
+                      f"score={skillrank.score(candidate)}\n", mode=0o600)
     return {"id": name, "path": str(target), "repository": candidate.repository,
             "source_path": candidate.path, "score": skillrank.score(candidate)}
 
@@ -619,9 +617,12 @@ def remove(name: str) -> bool:
     if not file.is_file():
         return False
     file.unlink()
-    for extra in ("SOURCE", "SKILL.md.bak"):
-        leftover = folder / extra
-        if leftover.is_file():
+    for leftover in folder.iterdir():
+        # Ours only: the origin record, the backup, and temp files a failed
+        # write left (the old fixed `.SKILL.md.tmp`, `core.atomic`'s prefix).
+        # Anything else was put there by someone else and keeps the folder.
+        if leftover.is_file() and (leftover.name in ("SOURCE", "SKILL.md.bak", ".SKILL.md.tmp")
+                                   or leftover.name.startswith(TEMP_PREFIX)):
             leftover.unlink()
     try:
         folder.rmdir()

@@ -4,6 +4,7 @@ These are the paths a user hits once and remembers: a paginated tool list, a
 400 from a bridge that does not exist, a tarball instead of a zip, a session
 whose server dies before it can say what tools it has.
 """
+import dataclasses
 import io
 import json
 import sys
@@ -456,7 +457,10 @@ class InstallerExtraTests(unittest.TestCase):
         with self.download(blob):
             with mock.patch.object(installer, "extract",
                                    side_effect=lambda *a: __import__("shutil").copyfile(target, a[2])):
-                report = installer.install(tools.BY_ID["jadx"],
+                # A single-member tool: jadx itself is now unpacked whole.
+                member_tool = dataclasses.replace(tools.BY_ID["jadx"], github_archive_tree={},
+                                                  github_archive_member="jadx")
+                report = installer.install(member_tool,
                                            repo_release=self.release("jadx-1.0.tar.gz", blob))
         self.assertEqual(report["id"], "jadx")
 

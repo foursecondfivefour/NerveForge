@@ -252,6 +252,17 @@ test in `tests/test_review_*.py`.
   reported as truncated; the stdio server reads bytes and writes UTF-8, so a
   non-UTF-8 line or a cp1252 console no longer ends it.
 
+- **Review follow-up — tools and skills.** The panel's jadx install copied only
+  the `bin/jadx` launcher out of the zip, without `lib/*.jar`, so it could never
+  start (on Windows it installed the POSIX script). Tools that are a launcher
+  plus files (jadx everywhere, radare2 on Windows with its DLLs) are now
+  unpacked whole into `tools/<id>/` — regular files only, `..`, absolute names
+  and links refused, 1 GiB cap — and a reinstall swaps the folder. A pip tool
+  installs without `--user` inside a virtualenv (where pip refuses it: the
+  Ansible deployment), reports the real site directory and is visible without a
+  restart. Skill files are written through unique temp names, `SOURCE` too and
+  0600, and `remove` clears the temp files a failed write left behind.
+
 ## 8.12.0
 
 Installing an MCP server was a single write, and everything after it was missing.
